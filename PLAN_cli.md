@@ -119,6 +119,23 @@ cli(["deploy", "run", "v1"])               # tests: argv as a list, a return cod
   cli = Main(greet)          # mycli Alice --loud  ->  HELLO ALICE!
   ```
 
+  **What `Main` accepts as a function, and the parameters it refuses** (the owner, 2026-11-27,
+  `PLAN_function_app.md`):
+  - only a `def` or an `async def`, also one wrapped with `functools.wraps` (read through `__wrapped__`); a lambda,
+    a `functools.partial`, a builtin, a bound method or an object with `__call__` is refused;
+  - `**kwargs` is refused: no command line could name what it takes;
+  - a `bool` positional is refused, loudly, with the fix to make it a keyword-only switch;
+  - a private positional is refused, loudly, with the fix to make it keyword-only;
+  - **a parameter with no annotation is `str`, left untouched:** the text as typed, never checked or converted, its
+    default passed as written. So it is never a switch: `*, loud = False` takes a value; only exactly `bool` makes a
+    switch.
+- **The program's name is how it was started** (the owner, 2026-11-27; it replaces `Main(..., name = "mycli")`,
+  decided earlier the same day): `Main` takes no name. A message tells the user what to write, so it shows what they
+  would type: a script as `<sys.executable> app.py` (the interpreter's full path, so users see which Python they
+  call), a package as `<sys.executable> -m mytool`, an installed script by its file name (`mycli`). When `sys` can't
+  tell (`python -c`, an embedded interpreter, an empty `sys.argv[0]`), the function's name, or the app class's in
+  lower case. Read when the result is called, not when `Main` builds.
+
 ## No built-in `version`
 
 The owner's decision, 2026-11-16: kremy has no version command or flag. An app that wants one writes it, as any
@@ -340,6 +357,11 @@ mycli deploy --verbose run v1                  # refused: nothing inside the pat
   - every wrong value is reported at once, with `loc` down to the item (`['n', 1]`).
 - **A value error is mapped from `loc` to what the user typed:** `['n', 1]` -> "the second `--n`", a parameter name ->
   its flag or positional.
+- **Its wording, by enforced's `type`** (the owner, 2026-11-27; enforced's `got type 'str'` means nothing on a
+  command line, where everything is text): `type` -> `--times: "two" is not an int` (the type in the help's
+  wording); `invalid` -> enforced's reason as it is (`--port: "99999" is not a valid port: must be between 1 and
+  65535`); `missing` for a flag -> `--token is required`; a list item -> `--tags (the second): "x" is not an int`;
+  anything else -> enforced's `msg`, so nothing is lost.
 - **`Transform` needs a concrete subclass.** `x: Transform[int, Number]` is refused as an annotation. Write
   `class Seconds(Transform[int, Number])` with a `transform` hook. From text it works under `coerce`: `"5"` -> `5` ->
   the hook. **The command gets the instance** (the owner's decision, 2026-11-16): enforced resolves the Transform as
@@ -434,6 +456,12 @@ parts.
 - **Why 2 for `ErrorDisplay`** (confirmed by the owner, 2026-11-27): it is the convention for a usage error (argparse,
   click, POSIX tools), and it lets a caller tell "called wrong" (retrying is pointless) from "ran and failed" (1,
   Python's own code for an uncaught exception).
+- **Where they write** (the owner, 2026-11-27): a command's result and `HelpDisplay` to stdout; `ErrorDisplay`,
+  `TracebackDisplay` and `LibTracebackDisplay` to stderr. So `mycli ... > out.txt` holds only the result, and
+  `mycli --help | less` works.
+- **Ctrl-C** (the owner, 2026-11-27): no traceback, exit 130 (the shell's convention), a newline on stderr.
+- **`ErrorDisplay`'s layout is decided later** (the owner, 2026-11-27): the first slice is for apps that work
+  (`PLAN_function_app.md`).
 - **The display is chosen by `enforced.dispatch`**, one version per kind of problem (`UsageProblem`,
   `InvalidDataError`, ...), anything unforeseen falling to the base. Not an `if` chain: dispatch picks in registration
   order, and refuses a version that could never be chosen, so a subclass registered after its base is caught.
@@ -508,6 +536,11 @@ mask, or nothing).
   import of the library and of a small app from the first version on, next to enforced's (about 30 ms on a native disk).
 
 ## Next steps
+
+**First, a function app end to end** (the owner, 2026-11-27; it goes before step 1 below): `Main(greet)` through
+the spec, the scanner, enforced, running and the displays, with no path. The work is in `PLAN_function_app.md`. The
+steps below then add the classes and the path to what it built: step 3's scanner and steps 4 and 5 are mostly done
+for one command by then.
 
 1. `flag()`, `BaseApp`, `CommandGroup[ParentT]` and `Command[ParentT]` with `dataclass_transform`, and a check that an editor (pyright) reads
    them as intended.

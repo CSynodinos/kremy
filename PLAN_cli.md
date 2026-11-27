@@ -3,8 +3,11 @@
 What has been decided for the CLI framework built on enforced, and what is still open. It replaces the design parts of
 `cli-framework-notes.md` (2026-11-16): those notes are the history (the survey of libraries, the Typer comparison, the
 first sketch), this is what to build. **The library is named kremy** (short for κρεμμύδι, Greek for onion: an app in layers). Its folder is
-`prototypes/kremy_cli`: the package `kremy`, published as **`kremy-cli`** on PyPI (0.0.1 holds the name; nothing
-in it yet). **`example.py` is how an app looks** (the owner, 2026-11-27): where it and this
+`/mnt/d/dev/kremy-cli`, a git repository of its own (2026-11-27; it was enforced's `prototypes/kremy_cli`): the
+package `kremy`, published as **`kremy-cli`** on PyPI (0.0.1 holds the name; nothing in it yet). **kremy 0.1.0 is
+built on enforced 0.2 and doesn't wait for 0.3.0** (the owner, 2026-11-27; it replaces "work starts after enforced
+0.3.0 and cfgcast 0.1.0", `PLAN_0.3.0.md`): what needs 0.3.0 (`with_options`, the Transform question, "Values:
+enforced") and sharing cfgcast's core ("Still open") are for kremy 0.2.0. **`example.py` is how an app looks** (the owner, 2026-11-27): where it and this
 plan differ, the example is the newer.
 
 ## Goal
@@ -260,6 +263,16 @@ The difference from Fire is that nothing is both: a `Command` *is* one command a
    `CommandGroup` (`mycli deploy run` with `run` a class). It is the same depth as a method, so it wouldn't break "two
    levels", but where its flags sit next to the group's needs answers that are easier once the first version runs.
    Not in the first version.
+   - **It is not a plugin in a group** (2026-11-27, the owner unsure; still open). A `Command` in a group would be
+     the app author's own layout; a plugin in a group would be a third party's command in a group it doesn't own
+     (its flags against the group's, its names in the group's set, unseen by the group's tests), and an entry point
+     names no place today. Two decisions: the first doesn't make the second, and "a plugin can't add a command to an
+     existing group" (above) stands until it is decided on its own.
+   - **If it comes, how a `Command` is placed in a group** is the first question. `Main`'s list can't say it. The
+     parent type could (`Command[Deploy]` goes under `Deploy`), but a `Protocol` parent names no class; an explicit
+     list on the group (`class Deploy(CommandGroup[App], commands = [Run])`) keeps placing apart from typing. Its
+     parent is the group, so the app is `self.parent.parent`. The flags are easy: the group's and the class's
+     attributes are the scope a method's keyword-only parameters have now, and the check along the path covers them.
 
 **What still holds** from the rule it replaces:
 - `mycli` alone and `mycli deploy` alone are errors (`ErrorDisplay`, exit 2), listing what can follow:
@@ -418,9 +431,9 @@ parts.
 | `TracebackDisplay` | the user's own code raised. Plain Python traceback for now, no formatting | 1 |
 | `LibTracebackDisplay` | a crash at the entry points: `Main` putting the app together (a flag clash, a broken plugin, a parent that doesn't fit) | 1 |
 
-- **Why 2 for `ErrorDisplay`:** it is the convention for a usage error (argparse, click, POSIX tools), and it lets a
-  caller tell "called wrong" (retrying is pointless) from "ran and failed" (1, Python's own code for an uncaught
-  exception). The owner asked why not 1: the answer was this; confirm.
+- **Why 2 for `ErrorDisplay`** (confirmed by the owner, 2026-11-27): it is the convention for a usage error (argparse,
+  click, POSIX tools), and it lets a caller tell "called wrong" (retrying is pointless) from "ran and failed" (1,
+  Python's own code for an uncaught exception).
 - **The display is chosen by `enforced.dispatch`**, one version per kind of problem (`UsageProblem`,
   `InvalidDataError`, ...), anything unforeseen falling to the base. Not an `if` chain: dispatch picks in registration
   order, and refuses a version that could never be chosen, so a subclass registered after its base is caught.

@@ -1,0 +1,507 @@
+# CLI framework: the plan
+
+What has been decided for the CLI framework built on enforced, and what is still open. It replaces the design parts of
+`cli-framework-notes.md` (2026-11-16): those notes are the history (the survey of libraries, the Typer comparison, the
+first sketch), this is what to build. **The library is named kremy** (short for κρεμμύδι, Greek for onion: an app in layers). Its folder is
+`prototypes/kremy_cli`: the package `kremy`, published as **`kremy-cli`** on PyPI (0.0.1 holds the name; nothing
+in it yet). **`example.py` is how an app looks** (the owner, 2026-11-27): where it and this
+plan differ, the example is the newer.
+
+## Goal
+
+A class-based CLI framework in which enforced does all parsing of values and all validation. Its reason to exist:
+Google Fire guesses types and lets ambiguities through silently. Here every ambiguity is a loud error, as early as
+possible, and every message says how to fix the command line.
+
+## Dependencies
+
+The owner's decision, 2026-11-27: **enforced and rich, nothing else.**
+
+- **enforced** parses and validates every value (see "Values: enforced"). It is installed *without* its `colour`
+  extra: kremy never prints enforced's coloured messages. It rewrites each value error from `e.errors()` (the
+  structured problems: `loc`, `type`, `msg`, `input`) in terms of what the user typed, and styles it itself.
+- **rich** draws everything kremy prints: the help, the error displays, the tracebacks. It handles colour, widths,
+  wrapping and Windows consoles (the modern terminal and the legacy one), so kremy has no display code of its own to
+  maintain: the effort goes into *what* the help says (see "The help message"), not how it is laid out.
+- **No clitint.** It decides whether to colour and writes ANSI codes; rich does that and more, and two colour
+  engines would mean two sets of rules and output that differs by platform. clitint has no Windows-specific code, so
+  a Windows-only dependency on it would bring nothing.
+- **rich is imported only when something is displayed.** A command that runs and prints its result (`str()`, see
+  "Running a command") never imports it; `HelpDisplay`, `ErrorDisplay` and the traceback displays import it when they
+  render. `import rich.console` costs about 35 ms on the dev machine: a normal run shouldn't pay it (see "Later",
+  start-up time). A test holds that running a command imports no `rich` module.
+- **Fewer than Typer, honestly counted:** kremy installs 5 packages (enforced, rich, and rich's `markdown-it-py`,
+  `mdurl`, `pygments`); Typer installs 7 (click, typing-extensions, shellingham, rich and the same three). Not the
+  headline: Typer also ships `typer-slim` without rich. kremy's lead is validation, every problem at once, the help,
+  and plugins.
+
+## The app model
+
+- **Two levels, no more:** `app subcommand command [flags and arguments]` (or `app command [...]` for a command of the
+  app itself). The path to the command comes first, everything else after it (see "Flags after the command").
+  - The **app** is a class derived from `BaseApp`. Its class attributes are global flags, its methods are top-level
+    commands.
+  - A **subcommand** is a class derived from `CommandGroup[ParentT]` (the owner's name, 2026-11-20, in
+    `example.py`: it was `Command[ParentT]`. A *command* is a method, so the class that holds
+    several is a group). Its class attributes are its flags, its methods are
+    its commands.
+  - A **command class** is a class derived from `Command[ParentT]` (the owner's decision, 2026-11-27): one command,
+    run by its `__call__`. Its class attributes are its flags, `__call__`'s parameters its positionals only. It
+    stands under the app, next to the groups: `mycli build out --fast`. See "Commands: a method, or a
+    `Command` class".
+  - **Nothing below a subcommand.** A sub-subcommand, or a plugin attached to a subcommand, is refused.
+- **A plugin is a `Command`, never a `CommandGroup`** (the owner's decision, 2026-11-27). It comes from another
+  package, found through an entry point (`[project.entry-points."<app>.plugins"]`), and adds one command to the app.
+  A package that brings several commands declares one entry point per command: plugins are added one at a time, and
+  each one is checked, named and reported on its own. There is no separate plugin concept, decorator or base class.
+  **A plugin can't add a command to an existing group** (`mycli deploy notify` from a plugin): it adds a command to
+  the app, next to the groups. The documentation for plugin authors says so in one line.
+- **Commands and groups can be made by a factory** (the owner, 2026-11-27). Where a class is expected, a callable with
+  no arguments that returns one may stand instead; a class is used as it is (a class is callable too, so this is
+  asked first), anything else callable is called, once, when `Main` loads the app:
+  - **an item of `Main`'s list:** a `Command` or a `CommandGroup` class, or a factory that returns either;
+  - **an entry point:** a `Command` class, or a factory that returns one.
+
+  The point is that kremy is the *last* step of any plugin system built above it: a more complex system (versioned
+  plugins, plugins switched on by configuration, commands generated from a description) only has to end by returning
+  a class, and its builder runs exactly at attach time. What a factory returns is checked as anything given directly:
+  the right kind of class (anything else is a crash that names the entry point or list item and what it returned;
+  a factory behind an entry point that returns a `CommandGroup` is refused as a plugin), its parent type, unique names
+  and flags. A factory that raises stops the app like a plugin that fails to import (`LibTracebackDisplay`, naming
+  the distribution).
+- **The parent is typed by the generic:** `class Deploy(CommandGroup[App])` and `class Build(Command[App])` give
+  `self.parent: App`. A plugin that should not depend on the concrete app class uses a `Protocol` instead
+  (`Command[AppLike]`). When the app is put together, it is checked against each command class's and group's parent
+  type (a runtime-checkable Protocol checks member names only).
+
+## Putting an app together: `Main`
+
+```python
+cli = Main(App, [Deploy, Status])          # [project.scripts] mycli = "mycli.app:cli"
+cli(["deploy", "run", "v1"])               # tests: argv as a list, a return code back, no sys.exit
+```
+
+- **`Main` takes the app class and its subcommands as a list**, and keeps them on the object it returns. There is no
+  module-level registry, so two apps can live in one test run.
+- **Building is separate from running.** `Main(...)` builds: it loads the plugins, checks uniqueness (below) and
+  checks the parent types. Calling the result reads argv and runs a command. Nothing reads argv at import.
+- **What `Main` guarantees, in this order** (the owner, 2026-11-27; documented for anyone building on it):
+  1. the subcommands in its list, and then the plugins' entry points in the order `importlib.metadata` gives them,
+     are resolved (a factory is called here, once);
+  2. everything is checked: each list item a `Command` or `CommandGroup` class, each plugin a `Command` class, the
+     rules of each kind (see "Commands: a method, or a `Command` class"), its parent type against the app, its names;
+  3. the uniqueness of flags and names is checked along every path, with everything known;
+  4. only then is the app ready. Nothing reads argv, and no command runs, before calling the result.
+
+  A plugin builder above the library can rely on this: by the time its factory is called, the app class exists;
+  nothing it returns is used before it has been checked. Tests can put an app together from a list alone, with fake
+  plugins and no entry points.
+- **A group's or command class's name** is its class name in lower case (`Deploy` -> `deploy`, `Build` -> `build`);
+  a class keyword overrides it (`class Deploy(CommandGroup[App], name = "ship")`). Names are unique like flags: the
+  app's own commands, its groups and its command classes share one set of names.
+- **No import cycle:** `app.py` doesn't import the subcommands, so a subcommand can import the app for
+  `CommandGroup[App]`. Only the module that calls `Main` imports both.
+- **The name is `Main`** (the owner's decision, 2026-11-16).
+- **A single-command app is a function** (the owner's decision, 2026-11-16): `Main(greet)`. The program is the
+  command, so nothing is named after it: `mycli Alice --loud`. Its parameters follow the method rules (positional ->
+  positional, keyword-only -> flag, `*args` variadic, a leading `_` private), its result is printed as a command's,
+  `async def` runs. No subcommands, no globals (`Main(greet, [Deploy])` is refused: an app with subcommands is a
+  class), and `Main` refuses anything else that isn't a function or a `BaseApp` class.
+
+  ```python
+  def greet(name: str, /, *, loud: bool = False) -> str:
+      """Say hello to NAME."""
+      return f"HELLO {name.upper()}!" if loud else f"Hello {name}"
+
+  cli = Main(greet)          # mycli Alice --loud  ->  HELLO ALICE!
+  ```
+
+## No built-in `version`
+
+The owner's decision, 2026-11-16: kremy has no version command or flag. An app that wants one writes it, as any
+command, keeping the number wherever it likes (a private attribute, `importlib.metadata`):
+
+```python
+class App(BaseApp):
+    _version: str = "1.4.0"                 # private: never a flag (see "Private names")
+
+    def version(self) -> None:
+        """Print the version."""
+        print(f"mycli {self._version}")
+```
+
+## Flags: `flag(...)`
+
+```python
+class App(BaseApp):
+    verbose: bool = flag(False, doc = "Print more.")
+    tags: list[str] = flag(default_factory = list, doc = "Repeat to add several.")
+    token: SecretStr = flag(doc = "Required: no default.")
+```
+
+- **`flag(default, *, default_factory, doc)`** returns a real `dataclasses.Field` with the doc in its `metadata`. So
+  enforced's `dataclass` builds the class unchanged and checks each default once.
+- **`BaseApp`, `CommandGroup` and `Command` carry `@dataclass_transform(kw_only_default = True, field_specifiers = (flag,))`**, so an
+  editor and a type checker know the flags and their defaults. Keep the parameter names `default` and
+  `default_factory` exactly: they are the ones the standard defines.
+- **A `bool` flag is a switch** (the owner's decision, 2026-11-16): `--verbose` (or its short `-v`) alone, with no
+  value, makes it `True`. Given a value, it is refused: `--verbose=yes`, `--verbose=1`, `--verbose=` all get
+  `--verbose is a switch: write "--verbose" alone`. No `--no-verbose` form exists, and no text is ever read as a bool
+  (`"yes"`, `"false"`): a flag that needs a value is typed as what that value is. Only an annotation that is exactly
+  `bool` makes a switch (`bool | None` is refused by `Main`: a switch has two states).
+  - **A switch's default is `False`** (the owner's decision, 2026-11-16): typing it always sets `True`, so `Main`
+    refuses `True` (and no default), with the fix: `App.cache: a switch's default must be False (typing it always
+    sets True). Name what it changes instead: no_cache: bool = False`. A command line then says what it does
+    (`--no-cache`), and changing a default is a rename that breaks scripts loudly, never a flip that reverses them.
+  - **Given twice** (`--verbose --verbose`) it is refused, as any flag given twice that isn't a list.
+  - **A word after a switch is not its value** but the next positional (`run --verbose v1` gives `v1` to `tag`):
+    otherwise flags in any order would break. The value refused is `--verbose=...`.
+- **No default means a required flag**, and the help says so. A required flag of the app or a subcommand is
+  required by every command under it (the owner: it is what it is; it makes an app think about its defaults).
+- **Later, in the same function:** `short = "v"`, `env = "APP_X"`.
+- **One dash for one letter, two for a word, always** (the owner's decision, 2026-11-16). A name of one letter is
+  typed `-x`, a longer one `--name`, whether it is an attribute, a keyword-only parameter or a `short` name. The
+  other form is refused with the fix: `--x` -> `x is one letter: write -x`; `-verbose` -> `verbose is a word: write
+  --verbose`. So `short` takes one letter only (`short = "v"`), and a one-letter attribute needs no `short`: it is one.
+  Short switches are not bundled (`-vq` is refused: `write -v -q`), and a short flag's value is never glued to it
+  (`-n5` is refused: `write -n 5`), so that every word on the line has one reading.
+- **Reserved names:** `--help` and `-h` belong to kremy. A flag, short name or keyword-only parameter that would
+  take one of them is refused by `Main`.
+- **Never put a callable in `Annotated` metadata to describe a flag:** enforced runs such a callable as a check.
+  `flag(...)` avoids the question.
+
+### Private names: a leading `_` is never on the command line
+
+The owner's decision, 2026-11-16. A name that starts with `_` is the app's own state, never read from argv:
+- **a class attribute** (`_version`, `_client`, a dunder) is no flag, at any level;
+- **a keyword-only parameter** of a method is no flag;
+- **a method** is no command.
+
+So they are left out of the scanner's spec, the help and the uniqueness check (two subcommands may each have a `_cache`).
+The two kinds are answered differently on the command line (the owner's decision, 2026-11-16):
+- **A private method that exists is named as private** (`ErrorDisplay`, exit 2): `mycli deploy _cleanup` ->
+  `"_cleanup" is a private method of "deploy": it can't be run from the command line`. One that doesn't exist is
+  an unknown command as any other.
+- **A private flag is not acknowledged at all:** `--_version` is an unknown flag, worded exactly as `--nonsense`
+  would be, whether or not `_version` exists. Nor is it ever offered by "did you mean". Telling the user an attribute
+  exists says nothing they can use. What argv can't give must have a value: a private attribute
+or parameter without a default is refused by `Main` (`App._client has no default, and a private name is never read
+from the command line`). Annotated, a private attribute is still a dataclass field, checked by enforced as any other.
+
+## Every flag unique along its path
+
+The rule that answers Fire: **a flag may mean only one thing wherever it can be typed.** Since flags come after the
+command (below), what can be typed after `mycli deploy run` is exactly the flags of its path, and those must be unique:
+- the app's globals;
+- the subcommand's flags;
+- the command's keyword-only parameters;
+- their short names.
+
+**Siblings may share a name** (the owner's decision, 2026-11-16; it was app-wide until then): `deploy --force` and
+`clean --force` are two flags, never typed in the same place. So common names (`--force`, `--dry-run`, `--format`)
+need no prefixes, and two unrelated plugins can't break each other. A global still clashes with every flag below it,
+and a subcommand's flag with its commands' parameters.
+
+Private names (a leading `_`, below) are in none of them.
+
+Names are compared in their flag form (`global_var` and `global-var` are both `--global-var`). The check runs in
+`Main`, after the plugins are loaded: the only moment everything is known. A clash is a crash that names both owners,
+e.g. `--verbose is declared by App and by plugin "cache" (mycli_cache)`. Subcommand names are unique in the app, and
+command names in their subcommand (a command of the app can't share a subcommand's name).
+
+**A new global flag can break a plugin** that already has a flag of that name (the owner, 2026-11-16: accepted). The
+app refuses to start until one of them is changed; a plugin's user chooses whether to upgrade. The documentation for
+app authors says so: adding a global is a breaking change for plugins. A plugin that clashes, or fails to import, stops
+the whole app (`LibTracebackDisplay`), and the message names the distribution to uninstall or pin.
+
+### Commands: a method, or a `Command` class
+
+The owner's decision, 2026-11-27. It replaces the rule of 2026-11-16 ("a command is always named": `__call__` meant
+nothing). **A line runs only when it ends at a command**, and a command is one of two things:
+
+- **a method** of the app or of a `CommandGroup` (`mycli check`, `mycli deploy run v1`);
+- **a `Command` class**, under the app, run by its `__call__` (`mycli build out --fast`).
+
+```python
+class Build(Command[App]):
+    """Build the site."""
+
+    fast: bool = flag(False, doc = "Skip the image optimisation.")
+
+    def __call__(self, target: str = "site", /) -> None:
+        """
+        Args:
+            target: Where the site is written.
+        """
+        ...
+
+app = Main(App, [Deploy, Status, Build])
+```
+
+The difference from Fire is that nothing is both: a `Command` *is* one command and can hold no others, a
+`CommandGroup` holds commands and can't be run itself. So a line that stops early is never silently something else.
+
+**The rules** (`Main` checks them all before the app runs; each breach is a crash naming the class):
+
+1. **A `Command` has `__call__` and no public methods.** A public method on a `Command` is refused, with a pointer to
+   `CommandGroup`: left in as "not a command" it would be exactly Fire's confusion. Private helpers (`_render`) are
+   welcome. A `Command` without `__call__` is refused (nothing could run).
+2. **`__call__` on a `BaseApp` or a `CommandGroup` is refused**, not ignored: whoever wrote it expects it to run, and
+   an ambiguity is an error. The message says to make the class a `Command`, or to name the command as a method.
+   Any other dunder stays a private name, never a command.
+3. **A `Command`'s flags are its class attributes, and only those; `__call__` takes positionals only** (the owner,
+   2026-11-27). In a `CommandGroup` the two places mean different things (an attribute is the group's flag, shared by
+   its commands; a keyword-only parameter belongs to one command), but in a `Command` they would have the same scope:
+   two ways to write one thing, and a help that has to merge them. So a keyword-only parameter of `__call__` is
+   refused, with the fix: `Build.__call__: fast is keyword-only; a Command's flags are its attributes: fast: bool =
+   flag(False, doc = ...)`. Its parameters are positional (before `/`, or plain), and `*args` is a variadic
+   positional, documented in the docstring's `Args:` section. A leading `_` is private, as everywhere.
+4. **Where a `Command` stands:** under the app, next to the groups, and as a plugin. **Open:** a `Command` inside a
+   `CommandGroup` (`mycli deploy run` with `run` a class). It is the same depth as a method, so it wouldn't break "two
+   levels", but where its flags sit next to the group's needs answers that are easier once the first version runs.
+   Not in the first version.
+
+**What still holds** from the rule it replaces:
+- `mycli` alone and `mycli deploy` alone are errors (`ErrorDisplay`, exit 2), listing what can follow:
+  `"mycli deploy" needs a command: run, rollback`. Never the help by default, never a default command.
+- A group with no commands is refused by `Main` (nothing could ever run), and so is an app with no commands, groups
+  or command classes. Private methods (`_load`) are helpers, never commands, and don't count as one.
+
+### Flags after the command, in any order
+
+The owner's decision, 2026-11-16, eased on 2026-11-27. **The path to the command comes first**, with nothing between
+its words: `mycli deploy run`. **Every flag goes after it**, whichever level declares it (the app's `--verbose`,
+deploy's `--region`, run's own keyword-only parameters), **in any order**, mixed with the command's positionals.
+**The one exception: the app's global flags may also come before the path** (the owner, 2026-11-27), so that an
+alias can carry them: `alias mp="mycli --config prod.toml"`, then `mp deploy run v1`.
+
+```
+mycli deploy run v1 --verbose --region eu
+mycli deploy run --region eu v1 --verbose      # the same call
+mycli --verbose deploy run v1                  # the same: --verbose is the app's, before the path
+mycli --region eu deploy run v1                # refused: --region is deploy's, it goes after the command
+mycli deploy --verbose run v1                  # refused: nothing inside the path
+```
+
+- **Why the app's flags are safe there:** a global is unique across the whole app (it clashes with every flag below
+  it, see "Every flag unique along its path"), so before the path it can still only mean one thing. A group's or a
+  command's flag isn't known until the path says which group: before it, it is refused.
+- **Before the path, then the path, then everything else.** Globals come between the program's name and the first
+  word of the path, never between two words of the path. A global given both before and after the path counts as
+  given twice (refused, as any flag that isn't a list).
+
+- Unique names along the path are what make this safe: after it, a flag can only mean one thing.
+- **Only flags move.** The positionals keep their order among themselves (`v1 v2` is not `v2 v1`).
+- **A flag that isn't the app's, before the path, or any flag inside the path, is refused**, with the fix:
+  `--region must come after the command: write "mycli deploy run v1 --region eu"`.
+- **A flag of another branch is refused**, naming where it belongs: `--region is a flag of "deploy", not of "status"`
+  (where siblings share the name, the message lists them all).
+- **`--help` / `-h` is the one exception** (the owner's decision, 2026-11-16): anywhere on the line, before the
+  command, inside its path or after it, it goes straight to `HelpDisplay` for as much of the path as was typed
+  (`mycli --help`, `mycli deploy -h`, `mycli deploy run v1 --help`), shows it and exits 0. Nothing else on the line is
+  parsed or checked.
+- The help of a command lists every flag it accepts, grouped by owner (the app's, the subcommand's, its own).
+
+## Positionals: only in a command's signature
+
+- **Class attributes are always flags**, at every level, never positionals.
+- **A command's signature decides the rest** (a method's, or a `Command`'s `__call__`, which takes positionals
+  only: see "Commands: a method, or a `Command` class"):
+  - a positional parameter (before `/`, or plain) is a positional argument;
+  - a keyword-only parameter (after `*`) is a flag;
+  - `*args` is a variadic positional.
+- **Every mistake gets its own sentence, with the fix in it.** These are found by the scanner (see "The scanner"),
+  before enforced is called:
+  - a positional given as a flag: `tag is a positional argument of "deploy run": write "mycli deploy run v1", not "--tag v1"`;
+  - a missing positional: `"deploy run" needs TAG`, then the usage line;
+  - too many: `"deploy run" takes 1 positional argument (TAG), got 2: v1 v2`;
+  - an unknown flag: `--regoin is not a flag of "deploy run"; did you mean --region?` (`difflib.get_close_matches`).
+
+## Values: enforced
+
+- **Every value arrives as text, and enforced makes it typed:** `coerce = True` for parsing, `deep = True` for the
+  items of collections. A repeated flag (`--n 1 --n 2`) is gathered by the scanner into a list, and enforced coerces each
+  item.
+- **Verified on 2026-11-16:**
+  - `['1', '2']` -> `list[int]`, `'yes'` -> `True`, `'8080'` -> `Port`;
+  - every wrong value is reported at once, with `loc` down to the item (`['n', 1]`).
+- **A value error is mapped from `loc` to what the user typed:** `['n', 1]` -> "the second `--n`", a parameter name ->
+  its flag or positional.
+- **`Transform` needs a concrete subclass.** `x: Transform[int, Number]` is refused as an annotation. Write
+  `class Seconds(Transform[int, Number])` with a `transform` hook. From text it works under `coerce`: `"5"` -> `5` ->
+  the hook. **The command gets the instance** (the owner's decision, 2026-11-16): enforced resolves the Transform as
+  for any parameter, and the app reads `.value` itself. kremy adds nothing.
+- **Open, in enforced:** a Transform's output is checked against `Out` without conversion. A hook that returns `10`
+  for `Out = Number` fails with `must return Annotated[float, isfinite], not int`, where a parameter annotated `Number`
+  would take `10`. The message also shows the alias's internals rather than `Number`. An enforced question,
+  not kremy's: a Transform flag works as enforced makes it work.
+
+## The scanner: our own
+
+The owner's decision, 2026-11-16 (argparse was chosen first, then dropped): argparse accepts what the rules refuse and
+can't be told not to (`-vq`, `-n5`, `-verbose` read as `-v erbose`, a flag given twice keeping the last value), so
+every word would have to be read before it anyway. The grammar is small enough to read ourselves, and each message
+comes from the place that knows what went wrong.
+
+- **A pure function:** `scan(spec, argv)` returns what was typed (`Scanned`: the path, the flags as text, the
+  positionals as text) or raises a `UsageProblem`. No printing, no exit, no enforced, no environment. `spec` is what
+  `Main` built from the classes: the commands, and for each the flags on its path (name, short, switch / value /
+  list) and its positionals. Values stay text: enforced converts them afterwards.
+- **It stops at the first usage problem.** After a word it can't place, the rest is guesswork (does the unknown flag
+  take the next word?), and a guess is what this library refuses. Value problems, found by enforced afterwards, are
+  still reported all at once.
+- **The grammar**, a word at a time:
+  1. **The path:** words until a command is reached (none for a function app). A word that starts with `-` here is
+     `--help` / `-h` (help for the path so far), an app's global flag with its value (only before the first word
+     of the path), or a flag too early (refused with the fix). A word that names nothing
+     is an unknown command, with the closest names; the path ending early is "needs a command".
+  2. **After the command**, each word is one of:
+     - `--` : every word after it is a positional;
+     - `--help` / `-h` : help, at once;
+     - `--name` or `--name=value` (a name of two letters or more), `-x` or `-x=value` (one letter);
+     - a negative number (`-5`, `-.5`): a value. Never a flag: a name can't start with a digit;
+     - anything else: a positional.
+- **A flag's value** is what follows `=`, else the next word. The next word may not look like a flag: `--region
+  --verbose` is refused (`--region needs a value`), never read as region = "--verbose". A value that starts with a
+  dash is written with `=` (`--pattern=-x`). `--name=` is the empty text. A switch takes neither form of value.
+- **Names are typed with dashes:** `dry_run` is `--dry-run`. `--dry_run` is refused with the fix, so a flag has one
+  spelling. Names are case-sensitive.
+- **What it refuses**, each with its own sentence and the fix (the sections above have the wording): a flag before the
+  command; an unknown flag (closest name offered, a sibling's flag named as such, never a private name); `--x` /
+  `-word`; `-vq`; `-n5`; a switch with a value; a value flag without one; a flag given twice that is no list; a
+  private method; a missing command; too few or too many positionals; a positional given as a flag.
+- **A list flag** is repeated (`--tag a --tag b`), and gathers in the order typed.
+
+### Its tests
+
+The scanner is the part most likely to be subtly wrong, and the messages are the product (the owner, 2026-11-16), so it
+gets the most tests of anything:
+- **A table per rule**, each in every position it can occur (first, last, between positionals, after `--`, next to
+  help), for a class app and a function app.
+- **Round trips:** from a random spec, make a valid call, write it as argv with the flags shuffled among the
+  positionals and each value in either form (`=` or the next word): the scan gives back the call.
+- **Every fix works:** the command line a message tells the user to write is scanned in turn, and must be accepted.
+  A message can't promise what the scanner refuses.
+- **Random argv** (words made of dashes, letters, digits, `=`, names from the spec): the scan returns or raises a
+  `UsageProblem`, never anything else, and never accepts the same words in two ways (scanned twice, the same result).
+- **Each message is asserted whole**, as enforced's are, with colours stripped.
+
+## Running a command
+
+- **What a command returns is printed, Fire's way but never formatted** (the owner's decision, 2026-11-16):
+  `print(str(result))` when it isn't `None`, nothing when it is. No tables, no JSON, no pretty-printing: an app that
+  wants a format returns the text. If `str()` raises, that is the app's bug and crashes as any other
+  (`TracebackDisplay`). Exit 0 either way; the value is never an exit code.
+- **An `async def` command is run** with `asyncio.run`, a fresh event loop per call. A command called from inside a
+  running loop (`cli([...])` in an async test) is the caller's problem: `asyncio.run` refuses it, and so does kremy.
+- **The spec is built at every run**, for the whole app (the owner's decision: measure first). If start-up time
+  matters later, build only the path that was typed.
+
+## Displays
+
+**Displays are drawn by rich** (the owner's decision, 2026-11-27; it replaces the decision of 2026-11-16, "colours
+are clitint's, and nothing more: no Rich"). The reason: no display complexity of kremy's own, so that the work goes
+into what the help and the errors *say*. rich's panels, tables, wrapping and widths are used as rich provides them;
+kremy chooses what goes in them. Its colour switches are rich's (`NO_COLOR`, `FORCE_COLOR`, `TERM`, a terminal or
+not); `CLITINT_COLOURS_OFF` no longer applies to kremy's output. An app that wants more formats its own output with
+any library (a command's result is printed as `str()`, see "Running a command"). rich is imported when a display
+renders, never before (see "Dependencies").
+
+Every outcome that prints something is a display: a dataclass holding what it shows and its exit code, with a
+`render()` method that returns the text to print. Tests assert on a display's fields without rendering. No builder: a display has a few fixed
+parts.
+
+| Display | When | Exit |
+|---|---|---|
+| `HelpDisplay` | `--help` / `-h` anywhere | 0 |
+| `ErrorDisplay` | the command line is wrong: a usage problem from the scanner (no command named included), or a value enforced refuses | 2 |
+| `TracebackDisplay` | the user's own code raised. Plain Python traceback for now, no formatting | 1 |
+| `LibTracebackDisplay` | a crash at the entry points: `Main` putting the app together (a flag clash, a broken plugin, a parent that doesn't fit) | 1 |
+
+- **Why 2 for `ErrorDisplay`:** it is the convention for a usage error (argparse, click, POSIX tools), and it lets a
+  caller tell "called wrong" (retrying is pointless) from "ran and failed" (1, Python's own code for an uncaught
+  exception). The owner asked why not 1: the answer was this; confirm.
+- **The display is chosen by `enforced.dispatch`**, one version per kind of problem (`UsageProblem`,
+  `InvalidDataError`, ...), anything unforeseen falling to the base. Not an `if` chain: dispatch picks in registration
+  order, and refuses a version that could never be chosen, so a subclass registered after its base is caught.
+
+## The help message
+
+**The part kremy is built for** (the owner, 2026-11-27): Fire's help is where the trouble with Fire is. It is hard and
+slow to change, and it prints Python's view of an object (`Type:`, `String form:`, `File:`, a `repr`) where a user
+needs to know what to type. kremy's help says what can be typed and nothing about how the app is written.
+
+**What the help of a path shows** (`mycli -h`, `mycli deploy -h`, `mycli deploy run -h`):
+
+- **A usage line** for the path, with its positionals in order and `[flags]`.
+- **The description:** the first paragraph of the class's or method's docstring; the rest of it below the flags, as
+  rich renders it.
+- **Every flag the path accepts, grouped by owner** (the app's, the subcommand's, the command's own; see "Flags after
+  the command"), each with:
+  - its name and short name (`--region`, `-r`);
+  - **its type as the user meets it**, not as Python writes it: `int`, `text`, `a duration (30s, 5m, 1h30m)`, `a date
+    (2026-10-17)`, `a port (1-65535)`, one of `Literal` / `Enum` values listed (`json | toml | yaml`), `repeatable` for
+    a list (`--tag a --tag b`). Where enforced knows a check (a TypeModel, an `Annotated` check with a name), the
+    help says what it requires;
+  - its default as it would be typed (`5m`, not `datetime.timedelta(seconds=300)`), or **required**;
+  - its doc: `flag(doc = ...)` for a flag that is an attribute; **the docstring's `Args:` section** for a command's
+    own parameters, its positionals and keyword-only flags, which can't be a `flag(...)` (the example: `tag:`,
+    `dry_run:`). Google style, the form enforced's own docstrings use; a parameter without an entry has no doc.
+- **The commands** of an app or a subcommand, each with the first line of its docstring.
+- **Positionals** of a command, by name, with type and doc as for flags.
+
+**What the help never shows:** a Python `repr`, a class path (`enforced.data_types.Port`), a file name, a module, the
+type of the object behind a command, a private name (a leading `_`), or the value of a `SecretStr` default (its
+mask, or nothing).
+
+**Open, to settle when step 5 is built:**
+
+- **The wording of each type** in the help: one table, kremy's (`int` -> `int`, `str` -> `text`, `timedelta` -> `a
+  duration ...`), with a fallback for a class it doesn't know (its name, never its module path). A test lists it.
+- **Metadata the help may show beyond the flag itself** (the owner's "the metadata that comes out"): the environment
+  variable a flag can be set from, the config file key, a deprecation, an example. Which of these kremy has at all
+  is decided first; the help shows what exists, nothing invented.
+- **Which parts of a docstring are help.** The summary and the `Args:` entries are; the example's `run` also has a
+  developer's note after `Args:` ("tag is positional (before /), dry_run a flag of this command only"), which the
+  rule above ("the rest of it below the flags") would print to the user. A rule is needed: only the summary, the
+  paragraphs before the first section, and the `Args:` entries, and nothing after the sections, is one candidate.
+- How much of a TypeModel's rule the help can say without running it (a `Port`'s range is in its docstring today,
+  not as data).
+
+## Still open
+
+- **Config files and environment variables under the command line:** argv as a nested dictionary
+  (`{"verbose": "1", "deploy": {"region": "eu"}}`) is what cfgcast's `_build` already turns into typed classes, with
+  every problem at once. Sharing that core would give layered config cheaply.
+  - **Switches under layering.** A switch's default is `False` and typing it sets `True`, so "off" is a name
+    (`no_cache: bool = False` gives `--no-cache`; the rule of 2026-11-16). If a config file or an environment
+    variable can set a switch, the command line can't set it back for one run: `no_cache = true` in the file wins
+    over nothing typed. Decide with the layering: switches not settable from a file, or accepted as it is.
+
+## Later (an afterthought, 2026-11-27)
+
+- **The start-up cost of loading every plugin.** `Main` loads all of them to check that flags are unique, so every
+  command imports every plugin package, `mycli --help` included. With a few plugins it doesn't matter; with many it is
+  the classic complaint about entry-point CLIs (flake8 and pytest both met it). Not to be solved now. What keeps it
+  solvable later: all loading goes through **one function**, so a cache of each plugin's names and flags (keyed by
+  the distribution's version) can be put in front of it without changing the contract, and a plugin's module is then
+  imported only when one of its commands runs.
+- **Shell completion** (the owner, 2026-11-27: after kremy 0.1.0). Typer's headline feature, and cheap here: `Main`
+  knows every path, flag and type before anything runs, and the scanner has a spec. Commands, groups and flags
+  complete from it, and so do values with a fixed set (`Literal`, `Enum`) and paths. A hidden entry point
+  (`mycli --kremy-complete bash`, also zsh, fish, PowerShell) prints the shell's script. To keep it possible:
+  nothing in the scanner's spec may need a command to run to be known.
+- Start-up time in general: a CLI is started for every command (Typer is criticised for a slow import). Measure the
+  import of the library and of a small app from the first version on, next to enforced's (about 30 ms on a native disk).
+
+## Next steps
+
+1. `flag()`, `BaseApp`, `CommandGroup[ParentT]` and `Command[ParentT]` with `dataclass_transform`, and a check that an editor (pyright) reads
+   them as intended.
+2. `Main`: put an app together, the uniqueness check along each path, names, entry-point plugins and plugin
+   factories (in the order above), `LibTracebackDisplay`. Plugin loading in one function (see "Later").
+3. The scanner (`scan(spec, argv)`), the spec `Main` builds for it, every `UsageProblem` message, and its tests.
+4. Values through enforced, `loc` -> flag, `ErrorDisplay`; running a command (`str` of the result, `async def`).
+5. `HelpDisplay` from the classes, `flag(doc = ...)` and the methods' docstrings, as "The help message" describes,
+   rendered by rich.
+6. The displays chosen by `dispatch`, and a sample plugin in a package of its own.

@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kremy-cli"
+dynamic = ["version"]
+description = "A class-based command-line framework, validated by enforced. In development: this release reserves the name."
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Christos Synodinos" }]
+dependencies = []
+keywords = ["cli", "command-line", "argparse", "validation"]
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "kremy.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["kremy*"]
+
+[tool.setuptools.package-data]
+kremy = ["py.typed"]

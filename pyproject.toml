@@ -32,3 +32,6 @@ include = ["kremy*"]
 
 [tool.setuptools.package-data]
 kremy = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

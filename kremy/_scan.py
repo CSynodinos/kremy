@@ -31,6 +31,7 @@ type ProblemKind = Literal[
     "bundled",                  # -vq: write -v -q
     "glued_value",              # -n5: write -n 5
     "switch_value",             # --verbose=yes: a switch is typed alone
+    "help_value",               # --help=x, -h=x: help is typed alone
     "missing_value",            # --region at the end, or followed by a word that looks like a flag
     "given_twice",              # --region eu --region us, or --dry-run --dry_run (one flag, two spellings)
     "too_few",                  # "greet" needs NAME
@@ -50,13 +51,13 @@ class ScannedCommand:
     What a command line typed, every value still as text.
 
     Args:
-        command_sequence (tuple[str, ...]): The sequence of subcommand names leading to this command (e.g. `("deploy", "image")`);
-            empty for a top-level function app.
+        command_sequence (tuple[str, ...]): The sequence of subcommand names leading to this command (e.g.
+            `("deploy", "image")`); empty for a top-level function app.
         positionals (tuple[str, ...]): The positional words, in the order typed (a variadic one's included).
         flags (dict[str, FlagText]): By the flag's Python name (`dry_run`), only the flags that were typed: `True` for
             a switch, the text for a value, the texts in order for a list.
-        help (bool): `--help` or `-h` state if typed somewhere in command: nothing else on the line is read, and the other fields hold
-            only the command sequence typed so far.
+        help (bool): `--help` or `-h` was typed somewhere in the command: nothing else on the line is read, and the
+            other fields hold only the command sequence typed so far.
     """
     command_sequence: tuple[str, ...]
     positionals: tuple[str, ...] = ()
@@ -94,7 +95,7 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
 
     Each word, in order, is one of (`PLAN_cli.md`, "The scanner"; no path for a function app):
         * `--`: every word after it is a positional;
-        * `--help` / `-h`: help, at once; nothing else is read;
+        * `--help` / `-h`: help, at once; nothing else is read (`--help=x` is refused: help takes no value);
         * `--name` or `--name=value` (two letters or more), `-x` or `-x=value` (one letter); a `_` in the name is read
             as `-`, so `--dry_run` and `--dry-run` are one flag;
         * a negative number (`-5`, `-.5`): a value, never a flag (a name can't start with a digit);
@@ -135,6 +136,12 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
             positionals.append(word)
             continue
         form, value = _extract_flag_info_from_word(word)
+        if form in _HELP:
+            #* Help typed as written was found before the loop: here it is --help_ (help, as from_ is --from), or
+            #* it has a value, which help never takes.
+            if value is None:
+                return ScannedCommand(command_sequence = spec.command_sequence, help = True)
+            raise UsageProblem("help_value", word, spec, fix = form)
         flag: Flag | None = flags_table.get(form)
         if flag is None:
             raise _word_is_not_a_flag_usage_error(spec, word, form, flags_table)
@@ -160,7 +167,7 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
         else:
             flags[flag.name] = value
 
-    #* Validate the number of positional arguments against the command specification and return the scanned command object.
+    #* Check the number of positionals against the command's spec, then return what was typed.
     _validate_positionals_count(spec, positionals)
     return ScannedCommand(
         command_sequence = spec.command_sequence,
@@ -170,8 +177,9 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
 
 
 _HELP: Final = ("--help", "-h")
-#* A negative number is a value, never a flag: a flag's name can't start with a digit.
-_NEGATIVE_NUMBER: Final = re.compile(r"-(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+#* A dash then a digit (or a dot and a digit) is a value, never a flag: a flag's name can't start with a digit. So
+#* -5, -.5, -1e3, and -1_000, -0x1F and -5abc too: enforced says whether the value is a number (the owner, 2026-11-28).
+_NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
 
 
 def _create_flag_table(spec: CommandSpec, /) -> dict[str, Flag]:
@@ -182,7 +190,8 @@ def _create_flag_table(spec: CommandSpec, /) -> dict[str, Flag]:
         spec (CommandSpec): The command.
 
     Returns:
-        dict[str, Flag]: The flags, keyed by `Flag.form`; a typed name is read through `_read_name` first.
+        dict[str, Flag]: The flags, keyed by `Flag.form`; a typed name is read through `_extract_flag_info_from_word`
+            first.
     """
     return {flag.form: flag for flag in spec.flags}
 
@@ -207,24 +216,26 @@ def _extract_flag_info_from_word(w: str, /) -> tuple[str, str | None]:
     return f"{dashes}{name.replace('_', '-')}", (value if equals else None)
 
 
-def _word_is_negative_number(w: str, /) -> bool:
+def _word_starts_like_a_negative_number(w: str, /) -> bool:
     """
-    Whether a word is a negative number (`-5`, `-.5`, `-1e3`): a value, never a flag.
+    Whether a word starts like a negative number (`-5`, `-.5`, `-1e3`, `-1_000`, `-0x1F`, `-5abc`): a value, never a
+    flag. `-inf` and `-nan` are flags as any word is (written `--x=-inf` as a value).
 
     Args:
         w (str): A word that starts with `-`.
     """
-    return _NEGATIVE_NUMBER.fullmatch(w) is not None
+    return _NUMBER_LIKE.fullmatch(w) is not None
 
 
 def _word_looks_like_flag(w: str, /) -> bool:
     """
-    Whether a word is read as a flag: it starts with `-`, and isn't `-` alone or a negative number.
+    Whether a word is read as a flag: it starts with `-`, and isn't `-` alone or something that starts like a
+    negative number.
 
     Args:
-        word (str): A word of the command line.
+        w (str): A word of the command line.
     """
-    return w.startswith("-") and w != "-" and not _word_is_negative_number(w)
+    return w.startswith("-") and w != "-" and not _word_starts_like_a_negative_number(w)
 
 
 def _generate_fixed_spellings_for_bad_flag(f: Flag, /) -> str:
@@ -232,7 +243,7 @@ def _generate_fixed_spellings_for_bad_flag(f: Flag, /) -> str:
     How a flag can be typed, for a fix: `--dry-run or --dry_run`, `--from or --from_`, `--verbose`, `-n`.
 
     Args:
-        flag (Flag): The flag.
+        f (Flag): The flag.
 
     Returns:
         str: How the flag can be typed, for a fix.
@@ -273,7 +284,7 @@ def _word_is_not_a_flag_usage_error(spec: CommandSpec, word: str, form: str, tab
     Args:
         spec (CommandSpec): The command.
         word (str): The word as typed.
-        form (str): Its name in flag form, from `_read_name`.
+        form (str): Its name in flag form, from `_extract_flag_info_from_word`.
         table (dict[str, Flag]): The command's flags by form.
 
     Returns:
@@ -289,7 +300,10 @@ def _word_is_not_a_flag_usage_error(spec: CommandSpec, word: str, form: str, tab
         if first is not None and first.kind == "switch" and all(f"-{letter}" in table for letter in name):
             return UsageProblem("bundled", word, spec, fix = " ".join(f"-{letter}" for letter in name))
         if first is not None and first.kind != "switch":
-            return UsageProblem("glued_value", word, spec, fix = f"-{name[0]} {name[1:]}")
+            #* The value as typed, not as the name was read (`_` kept): -nmy_file is -n my_file, never -n my-file.
+            glued = word[2:]
+            fixed = f"-{name[0]}={glued}" if _word_looks_like_flag(glued) else f"-{name[0]} {glued}"
+            return UsageProblem("glued_value", word, spec, fix = fixed)
     positional_forms = {flag_form(positional.name) for positional in spec.positionals}
     if f"--{name}" in positional_forms or f"-{name}" in positional_forms:
         return UsageProblem("positional_as_flag", word, spec)
@@ -313,7 +327,7 @@ def _validate_positionals_count(spec: CommandSpec, positionals: list[str], /) ->
     Raises:
         UsageProblem: `too_few` (its fix names the missing ones, in capitals), or `too_many` (at the first extra word).
     """
-    # len of positionals must be > required and <= len(fixed) unless variadic
+    # len of positionals must be >= required and <= len(fixed) unless variadic
     fixed = [positional for positional in spec.positionals if not positional.variadic]
     variadic = len(fixed) < len(spec.positionals)
     required = sum(positional.default is REQUIRED for positional in fixed)

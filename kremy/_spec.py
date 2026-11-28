@@ -134,14 +134,19 @@ class CommandSpec:
 
 def flag_form(name: str) -> str:
     """
-    How a flag's name is typed: one dash for one letter, two for a word, `_` written as `-`.
+    How a flag's name is typed: one dash for one letter, two for a word, `_` written as `-`, one trailing `_` dropped.
+
+    The trailing `_` is PEP 8's way around a keyword (`from_`, `type_`): nobody types `--from-` (the owner,
+    2026-11-28). So `x_` is one letter, `-x`.
 
     Args:
-        name (str): The Python name (`dry_run`, `n`).
+        name (str): The Python name (`dry_run`, `n`, `from_`).
 
     Returns:
-        str: `--dry-run`, `-n`.
+        str: `--dry-run`, `-n`, `--from`.
     """
+    if name.endswith("_") and len(name) > 1:
+        name = name[:-1]
     formatted_name = name.replace("_", "-")
     return f"-{formatted_name}" if len(name) == 1 else f"--{formatted_name}"
 
@@ -168,8 +173,10 @@ def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
         DefinitionError: For any of the following scenarios:
             - `fn` is not a named `def`/`async def` (e.g. a lambda, `functools.partial`, builtin, bound method,
                 callable object, or class).
-            - A parameter is rejected: `**kwargs`; a `bool`-annotated positional; a private positional; a private
-                keyword-only parameter without a default; a `bool` flag (switch) that defaults to `True`, has no
+            - An annotation can't be resolved (a name not imported where `fn` is defined).
+            - Two flags would be typed the same (`type` and `type_`: a trailing `_` is dropped).
+            - A parameter is rejected: `**kwargs`; a name with `__`; a single `bool` positional (`*args: bool` is
+                accepted); a private positional; a private keyword-only parameter without a default; a `bool` flag (switch) that defaults to `True`, has no
                 default, or has a non-`bool` default; `bool` used inside a union or `Annotated`; a flag whose
                 derived form would collide with `--help` or `-h`.
     """
@@ -248,11 +255,17 @@ def _build_command_spec(
     #* The signature says what each parameter is (its kind, its default); the hints only give its annotation.
     #* Iterating the hints instead would miss every unannotated parameter and include "return".
     original_func: Any = inspect.unwrap(fn)  # in case it's wrapped with functools.wraps
-    type_hints: dict[str, Any] = get_type_hints(original_func, include_extras = True)
+    label = _get_function_label(original_func)
+    try:
+        type_hints: dict[str, Any] = get_type_hints(original_func, include_extras = True)
+    except NameError as error:
+        #* get_type_hints doesn't say which parameter: the message names the command and the missing name.
+        raise DefinitionError(
+            f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
+            ) from None
     doc = inspect.cleandoc(original_func.__doc__ or "")
     docs = _arg_docs_from_docstring(doc)
     owner = original_func.__name__
-    label = _get_function_label(original_func)
 
     #* Collect the positional and keyword-only (flags) parameters into separate lists.
     positionals: list[Positional] = []
@@ -264,10 +277,14 @@ def _build_command_spec(
         if name.startswith("_"):
             continue                                        # private: never on the command line
         if parameter.kind is parameter.KEYWORD_ONLY:
+            form = flag_form(name)
+            #* Dropping a trailing _ can make two names one flag (type and type_).
+            if (other := next((flag.name for flag in flags if flag.form == form), None)) is not None:
+                raise DefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
             flags.append(
                 Flag(
                     name = name,
-                    form = flag_form(name),
+                    form = form,
                     annotation = annotation,
                     kind = _flag_kind(annotation),
                     default = _default(parameter),
@@ -307,8 +324,8 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
 
     Raises:
         DefinitionError: For `**kwargs`; a private positional, or a private keyword-only parameter without a default;
-            `bool` in a positional; a flag that would be `--help` or `-h`; `bool` in a union or in `Annotated`; a
-            switch whose default isn't `False`.
+            a name with `__`; `bool` in a single positional, or in a union for `*args`; a flag that would be `--help`
+            or `-h`; `bool` in a union or in `Annotated` for a flag; a switch whose default isn't `False`.
     """
     name: str = parameter.name
     kind = parameter.kind
@@ -330,8 +347,20 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
         raise DefinitionError(
             f"{label}: {name} is positional, {_PRIVATE_NAME_REASON}. Make it keyword-only (after *): *, {name} = ..."
             )
+    if "__" in name:
+        #* Any name written like that is a problem (the owner, 2026-11-28): dry__run would be --dry--run.
+        single = re.sub(r"_{2,}", "_", name)
+        raise DefinitionError(f"{label}: {name} has a double underscore. Use one: {single}")
     boolean_annotation = _bool_annotation_detector(annotation)
     if kind is not parameter.KEYWORD_ONLY:
+        #* An item of *args is read from text as a bool: no switch could say it (the owner, 2026-11-28).
+        if variadic and boolean_annotation in ("bool", "annotated"):
+            return
+        if variadic and boolean_annotation == "union":
+            raise DefinitionError(
+                f"{label}: *{name} mixes bool with other types, and each word is read as one type. "
+                f"Write *{name}: bool"
+                )
         if boolean_annotation is not None:
             shown = f"*{name}" if variadic else name
             raise DefinitionError(
@@ -455,16 +484,33 @@ def _default(parameter: inspect.Parameter) -> object:
 
 def _flag_kind(annotation: object) -> FlagKind:
     """
-    A switch for exactly `bool`, a list for `list[X]` (inside `Annotated` too), a value for anything else.
+    A switch for exactly `bool`; a list for `list[X]`, a bare `list` (a list of text) and either one `| None` (`None`
+    when not typed), inside `Annotated` too; a value for anything else (`set[X]` and `tuple[X, ...]` for now).
 
     Args:
         annotation (object): The flag's annotation, or `UNANNOTATED` (always a value: decision 3).
     """
     if annotation is bool:
         return "switch"
+    return "list" if _is_list(annotation) else "value"
+
+
+def _is_list(annotation: object) -> bool:
+    """
+    Whether an annotation is a list as a flag reads it: `list[X]`, `typing.List[X]`, a bare `list`, or one of them
+    `| None`, any of them inside `Annotated`.
+
+    Args:
+        annotation (object): The flag's annotation.
+    """
     while get_origin(annotation) is Annotated:
         annotation = annotation.__origin__                  # type: ignore[attr-defined]
-    return "list" if get_origin(annotation) is list else "value"
+    if annotation is list or get_origin(annotation) is list:
+        return True
+    if get_origin(annotation) in (Union, UnionType):
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        return len(members) == 1 and len(get_args(annotation)) == 2 and _is_list(members[0])
+    return False
 
 
 #* An entry of `Args:`: `name: text` or `name (type): text`; `*args` may be written with its stars.

@@ -20,7 +20,8 @@ possible, and every message says how to fix the command line.
 
 The owner's decision, 2026-11-27: **enforced and rich, nothing else.**
 
-- **enforced** parses and validates every value (see "Values: enforced"). It is installed *without* its `colour`
+- **enforced** (`>=0.2.1`, for the item-level problems of a set or tuple flag: "A list flag", 2026-11-28) parses and
+  validates every value (see "Values: enforced"). It is installed *without* its `colour`
   extra: kremy never prints enforced's coloured messages. It rewrites each value error from `e.errors()` (the
   structured problems: `loc`, `type`, `msg`, `input`) in terms of what the user typed, and styles it itself.
 - **rich** draws everything kremy prints: the help, the error displays, the tracebacks. It handles colour, widths,
@@ -124,7 +125,8 @@ cli(["deploy", "run", "v1"])               # tests: argv as a list, a return cod
   - only a `def` or an `async def`, also one wrapped with `functools.wraps` (read through `__wrapped__`); a lambda,
     a `functools.partial`, a builtin, a bound method or an object with `__call__` is refused;
   - `**kwargs` is refused: no command line could name what it takes;
-  - a `bool` positional is refused, loudly, with the fix to make it a keyword-only switch;
+  - a single `bool` positional is refused, loudly, with the fix to make it a keyword-only switch; `*args: bool` is
+    accepted, its items read from text (2026-11-28, "A `bool` flag is a switch");
   - a private positional is refused, loudly, with the fix to make it keyword-only;
   - **a parameter with no annotation is `str`, left untouched:** the text as typed, never checked or converted, its
     default passed as written. So it is never a switch: `*, loud = False` takes a value; only exactly `bool` makes a
@@ -166,9 +168,14 @@ class App(BaseApp):
   `default_factory` exactly: they are the ones the standard defines.
 - **A `bool` flag is a switch** (the owner's decision, 2026-11-16): `--verbose` (or its short `-v`) alone, with no
   value, makes it `True`. Given a value, it is refused: `--verbose=yes`, `--verbose=1`, `--verbose=` all get
-  `--verbose is a switch: write "--verbose" alone`. No `--no-verbose` form exists, and no text is ever read as a bool
-  (`"yes"`, `"false"`): a flag that needs a value is typed as what that value is. Only an annotation that is exactly
-  `bool` makes a switch (`bool | None` is refused by `Main`: a switch has two states).
+  `--verbose is a switch: write "--verbose" alone`. No `--no-verbose` form exists, and a single bool is never read
+  from text (`"yes"`, `"false"`): a flag that needs a value is typed as what that value is. Only an annotation that is
+  exactly `bool` makes a switch (`bool | None` is refused by `Main`: a switch has two states).
+  - **Text is read as a bool only where a switch can't say it** (the owner, 2026-11-28; it narrows "no text is ever
+    read as a bool"): an item of a list flag (`mask: list[bool]`: `--mask yes --mask 0`) or of `*args`
+    (`*bits: bool`: `mycli 1 0 1 1`), for masks typed on the command line. A single bool stays a switch, and a single
+    `bool` positional stays refused. **All eight of enforced's spellings are accepted** (`yes/no`, `on/off`,
+    `true/false`, `1/0`), in line with enforced; the README says so.
   - **A switch's default is `False`** (the owner's decision, 2026-11-16): typing it always sets `True`, so `Main`
     refuses `True` (and no default), with the fix: `App.cache: a switch's default must be False (typing it always
     sets True). Name what it changes instead: no_cache: bool = False`. A command line then says what it does
@@ -399,13 +406,45 @@ comes from the place that knows what went wrong.
 - **A flag's value** is what follows `=`, else the next word. The next word may not look like a flag: `--region
   --verbose` is refused (`--region needs a value`), never read as region = "--verbose". A value that starts with a
   dash is written with `=` (`--pattern=-x`). `--name=` is the empty text. A switch takes neither form of value.
-- **Names are typed with dashes:** `dry_run` is `--dry-run`. `--dry_run` is refused with the fix, so a flag has one
-  spelling. Names are case-sensitive.
+- **A `_` in a name is typed `-` or `_`, either one** (the owner, 2026-11-28; it replaces "names are typed with
+  dashes: `--dry_run` is refused with the fix, so a flag has one spelling", 2026-11-16): `dry_run` is `--dry-run`
+  or `--dry_run`. No ambiguity comes of it: a Python name can't hold a `-`, so the two can only be one flag. The
+  reason: whoever reads the code types the name they saw. What follows from it:
+  - the scanner reads `_` as `-` before it looks a name up; the spec keeps one form, `--dry-run` (`flag_form`);
+  - **both spellings count as one flag:** `--dry-run --dry_run` is given twice (refused, as any flag that isn't a
+    list), and the uniqueness check already compares names in flag form ("Every flag unique along its path");
+  - **a fix message shows both, with an or:** `write --dry-run or --dry_run`, wherever a message names a flag that
+    has a `_` in its name to type (the fixes of "Flags after the command", "Positionals", this section's refusals).
+    "Did you mean" compares names after the same reading, so `--dry_rnu` offers `--dry-run or --dry_run`;
+  - **open:** what the help shows (`--dry-run` alone, or both), and what completion offers. Decide in M5 (the help)
+    and with completion;
+  - names are case-sensitive, as before; a one-letter name has no `_` to spell twice.
+- **A name's trailing `_` is dropped** (the owner, 2026-11-28): PEP 8's way around a keyword, `from_` and `type_`,
+  is typed `--from` and `--type`, never `--from-`. One `_` is dropped, so `x_` is `-x`. Two names that become the same
+  flag (`type` and `type_` in one command) are refused by `Main`, as any clash along a path.
+- **A name with `__` in it is refused, loudly** (the owner, 2026-11-28): `dry__run` would be `--dry--run`, and any
+  name written like that is a problem. `Main` refuses it with the fix to use one `_`. A private name (a leading `_`,
+  a dunder) is never on the command line and keeps its own rule.
 - **What it refuses**, each with its own sentence and the fix (the sections above have the wording): a flag before the
   command; an unknown flag (closest name offered, a sibling's flag named as such, never a private name); `--x` /
   `-word`; `-vq`; `-n5`; a switch with a value; a value flag without one; a flag given twice that is no list; a
   private method; a missing command; too few or too many positionals; a positional given as a flag.
-- **A list flag** is repeated (`--tag a --tag b`), and gathers in the order typed.
+- **A list flag** is repeated (`--tag a --tag b`), and gathers in the order typed. **Which annotations make one**
+  (the owner, 2026-11-28): `list[X]` (inside `Annotated` too), and `list[X] | None`, a list flag whose default is
+  `None` when it isn't typed. **A bare `list` is a list of text** (the owner, 2026-11-28; it replaces "refused, with
+  the fix `list[str]`", decided the same day): no item type is decision 3 one level down, each item the text as
+  typed, never converted. So for `typing.List` and `list | None`.
+  - **Sets and tuples are repeated flags too** (the owner, 2026-11-28; it replaces "`set[X]` and `tuple[X, ...]`
+    wait until an app needs them"): `set[X]`, `frozenset[X]` and `tuple[X, ...]`, their `typing` names, a bare one
+    (of text), and any of them `| None`, inside `Annotated` too. Several of one type, like a list: the scanner
+    gathers a list of texts and enforced converts it (a set drops repeats and order, as the developer chose).
+  - **A fixed-length tuple is refused by `Main`, loudly** (`tuple[int, str]`, `tuple[()]`, as a flag or a
+    positional): each word is one value and a repeated flag only gathers in order, so nothing could say "these two
+    words". The fix: `tuple[T, ...]`, or one parameter per item.
+  - **Needs enforced 0.2.1:** in 0.2.0 a failing item of a list converted to a set or tuple is reported as the
+    container's type (`expected type: 'set', got type 'list'`, `loc` `['x']`), not the item (`['x', 1]`, as for a
+    list). Fixed in enforced, not worked around here (the owner, 2026-11-28: assumed done in 0.2.1); the prompt for
+    it is `enforced_fix_prompt.md`.
 
 ### Its tests
 

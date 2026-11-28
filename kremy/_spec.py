@@ -175,6 +175,7 @@ def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
                 callable object, or class).
             - An annotation can't be resolved (a name not imported where `fn` is defined).
             - Two flags would be typed the same (`type` and `type_`: a trailing `_` is dropped).
+            - A fixed-length tuple (`tuple[int, str]`): each word is one value.
             - A parameter is rejected: `**kwargs`; a name with `__`; a single `bool` positional (`*args: bool` is
                 accepted); a private positional; a private keyword-only parameter without a default; a `bool` flag (switch) that defaults to `True`, has no
                 default, or has a non-`bool` default; `bool` used inside a union or `Annotated`; a flag whose
@@ -324,7 +325,7 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
 
     Raises:
         DefinitionError: For `**kwargs`; a private positional, or a private keyword-only parameter without a default;
-            a name with `__`; `bool` in a single positional, or in a union for `*args`; a flag that would be `--help`
+            a name with `__`; a fixed-length tuple; `bool` in a single positional, or in a union for `*args`; a flag that would be `--help`
             or `-h`; `bool` in a union or in `Annotated` for a flag; a switch whose default isn't `False`.
     """
     name: str = parameter.name
@@ -351,6 +352,12 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
         #* Any name written like that is a problem (the owner, 2026-11-28): dry__run would be --dry--run.
         single = re.sub(r"_{2,}", "_", name)
         raise DefinitionError(f"{label}: {name} has a double underscore. Use one: {single}")
+    if _fixed_tuple(annotation):
+        #* Each word is one value, and a repeated flag only gathers in order: nothing can say "these two words".
+        raise DefinitionError(
+            f"{label}: {name} is a fixed-length tuple, and each word on the command line is one value. Write "
+            "tuple[T, ...] for several of one type, or one parameter per item"
+            )
     boolean_annotation = _bool_annotation_detector(annotation)
     if kind is not parameter.KEYWORD_ONLY:
         #* An item of *args is read from text as a bool: no switch could say it (the owner, 2026-11-28).
@@ -484,32 +491,63 @@ def _default(parameter: inspect.Parameter) -> object:
 
 def _flag_kind(annotation: object) -> FlagKind:
     """
-    A switch for exactly `bool`; a list for `list[X]`, a bare `list` (a list of text) and either one `| None` (`None`
-    when not typed), inside `Annotated` too; a value for anything else (`set[X]` and `tuple[X, ...]` for now).
+    A switch for exactly `bool`; a list (repeated, gathered in order) for `list[X]`, `set[X]`, `frozenset[X]`,
+    `tuple[X, ...]`, a bare one (of text) and any of them `| None` (`None` when not typed), inside `Annotated` too;
+    a value for anything else.
 
     Args:
         annotation (object): The flag's annotation, or `UNANNOTATED` (always a value: decision 3).
     """
     if annotation is bool:
         return "switch"
-    return "list" if _is_list(annotation) else "value"
+    return "list" if _is_repeated(annotation) else "value"
 
 
-def _is_list(annotation: object) -> bool:
+#* Several of one type: a repeated flag gathers into any of them (the owner, 2026-11-28).
+_REPEATED: Final = (list, set, frozenset, tuple)
+
+
+def _is_repeated(annotation: object) -> bool:
     """
-    Whether an annotation is a list as a flag reads it: `list[X]`, `typing.List[X]`, a bare `list`, or one of them
-    `| None`, any of them inside `Annotated`.
+    Whether a flag is repeated to gather several values: `list[X]`, `set[X]`, `frozenset[X]`, `tuple[X, ...]`, their
+    `typing` names, a bare one (a collection of text), or one of them `| None`, any of them inside `Annotated`.
+
+    A fixed-length tuple (`tuple[int, str]`) is not: `_validate_parameter` refuses it.
 
     Args:
         annotation (object): The flag's annotation.
     """
     while get_origin(annotation) is Annotated:
         annotation = annotation.__origin__                  # type: ignore[attr-defined]
-    if annotation is list or get_origin(annotation) is list:
+    if annotation in _REPEATED:
         return True
-    if get_origin(annotation) in (Union, UnionType):
+    origin = get_origin(annotation)
+    if origin is tuple:
+        return _fixed_tuple(annotation) is False
+    if origin in _REPEATED:
+        return True
+    if origin in (Union, UnionType):
         members = [member for member in get_args(annotation) if member is not type(None)]
-        return len(members) == 1 and len(get_args(annotation)) == 2 and _is_list(members[0])
+        return len(members) == 1 and len(get_args(annotation)) == 2 and _is_repeated(members[0])
+    return False
+
+
+def _fixed_tuple(annotation: object) -> bool:
+    """
+    Whether an annotation is, or holds, a fixed-length tuple (`tuple[int, str]`, `tuple[()]`), inside `Annotated` or
+    a union too; `tuple[X, ...]` and a bare `tuple` are not.
+
+    Args:
+        annotation (object): A parameter's annotation.
+    """
+    while get_origin(annotation) is Annotated:
+        annotation = annotation.__origin__                  # type: ignore[attr-defined]
+    origin = get_origin(annotation)
+    if origin is tuple:
+        items = get_args(annotation)
+        return not (len(items) == 2 and items[1] is Ellipsis)
+    if origin in (Union, UnionType):
+        return any(_fixed_tuple(member) for member in get_args(annotation))
     return False
 
 

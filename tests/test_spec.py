@@ -129,7 +129,7 @@ class Colour(Enum):
         (list[int], "list"),
         (Annotated[list[int], "a note"], "list"),
         (Annotated[Annotated[list[str], "a"], "b"], "list"),
-        (tuple[int, ...], "value"),
+        (tuple[int, ...], "list"),
         ],
     )
 def test_flag_kind(annotation: object, kind: str) -> None:
@@ -343,7 +343,6 @@ def test_not_a_method_is_refused(given: object, message: str) -> None:
 def kwargs_(name: str, /, **options: str) -> None: ...
 def bool_positional(force: bool, /) -> None: ...
 def bool_plain(force: bool) -> None: ...
-def bool_variadic(*flags: bool) -> None: ...
 def optional_bool_positional(force: bool | None = None, /) -> None: ...
 def private_positional(name: str, _cache: dict = {}, /) -> None: ...
 def private_variadic(*_rest: str) -> None: ...
@@ -377,11 +376,6 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
             bool_plain,
             "bool_plain: force is a bool positional, and text is never read as a bool. Make it a keyword-only "
             "switch: *, force: bool = False",
-            ),
-        (
-            bool_variadic,
-            "bool_variadic: *flags is a bool positional, and text is never read as a bool. Make it a keyword-only "
-            "switch: *, flags: bool = False",
             ),
         (
             optional_bool_positional,
@@ -668,3 +662,173 @@ def test_wrapped_function_owner_is_the_original_name() -> None:
 
     (only,) = get_function_spec(ship).flags
     assert only.owner == "ship"
+
+
+# ── the rest of M1 (the owner, 2026-11-28) ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    ("annotation", "kind"),
+    [
+        (list, "list"),
+        (list[int] | None, "list"),
+        (Optional[list[str]], "list"),
+        (list | None, "list"),
+        (Annotated[list[int] | None, "a note"], "list"),
+        (Annotated[list[int], "a note"] | None, "list"),
+        (list[int] | str, "value"),
+        (list[int] | str | None, "value"),
+        (set[str], "list"),
+        (frozenset[int], "list"),
+        (set, "list"),
+        (frozenset, "list"),
+        (tuple, "list"),
+        (tuple[str, ...] | None, "list"),
+        (Annotated[set[int], "a note"], "list"),
+        (dict[str, int], "value"),
+        ],
+    )
+def test_list_kinds(annotation: object, kind: str) -> None:
+    def command(*, flag = None) -> None: ...
+
+    command.__annotations__ = {"flag": annotation}
+    (only,) = get_function_spec(command).flags
+    assert only.kind == kind
+
+
+def test_variadic_bool_is_accepted() -> None:
+    #* An item of *args is read from text as a bool: no switch could say it.
+    def mask(*bits: bool) -> None: ...
+
+    assert get_function_spec(mask).positionals == (
+        Positional(name = "bits", annotation = bool, default = (), variadic = True),
+        )
+
+
+def test_variadic_annotated_bool_is_accepted() -> None:
+    def mask(*bits: Annotated[bool, "a note"]) -> None: ...
+
+    assert get_function_spec(mask).positionals[0].variadic
+
+
+@pytest.mark.parametrize(
+    ("name", "form"),
+    [
+        ("from_", "--from"),
+        ("type_", "--type"),
+        ("dry_run_", "--dry-run"),
+        ("x_", "-x"),
+        ],
+    )
+def test_trailing_underscore_is_dropped(name: str, form: str) -> None:
+    assert flag_form(name) == form
+
+
+def test_trailing_underscore_in_a_spec() -> None:
+    def copy(*, from_: str = "", to: str = "") -> None: ...
+
+    assert [(f.name, f.form) for f in get_function_spec(copy).flags] == [("from_", "--from"), ("to", "--to")]
+
+
+def variadic_bool_union(*bits: bool | None) -> None: ...
+def double_flag(*, dry__run: bool = False) -> None: ...
+def double_positional(source__path: str, /) -> None: ...
+def double_variadic(*more__names: str) -> None: ...
+def triple_flag(*, a___b: int = 0) -> None: ...
+def trailing_clash(*, type: str = "", type_: str = "") -> None: ...
+def trailing_one_letter_clash(*, x: int = 0, x_: int = 0) -> None: ...
+def help_by_trailing(*, help_: str = "") -> None: ...
+def h_by_trailing(*, h_: int = 0) -> None: ...
+def not_imported(x: "Nowhere", /) -> None: ...  # type: ignore[name-defined]  # noqa: F821
+
+
+@pytest.mark.parametrize(
+    ("fn", "message"),
+    [
+        (
+            variadic_bool_union,
+            "variadic_bool_union: *bits mixes bool with other types, and each word is read as one type. Write "
+            "*bits: bool",
+            ),
+        (
+            double_flag,
+            "double_flag: dry__run has a double underscore. Use one: dry_run",
+            ),
+        (
+            double_positional,
+            "double_positional: source__path has a double underscore. Use one: source_path",
+            ),
+        (
+            double_variadic,
+            "double_variadic: more__names has a double underscore. Use one: more_names",
+            ),
+        (
+            triple_flag,
+            "triple_flag: a___b has a double underscore. Use one: a_b",
+            ),
+        (
+            trailing_clash,
+            "trailing_clash: type and type_ would both be typed --type. Rename one of them",
+            ),
+        (
+            trailing_one_letter_clash,
+            "trailing_one_letter_clash: x and x_ would both be typed -x. Rename one of them",
+            ),
+        (
+            help_by_trailing,
+            "help_by_trailing: help_ would be typed --help, which kremy keeps for the help. Rename it",
+            ),
+        (
+            h_by_trailing,
+            "h_by_trailing: h_ would be typed -h, which kremy keeps for the help. Rename it",
+            ),
+        (
+            not_imported,
+            "not_imported: an annotation can't be resolved: name 'Nowhere' is not defined. Import it where "
+            "not_imported is defined",
+            ),
+        ],
+    ids = lambda value: value.__name__ if callable(value) else None,
+    )
+def test_rest_of_m1_refused(fn: Callable[..., object], message: str) -> None:
+    with pytest.raises(DefinitionError) as caught:
+        get_function_spec(fn)
+    assert str(caught.value) == message
+
+
+def test_private_names_keep_their_own_rule() -> None:
+    #* A leading _ (a dunder too) is never on the command line: __ in it isn't refused.
+    def command(*, __cache: dict = {}, _a__b: int = 0) -> None: ...
+
+    assert get_function_spec(command).flags == ()
+
+
+# ── sets and tuples (the owner, 2026-11-28) ───────────────────────────────────────────────────
+
+def test_typing_names_of_sets_and_tuples_are_repeated() -> None:
+    from typing import FrozenSet, Set, Tuple
+
+    def command(*, a: Set[int] = set(), b: FrozenSet[int] = frozenset(), c: Tuple[int, ...] = ()) -> None: ...
+
+    assert [f.kind for f in get_function_spec(command).flags] == ["list", "list", "list"]
+
+
+def fixed_flag(*, point: tuple[int, int] = (0, 0)) -> None: ...
+def fixed_mixed(*, pair: tuple[int, str] | None = None) -> None: ...
+def fixed_empty(*, nothing: tuple[()] = ()) -> None: ...
+def fixed_positional(point: tuple[int, int], /) -> None: ...
+def fixed_annotated(*, point: Annotated[tuple[int, int], "a note"] = (0, 0)) -> None: ...
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [fixed_flag, fixed_mixed, fixed_empty, fixed_positional, fixed_annotated],
+    ids = lambda value: value.__name__,
+    )
+def test_fixed_length_tuple_is_refused(fn: Callable[..., object]) -> None:
+    name = next(iter(fn.__annotations__))
+    with pytest.raises(DefinitionError) as caught:
+        get_function_spec(fn)
+    assert str(caught.value) == (
+        f"{fn.__name__}: {name} is a fixed-length tuple, and each word on the command line is one value. Write "
+        "tuple[T, ...] for several of one type, or one parameter per item"
+        )

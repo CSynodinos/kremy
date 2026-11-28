@@ -583,7 +583,8 @@ mask, or nothing).
 **First, a function app end to end** (the owner, 2026-11-27; it goes before step 1 below): `Main(greet)` through
 the spec, the scanner, enforced, running and the displays, with no path. The work is in `PLAN_function_app.md`. The
 steps below then add the classes and the path to what it built: step 3's scanner and steps 4 and 5 are mostly done
-for one command by then.
+for one command by then. **Progress, 2026-11-28:** its M1 (the spec, with `get_method_spec` ahead of the class app)
+and M2 (the scanner for a command with no path) are complete; M3 is next.
 
 1. `flag()`, `BaseApp`, `CommandGroup[ParentT]` and `Command[ParentT]` with `dataclass_transform`, and a check that an editor (pyright) reads
    them as intended.

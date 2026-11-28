@@ -399,9 +399,13 @@ comes from the place that knows what went wrong.
      is an unknown command, with the closest names; the path ending early is "needs a command".
   2. **After the command**, each word is one of:
      - `--` : every word after it is a positional;
-     - `--help` / `-h` : help, at once;
+     - `--help` / `-h` : help, at once; **`--help=x` and `-h=x` are refused: help takes no value** (the owner,
+       2026-11-28), unless help typed alone is elsewhere on the line, which wins;
      - `--name` or `--name=value` (a name of two letters or more), `-x` or `-x=value` (one letter);
-     - a negative number (`-5`, `-.5`): a value. Never a flag: a name can't start with a digit;
+     - a negative number (`-5`, `-.5`): a value. Never a flag: a name can't start with a digit. **So any word that
+       starts with a dash and a digit, or a dash, a dot and a digit, is a value** (the owner, 2026-11-28): `-1_000`,
+       `-0x1F`, `-5abc` too, and enforced says whether it is a number. `-inf` and `-nan` stay flags (agreed the same
+       day), written `--x=-inf` as a value;
      - anything else: a positional.
 - **A flag's value** is what follows `=`, else the next word. The next word may not look like a flag: `--region
   --verbose` is refused (`--region needs a value`), never read as region = "--verbose". A value that starts with a

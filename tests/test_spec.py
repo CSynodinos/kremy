@@ -674,7 +674,7 @@ def test_wrapped_function_owner_is_the_original_name() -> None:
         (Optional[list[str]], "list"),
         (list | None, "list"),
         (Annotated[list[int] | None, "a note"], "list"),
-        (Annotated[list[int], "a note"] | None, "list"),
+        (Optional[Annotated[list[int], "a note"]], "list"),
         (list[int] | str, "value"),
         (list[int] | str | None, "value"),
         (set[str], "list"),

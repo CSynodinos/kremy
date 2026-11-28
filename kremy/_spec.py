@@ -1,0 +1,526 @@
+"""
+What `Main` knows about a command before anything runs: its positionals, its flags, its docstring.
+
+Built once from the app (`get_function_spec` for a function app, `get_method_spec` for a method), then read by the
+scanner, the value step and the help. Nothing here is function-only: for a class app, `command_sequence` holds the
+words before the command, and the flags come from several owners (the app, the group, the command).
+`PLAN_function_app.md`, M1: the spec is built and checked for a function and for a method.
+"""
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    )
+from types import (
+    BuiltinFunctionType,
+    FunctionType,
+    MethodType,
+    UnionType,
+    )
+from collections.abc import Callable
+from dataclasses import dataclass   # we don't use enforced.dataclass here since we want a lightweight solution that we can have full control over.
+from functools import partial
+import inspect
+import re
+
+
+__all__ = [
+    "REQUIRED",
+    "UNANNOTATED",
+    "CommandSpec",
+    "DefinitionError",
+    "Flag",
+    "FlagKind",
+    "Positional",
+    "get_function_spec",
+    "get_method_spec",
+    "flag_form",
+    ]
+
+
+class _Marker:
+    """A value that stands for the absence of one, named in its `repr`."""
+    __slots__ = ("_name",)
+    def __init__(self, name: str) -> None:
+        self._name = name
+        return
+    def __repr__(self) -> str:
+        return self._name
+
+
+#* No default: the positional or flag must be typed (a required flag is reported with the other value problems).
+REQUIRED: Final = _Marker("REQUIRED")
+#* No annotation: the text as typed, never checked or converted (the owner, 2026-11-27).
+UNANNOTATED: Final = _Marker("UNANNOTATED")
+
+#* A switch (exactly `bool`: typed alone, sets True), a value (one word), a list (repeated collection, gathered in order).
+type FlagKind = Literal["switch", "value", "list"]
+
+
+class DefinitionError(Exception):
+    """
+    The app is written in a way kremy refuses: the developer's mistake, found by `Main` before anything runs.
+
+    Its message names what is refused and says how to write it instead.
+    """
+
+
+@dataclass(frozen = True, slots = True)
+class Positional:
+    """
+    Dataclass representing a positional argument: a parameter before `/` (or a plain one), or `*args`.
+
+    Args:
+        name (str): The parameter's name; the help and the messages write it in capitals (`NAME`).
+        annotation (object): Its annotation, or `UNANNOTATED`.
+        default (object): Its default, or `REQUIRED`.
+        variadic (bool): True for `*args`: as many words as are given, none included.
+        doc (str): Its entry in the docstring's `Args:` section, or empty.
+    """
+    name: str
+    annotation: object
+    default: object
+    variadic: bool = False
+    doc: str = ""
+
+
+@dataclass(frozen = True, slots = True)
+class Flag:
+    """
+    Dataclass representing a flag: `keyword-only` parameter of a command (later also an attribute of the app or of a group).
+
+    Args:
+        name (str): Flag name (`dry_run`, `n`).
+        form (str): How it is typed (`--dry-run`, `-n`): see `flag_form`.
+        annotation (object): Its annotation, or `UNANNOTATED`.
+        kind (FlagKind): `switch`, `value` or `list`.
+        default (object): Its default, or `REQUIRED`.
+        owner (str): Who declares it, for the help's groups and the messages (the function's or the class's name).
+        doc (str): Its doc (the docstring's `Args:` entry, later `flag(doc = ...)`), or empty.
+    """
+    name: str
+    form: str
+    annotation: object
+    kind: FlagKind
+    default: object
+    owner: str
+    doc: str = ""
+
+
+@dataclass(frozen = True, slots = True)
+class CommandSpec:
+    """
+    Dataclass representing a command's specification: its command sequence, target function, positionals, flags, and docstring.
+
+    Args:
+        command_sequence (tuple[str, ...]): The sequence of subcommand names leading to this command (e.g. `("deploy", "image")`);
+            empty for a top-level function app.
+        target (Callable): The underlying callable invoked with the parsed and validated arguments.
+        positionals (tuple[Positional, ...]): In the order they are typed; a variadic one is last.
+        flags (tuple[Flag, ...]): Every flag the command accepts, in the order they are declared.
+        doc (str): The command's docstring, cleaned (`inspect.cleandoc`), or empty.
+    """
+    command_sequence: tuple[str, ...]
+    target: Callable[..., object]
+    positionals: tuple[Positional, ...]
+    flags: tuple[Flag, ...]
+    doc: str = ""
+
+
+def flag_form(name: str) -> str:
+    """
+    How a flag's name is typed: one dash for one letter, two for a word, `_` written as `-`.
+
+    Args:
+        name (str): The Python name (`dry_run`, `n`).
+
+    Returns:
+        str: `--dry-run`, `-n`.
+    """
+    formatted_name = name.replace("_", "-")
+    return f"-{formatted_name}" if len(name) == 1 else f"--{formatted_name}"
+
+
+def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
+    """
+    Build a `CommandSpec` from a plain function passed to `Main(fn)`.
+
+    Inspects the function's signature and type annotations, following `__wrapped__` for functions decorated with
+    `functools.wraps`. Parameters are interpreted as follows:
+
+        * Positional-or-keyword and positional-only (before /) → Positional.
+        * *args → variadic Positional.
+        * Keyword-only (after * or *args) → Flag.
+        * Parameters whose name starts with _ are private and silently skipped.
+
+    Args:
+        fn (Callable): A function or coroutine. Only ones defined via `def` or `async def` are accepted.
+
+    Returns:
+        CommandSpec: The specification of the command derived from the function's signature.
+
+    Raises:
+        DefinitionError: For any of the following scenarios:
+            - `fn` is not a named `def`/`async def` (e.g. a lambda, `functools.partial`, builtin, bound method,
+                callable object, or class).
+            - A parameter is rejected: `**kwargs`; a `bool`-annotated positional; a private positional; a private
+                keyword-only parameter without a default; a `bool` flag (switch) that defaults to `True`, has no
+                default, or has a non-`bool` default; `bool` used inside a union or `Annotated`; a flag whose
+                derived form would collide with `--help` or `-h`.
+    """
+    if not isinstance(fn, FunctionType) or fn.__name__ == "<lambda>":
+        obj_kind, fix = _what_refused_obj_is_it(fn)
+        raise DefinitionError(f"Main takes a function written with def or async def, got {obj_kind}: {fix}")
+    all_parameters = list(inspect.signature(fn).parameters.values())
+    return _build_command_spec(fn, all_parameters, command_sequence = ())     # No command sequence since this is the top-level function, not nested under any command words
+
+
+def get_method_spec(method: Callable[..., object], /, *, command_sequence: tuple[str, ...]) -> CommandSpec:
+    """
+    The `CommandSpec` of a method that is a command (`Deploy.run`), with its first parameter (`self`) left out.
+
+    The method is read as it is stored in its class, unbound: there is no object yet when `Main` builds (the app or
+    group is made at run time, from its flags). Can be described any number of times.
+
+    Args:
+        method (Callable): The function in the class (`Deploy.run`, not `Deploy().run`).
+        command_sequence (tuple[str, ...]): The sequence of command words that lead to this method (`("deploy", "run")`, `("check",)`, etc.).
+
+    Returns:
+        CommandSpec: The specification of the command derived from the method's signature, with `self` left out.
+
+    Raises:
+        DefinitionError: If `method` isn't the function in the class (a bound method, anything else), it has no
+            `self` to leave out, or a parameter is refused (as for `get_function_spec`). A `staticmethod` with
+            parameters can't be told apart from here: the class's own checks find it.
+    """
+    if isinstance(method, MethodType):
+        if isinstance(method.__self__, type):               # a classmethod: bound to the class itself
+            raise DefinitionError(
+                f"get_method_spec takes the function in the class, got {_bound_name(method)}: a command method "
+                f"takes self first: def {method.__func__.__name__}(self, ...)"
+                )
+        owner_class = type(method.__self__).__name__
+        raise DefinitionError(
+            f"get_method_spec takes the function in the class ({owner_class}.{method.__func__.__name__}), "
+            f"got {_bound_name(method)}"
+            )
+    if not isinstance(method, FunctionType):
+        kind, _ = _what_refused_obj_is_it(method)
+        raise DefinitionError(f"get_method_spec takes a function stored in a class, got {kind}")
+    parameters = list(inspect.signature(method).parameters.values())
+    #* self comes first and by position; anything else there would be a real parameter lost.
+    if not parameters or parameters[0].kind not in (parameters[0].POSITIONAL_ONLY, parameters[0].POSITIONAL_OR_KEYWORD):
+        raise DefinitionError(
+            f"{_get_function_label(method)} has no self: a command method takes self first: def {method.__name__}(self, ...)"
+            )
+    all_params_no_self = parameters[1:]
+    return _build_command_spec(method, all_params_no_self, command_sequence = command_sequence)
+
+
+def _build_command_spec(
+    fn: Callable[..., object],
+    parameters: list[inspect.Parameter],
+    /,
+    *,
+    command_sequence: tuple[str, ...],
+    ) -> CommandSpec:
+    """
+    The `CommandSpec` of `fn`, from the parameters given.
+
+    Args:
+        fn (Callable): The function or the unbound method; its annotations and docstring are read through `__wrapped__`.
+        parameters (list[inspect.Parameter]): The parameters that come from the command line, in signature order.
+        command_sequence (tuple[str, ...]): The words that reach the command.
+
+    Returns:
+        CommandSpec: The specification of the command, including its positionals, flags, and documentation.
+
+    Raises:
+        DefinitionError: The first parameter refused, in signature order (see `_check_parameter`).
+    """
+
+    #* The signature says what each parameter is (its kind, its default); the hints only give its annotation.
+    #* Iterating the hints instead would miss every unannotated parameter and include "return".
+    original_func: Any = inspect.unwrap(fn)  # in case it's wrapped with functools.wraps
+    type_hints: dict[str, Any] = get_type_hints(original_func, include_extras = True)
+    doc = inspect.cleandoc(original_func.__doc__ or "")
+    docs = _arg_docs_from_docstring(doc)
+    owner = original_func.__name__
+    label = _get_function_label(original_func)
+
+    #* Collect the positional and keyword-only (flags) parameters into separate lists.
+    positionals: list[Positional] = []
+    flags: list[Flag] = []
+    for parameter in parameters:
+        name: str = parameter.name
+        annotation: Any = type_hints.get(name, UNANNOTATED)
+        _validate_parameter(label, parameter, annotation)
+        if name.startswith("_"):
+            continue                                        # private: never on the command line
+        if parameter.kind is parameter.KEYWORD_ONLY:
+            flags.append(
+                Flag(
+                    name = name,
+                    form = flag_form(name),
+                    annotation = annotation,
+                    kind = _flag_kind(annotation),
+                    default = _default(parameter),
+                    owner = owner,
+                    doc = docs.get(name, ""),
+                    )
+                )
+        else:
+            positionals.append(
+                Positional(
+                    name = name,
+                    annotation = annotation,
+                    default = _default(parameter),
+                    variadic = parameter.kind is parameter.VAR_POSITIONAL,
+                    doc = docs.get(name, ""),
+                    )
+                )
+
+    return CommandSpec(
+        command_sequence = command_sequence,
+        target = fn,
+        positionals = tuple(positionals),
+        flags = tuple(flags),
+        doc = doc,
+        )
+
+
+_PRIVATE_NAME_REASON = "and a private name is never read from the command line"
+def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: object) -> None:
+    """
+    Refuse a parameter that the command line couldn't give, or could only give by guessing.
+
+    Args:
+        label (str): How the command is named in the message (`greet`, `Deploy.run`).
+        parameter (inspect.Parameter): From the signature.
+        annotation (object): Its annotation, or `UNANNOTATED`.
+
+    Raises:
+        DefinitionError: For `**kwargs`; a private positional, or a private keyword-only parameter without a default;
+            `bool` in a positional; a flag that would be `--help` or `-h`; `bool` in a union or in `Annotated`; a
+            switch whose default isn't `False`.
+    """
+    name: str = parameter.name
+    kind = parameter.kind
+    variadic: bool = kind is parameter.VAR_POSITIONAL
+    if kind is parameter.VAR_KEYWORD:
+        raise DefinitionError(
+            f"{label}: **{name} can't be given on the command line: no command line could name what it takes. "
+            "Name each flag as a keyword-only parameter instead (after *)"
+            )
+    if name.startswith("_"):
+        if kind is parameter.KEYWORD_ONLY:
+            if parameter.default is parameter.empty:
+                raise DefinitionError(f"{label}: {name} has no default, {_PRIVATE_NAME_REASON}. Give it one: {name} = ...")
+            return
+        if variadic:
+            raise DefinitionError(
+                f"{label}: *{name} is private, {_PRIVATE_NAME_REASON}. Remove it, or name it {name.lstrip('_') or 'args'}"
+                )
+        raise DefinitionError(
+            f"{label}: {name} is positional, {_PRIVATE_NAME_REASON}. Make it keyword-only (after *): *, {name} = ..."
+            )
+    boolean_annotation = _bool_annotation_detector(annotation)
+    if kind is not parameter.KEYWORD_ONLY:
+        if boolean_annotation is not None:
+            shown = f"*{name}" if variadic else name
+            raise DefinitionError(
+                f"{label}: {shown} is a bool positional, and text is never read as a bool. "
+                f"Make it a keyword-only switch: *, {name}: bool = False"
+                )
+        return
+    #* Only a flag is typed with dashes: a positional named h or help is never -h or --help.
+    form = flag_form(name)
+    if form in ("--help", "-h"):
+        raise DefinitionError(f"{label}: {name} would be typed {form}, which kremy keeps for the help. Rename it")
+    match boolean_annotation:
+        case "union":
+            raise DefinitionError(
+                f"{label}: {name} mixes bool with other types, and a switch has two states: typed or not. "
+                f"Write {name}: bool = False"
+                )
+        case "annotated":
+            raise DefinitionError(
+                f"{label}: {name} wraps bool in Annotated, and only exactly bool makes a switch. Write {name}: bool = False"
+                )
+        case "bool":
+            if parameter.default is parameter.empty:
+                raise DefinitionError(f"{label}: {name} is a switch and has no default. Write {name}: bool = False")
+            if parameter.default is not False:
+                must = f"{label}: {name} is a switch, and a switch's default must be False (typing it always sets True)"
+                if parameter.default is True:
+                    #* Changing a default would reverse every script that types the flag: the name says what it changes.
+                    opposite = name[3:] if name.startswith("no_") and len(name) > 3 else f"no_{name}"
+                    raise DefinitionError(f"{must}. Name what it changes instead: {opposite}: bool = False")
+                raise DefinitionError(f"{must}. Write {name}: bool = False")
+        case _:
+            pass    # Undefined case or None, can ignore for now
+    return
+
+
+def _bool_annotation_detector(annotation: object) -> Literal["bool", "annotated", "union"] | None:
+    """
+    Detects how `bool` appears in an annotation: exactly (`bool`), inside `Annotated`, in a union; `None` if it isn't present.
+
+    Args:
+        annotation (object): The parameter's annotation, or `UNANNOTATED`.
+
+    Returns:
+        Literal["bool", "annotated", "union"] | None: How `bool` appears in the annotation, or `None` if absent.
+    """
+    if annotation is bool:
+        return "bool"
+    stripped = annotation
+    while get_origin(stripped) is Annotated:
+        stripped = stripped.__origin__                      # type: ignore[attr-defined]
+    if stripped is bool:
+        return "annotated"
+    if get_origin(stripped) in (Union, UnionType) and any(_bool_annotation_detector(member) for member in get_args(stripped)):
+        return "union"
+    return
+
+
+def _get_function_label(fn: Callable[..., object]) -> str:
+    """
+    How a command is named in a message: `greet`, `Deploy.run`; never the `<locals>` of where it was defined.
+
+    Args:
+        fn (Callable): The function or the unbound method.
+    """
+    qualname: str = getattr(fn, "__qualname__", getattr(fn, "__name__", "?"))
+    return qualname.rsplit("<locals>.", 1)[-1]
+
+
+def _what_refused_obj_is_it(obj: object) -> tuple[str, str]:
+    """
+    How a refused callable is named in a message, and the fix for it: by its kind and name, never its `repr` (which
+    holds a memory address, so a message could not be asserted whole).
+
+    Args:
+        obj (object): What was given instead of a `def` or `async def`.
+
+    Returns:
+        tuple[str, str]: The kind (`a lambda`, `the class Deploy`), and the fix.
+    """
+    match obj:
+        case FunctionType():
+            return "a lambda", "write it as a def, with a name and annotations"
+        case partial():
+            return "a functools.partial", "write a def that calls it"
+        case MethodType():
+            return _bound_name(obj), "write a def that calls it"
+        case BuiltinFunctionType():
+            return f"the builtin {obj.__name__}", "write a def that calls it"
+        case type():
+            return f"the class {obj.__name__}", "write a def"
+        case _:
+            return f"an object of type {type(obj).__name__}", "write a def that calls it"
+
+
+def _bound_name(method: MethodType) -> str:
+    """
+    How a bound method is named in a message: `a bound method (Deploy().run)`, or `the classmethod Maker.make` (whose
+    `__self__` is the class itself, so `type(__self__)` would name `type`).
+
+    Args:
+        method (MethodType): A method bound to an object or, for a classmethod, to its class.
+    """
+    bound_to = method.__self__
+    if isinstance(bound_to, type):
+        return f"the classmethod {bound_to.__name__}.{method.__func__.__name__}"
+    return f"a bound method ({type(bound_to).__name__}().{method.__func__.__name__})"
+
+
+def _default(parameter: inspect.Parameter) -> object:
+    """
+    A parameter's default, `REQUIRED` when it has none, `()` for `*args` (none given is no words).
+
+    Args:
+        parameter (inspect.Parameter): From the function's signature.
+    """
+    if parameter.kind is parameter.VAR_POSITIONAL:
+        return ()
+    return REQUIRED if parameter.default is parameter.empty else parameter.default
+
+
+def _flag_kind(annotation: object) -> FlagKind:
+    """
+    A switch for exactly `bool`, a list for `list[X]` (inside `Annotated` too), a value for anything else.
+
+    Args:
+        annotation (object): The flag's annotation, or `UNANNOTATED` (always a value: decision 3).
+    """
+    if annotation is bool:
+        return "switch"
+    while get_origin(annotation) is Annotated:
+        annotation = annotation.__origin__                  # type: ignore[attr-defined]
+    return "list" if get_origin(annotation) is list else "value"
+
+
+#* An entry of `Args:`: `name: text` or `name (type): text`; `*args` may be written with its stars.
+_ARG_ENTRY = re.compile(r"\*{0,2}(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)")
+
+
+def _arg_docs_from_docstring(doc: str) -> dict[str, str]:
+    """
+    The entries of a Google-style `Args:` section, by parameter name, each on one line.
+
+    The section is the first `Args:` at the margin; one indented deeper (inside an example) is text. An entry runs
+    until the next one; a line indented deeper continues it. The section ends at the next line at the margin (the
+    next section, or the text after it).
+
+    Example doc:
+        Args:
+            param1 (int): The first parameter.
+            param2 (str): The second parameter.
+            *args: Additional positional arguments.
+            **kwargs: Additional keyword arguments.
+
+    Args:
+        doc (str): A cleaned docstring (`inspect.cleandoc`).
+    """
+
+    # Initialize the dictionary to hold argument documentation.
+    docs: dict[str, str] = {}
+    lines = doc.splitlines()
+    #* Only a section at the margin: an indented "Args:" belongs to something else (an example in the text).
+    starts = [index for index, line in enumerate(lines) if line.rstrip() == "Args:"]
+    if not starts:
+        return docs
+    else:
+        # Process each line in the Args section, capturing argument names and their documentation.
+        entry_indent: int | None = None
+        current: str | None = None
+        for line in lines[starts[0] + 1:]:
+            if not line.strip():
+                continue
+            indent = _indent(line)
+            if indent == 0:
+                break                                           # the next section, or the text after the sections
+            if entry_indent is None:
+                entry_indent = indent
+            match = _ARG_ENTRY.fullmatch(line.strip()) if indent == entry_indent else None
+            if match:
+                name, text = match.groups()                     # both groups always take part in a match
+                current = str(name)
+                docs[current] = str(text).strip()
+            elif current is not None:
+                docs[current] = f"{docs[current]} {line.strip()}".strip()
+            else:
+                continue
+        return docs
+
+
+def _indent(line: str) -> int:
+    """How many spaces a line starts with."""
+    return len(line) - len(line.lstrip(" "))

@@ -132,6 +132,11 @@ def test_only_typed_flags_are_in_scanned() -> None:
         (["v1", "--q=1"], "dash_count", "--q=1", "-q"),
         (["v1", "-qn"], "bundled", "-qn", "-q -n"),
         (["v1", "-n3"], "glued_value", "-n3", "-n 3"),
+        #* the glued value as typed: its _ kept, = when it starts with a dash
+        (["v1", "-nmy_file"], "glued_value", "-nmy_file", "-n my_file"),
+        (["v1", "-nfoo_"], "glued_value", "-nfoo_", "-n foo_"),
+        (["v1", "-n-x"], "glued_value", "-n-x", "-n=-x"),
+        (["v1", "-n-5"], "glued_value", "-n-5", "-n -5"),
         (["v1", "--dry-run=yes"], "switch_value", "--dry-run=yes", "--dry-run or --dry_run"),
         (["v1", "-q="], "switch_value", "-q=", "-q"),
         (["v1", "--region"], "missing_value", "--region", "--region=VALUE"),
@@ -233,7 +238,8 @@ def _random_call(spec: CommandSpec, rng: random.Random) -> tuple[list[str], Scan
             name, value = given[id(chunk)]
             flags.setdefault(name, []).append(value)  # type: ignore[union-attr]
     argv = [word for chunk in merged for word in chunk]
-    return argv, ScannedCommand(command_sequence = (), positionals = tuple(words), flags = flags)  # type: ignore[arg-type]
+    expected = ScannedCommand(command_sequence = (), positionals = tuple(words), flags = flags)  # type: ignore
+    return argv, expected
 
 
 @pytest.mark.parametrize("seed", range(300))
@@ -266,3 +272,94 @@ def test_dash_count_fix_is_accepted(argv: list[str]) -> None:
     for spelling in problem.fix.split(" or "):
         fixed = [spelling if word == problem.word else word for word in argv]
         scan_commandspec(DEPLOY, fixed)
+
+
+# ── random argv: a result or a UsageProblem, never anything else, the same way twice ──────────
+
+#* Pieces that make the words the grammar cares about: dashes, =, names of the spec (both spellings), digits, help.
+_PIECES = ["-", "--", "=", "n", "q", "dry", "_", "run", "dry-run", "tags", "from", "region", "5", ".", "e", "x", "help",
+           "h", ""]
+
+
+def _outcome(spec: CommandSpec, argv: list[str]) -> tuple[str, object]:
+    try:
+        return ("scanned", scan_commandspec(spec, argv))
+    except UsageProblem as problem:
+        return ("problem", (problem.kind, problem.word, problem.fix))
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_random_argv_is_scanned_or_refused(seed: int) -> None:
+    rng = random.Random(seed)
+    specs = [DEPLOY, SHOW, _random_command(rng)]
+    for _ in range(250):
+        spec = rng.choice(specs)
+        argv = ["".join(rng.choice(_PIECES) for _ in range(rng.randint(0, 4))) for _ in range(rng.randint(0, 6))]
+        #* Anything but a result or a UsageProblem fails the test with its own traceback.
+        first = _outcome(spec, argv)
+        assert _outcome(spec, list(argv)) == first, f"seed {seed}: {argv} scanned two ways"
+
+
+@pytest.mark.parametrize("argv", [["v1", "-n3"], ["v1", "-nmy_file"], ["v1", "-nfoo_"], ["v1", "-n-x"], ["v1", "-n-5"]])
+def test_glued_value_fix_is_accepted_and_keeps_the_value(argv: list[str]) -> None:
+    with pytest.raises(UsageProblem) as caught:
+        scan_commandspec(DEPLOY, argv)
+    problem = caught.value
+    assert problem.kind == "glued_value"
+    fixed = [part for word in argv for part in (problem.fix.split(" ") if word == problem.word else [word])]
+    assert scan_commandspec(DEPLOY, fixed).flags == {"n": problem.word[2:]}
+
+
+
+# ── words that start like a number, help with a value, and the rest of the review (2026-11-28) ─
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        #* an empty word is a positional, and - alone is a flag's value as well as a positional
+        ([""], scanned("")),
+        (["v1", ""], scanned("v1", "")),
+        (["v1", "-n", "-"], scanned("v1", n = "-")),
+        (["v1", "--region", ""], scanned("v1", region = "")),
+        #* a dash and a digit is a value: enforced says whether it is a number
+        (["-1_000"], scanned("-1_000")),
+        (["-0x1F"], scanned("-0x1F")),
+        (["-5abc"], scanned("-5abc")),
+        (["-.5x"], scanned("-.5x")),
+        (["v1", "-n", "-1_000"], scanned("v1", n = "-1_000")),
+        (["v1", "--region", "-5abc"], scanned("v1", region = "-5abc")),
+        (["v1", "--tags", "-0x1F", "--tags", "-2"], scanned("v1", tags = ["-0x1F", "-2"])),
+        #* help typed as from_ is: --help_ is help
+        (["v1", "--help_"], ScannedCommand(command_sequence = (), help = True)),
+        #* help typed alone wins anywhere, over a help with a value too
+        (["--help=x", "-h"], ScannedCommand(command_sequence = (), help = True)),
+        #* after --, help with a value is a positional as any word
+        (["v1", "--", "--help=x"], scanned("v1", "--help=x")),
+        ],
+    )
+def test_more_valid_lines(argv: list[str], expected: ScannedCommand) -> None:
+    assert scan_commandspec(DEPLOY, argv) == expected
+
+
+@pytest.mark.parametrize(
+    ("argv", "kind", "word", "fix"),
+    [
+        (["v1", "--help=x"], "help_value", "--help=x", "--help"),
+        (["v1", "--help="], "help_value", "--help=", "--help"),
+        (["v1", "-h=x"], "help_value", "-h=x", "-h"),
+        (["v1", "--help_=x"], "help_value", "--help_=x", "--help"),
+        ],
+    )
+def test_help_takes_no_value(argv: list[str], kind: str, word: str, fix: str) -> None:
+    with pytest.raises(UsageProblem) as caught:
+        scan_commandspec(DEPLOY, argv)
+    assert (caught.value.kind, caught.value.word, caught.value.fix) == (kind, word, fix)
+
+
+@pytest.mark.parametrize("word", ["-inf", "-nan", "-Infinity"])
+def test_words_like_inf_are_flags(word: str) -> None:
+    #* Only a dash and a digit (or a dot and a digit) is a value; -inf is written --x=-inf as a value.
+    with pytest.raises(UsageProblem) as caught:
+        scan_commandspec(DEPLOY, ["v1", word])
+    assert caught.value.kind in ("unknown_flag", "dash_count", "glued_value", "bundled")
+    assert scan_commandspec(DEPLOY, ["v1", f"--region={word}"]).flags == {"region": word}

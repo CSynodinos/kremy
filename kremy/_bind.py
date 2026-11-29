@@ -21,7 +21,6 @@ from typing import (
     Annotated,
     Any,
     Union,
-    Literal,
     get_args,
     get_origin,
     )
@@ -100,7 +99,7 @@ class ValueProblems(Exception):
 
 def bind_parameters(spec: CommandSpec, scanned: ScannedCommand, /) -> BoundCall:
     """
-    Turn what was typed into the command's parameters, through enforced.
+    Turn what was typed into the arguments for the command's parameters, through enforced.
 
     The positionals are given in order (a variadic one's words spread after the others), the typed flags by name;
     what wasn't typed keeps the function's default, checked by enforced as any default. An unannotated parameter is
@@ -119,21 +118,28 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand, /) -> BoundCall:
         DefinitionError: A default its annotation refuses (enforced checks the defaults first, and stops there).
     """
     has_self: bool = _target_has_self(spec)
-    args, kwargs = _validate_command_inputs_with_enforced(spec = spec, scanned = scanned, has_self = has_self)
+    args, kwargs = _validate_command_inputs_with_enforced(spec, scanned, has_self = has_self)
     if has_self:
         args = args[1:]     # the stand-in for self, never checked
     return BoundCall(
-        tuple(args), dict(kwargs)
+        args = tuple(args),
+        kwargs = dict(kwargs),
         )
 
 
-def _validate_command_inputs_with_enforced(spec: CommandSpec, scanned: Any, has_self: bool) -> tuple[tuple[Any, ...], dict[str, Any]]:
+def _validate_command_inputs_with_enforced(
+    spec: CommandSpec,
+    scanned: ScannedCommand,
+    /,
+    *,
+    has_self: bool,
+    ) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """
     Validate the scanned command against the spec using enforced.
 
     Args:
         spec (CommandSpec): The command specification.
-        scanned (Any): The scanned command.
+        scanned (ScannedCommand): What the scanner read.
         has_self (bool): Whether the command has a `self` parameter.
 
     Returns:
@@ -155,10 +161,10 @@ def _validate_command_inputs_with_enforced(spec: CommandSpec, scanned: Any, has_
                 f"{_get_function_label(spec.target)}: the default of {name} doesn't fit its annotation: "
                 f"{default['msg']}. Fix the default"
                 ) from None
-        mapped_problems = [_enforced_problem_parsing(entry, spec, scanned) for entry in entries]
+        mapped_problems = [_enforced_problem_parsing(entry, spec) for entry in entries]
         problem_objects = [problem for problem in mapped_problems if problem is not None]
         if len(problem_objects) < len(mapped_problems):
-            raise   #! Bug
+            raise   #! loc names no parameter: not a value typed but kremy's own bug, re-raised whole
         order: dict[str, int] = _parameter_order(spec)
         problem_objects.sort(key = lambda problem: (order[problem.name], -1 if problem.item is None else problem.item))
         raise ValueProblems(tuple(problem_objects), spec) from None
@@ -235,7 +241,7 @@ def _validate_record_input(spec: CommandSpec, scanned: ScannedCommand, /, *, has
         }
 
 
-def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, scanned: ScannedCommand, /) -> ValueProblem | None:
+def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, /) -> ValueProblem | None:
     """
     One of enforced's problems (an entry of `e.errors()`) in terms of what was typed.
 
@@ -244,8 +250,7 @@ def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, scanned:
 
     Args:
         entry (dict[str, Any]): `{"type", "loc", "msg", "input", "ctx"}`, from `InvalidDataError.errors()`.
-        spec (CommandSpec): The command.
-        scanned (ScannedCommand): What was typed (unused for now: `input` holds the text).
+        spec (CommandSpec): The command (enforced's `input` holds the text typed).
 
     Returns:
         ValueProblem | None: The problem, its parts ready for `ErrorDisplay`; `None` when `loc` names no parameter

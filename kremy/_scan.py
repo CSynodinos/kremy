@@ -6,7 +6,7 @@ problem (after a word it can't place, the rest would be guesswork), and leaves e
 `PLAN_function_app.md`, M2 (the grammar is `PLAN_cli.md`, "The scanner"): the simplest version that follows the
 grammar, for a command with no path.
 """
-from ._spec import REQUIRED, CommandSpec, Flag, flag_form
+from ._spec import REQUIRED, CommandSpec, Flag, Positional, flag_form
 from dataclasses import dataclass, field
 from typing import Final, Literal
 import difflib
@@ -33,10 +33,11 @@ type ProblemKind = Literal[
     "switch_value",             # --verbose=yes: a switch is typed alone
     "help_value",               # --help=x, -h=x: help is typed alone
     "missing_value",            # --region at the end, or followed by a word that looks like a flag
-    "given_twice",              # --region eu --region us, or --dry-run --dry_run (one flag, two spellings)
+    "given_twice",              # --region eu --region us, or --dry-run --dry_run (one flag, two spellings); a positional
+                                # named twice (--name a --name b)
     "too_few",                  # "greet" needs NAME
     "too_many",                 # "greet" takes 1 positional argument (NAME), got 2: a b
-    "positional_as_flag",       # --name Ana, where name is a positional
+    "positional_as_flag",       # --name Ana, where name is a positional typed by place only (before /, or *args)
     "flag_too_early",           # path: a flag that isn't the app's, before or inside the path
     "foreign_flag",             # path: a flag of another branch (--region is a flag of "deploy", not of "status")
     "unknown_command",          # path: a word that names no command or group
@@ -53,16 +54,20 @@ class ScannedCommand:
     Args:
         command_sequence (tuple[str, ...]): The sequence of subcommand names leading to this command (e.g.
             `("deploy", "image")`); empty for a top-level function app.
-        positionals (tuple[str, ...]): The positional words, in the order typed (a variadic one's included).
+        positionals (tuple[str, ...]): The words typed by place, in order (a variadic one's included): they fill the
+            positionals not typed by name, in the signature's order.
         flags (dict[str, FlagText]): By the flag's Python name (`dry_run`), only the flags that were typed: `True` for
             a switch, the text for a value, the texts in order for a list.
         help (bool): `--help` or `-h` was typed somewhere in the command: nothing else on the line is read, and the
             other fields hold only the command sequence typed so far.
+        named_positionals (dict[str, str]): The positionals typed by name (`--name Ana`), by Python name, the text
+            as typed.
     """
     command_sequence: tuple[str, ...]
     positionals: tuple[str, ...] = ()
     flags: dict[str, FlagText] = field(default_factory = dict)
     help: bool = False
+    named_positionals: dict[str, str] = field(default_factory = dict)
 
 
 class UsageProblem(Exception):
@@ -102,7 +107,9 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
         * anything else: a positional (`-` alone too: the usual name for stdin).
 
     A value flag takes what follows `=`, else the next word, which may not look like a flag. A switch takes neither.
-    A list flag is repeated and gathers in the order typed.
+    A list flag is repeated and gathers in the order typed. A positional typed by name (`--name Ana`, not before `/`
+    nor `*args`) takes a value as a value flag does; the words typed by place then fill the positionals left, in
+    order (`greet --name Ana 3` gives `times` 3; the owner, 2026-11-29).
 
     Args:
         spec (CommandSpec): The command, from `get_function_spec` (later, the one the path reaches).
@@ -123,7 +130,8 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
     #* Prepare the flag table and storage for positionals and flags.
     positionals: list[str] = []
     flags: dict[str, FlagText] = {}
-    flags_table: dict[str, Flag] = _create_flag_table(spec)
+    named_positionals: dict[str, str] = {}
+    flags_table: dict[str, Flag | Positional] = _create_flag_table(spec)
     only_positionals = False
     index = 0
     while index < len(all_words):
@@ -142,10 +150,10 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
             if value is None:
                 return ScannedCommand(command_sequence = spec.command_sequence, help = True)
             raise UsageProblem("help_value", word, spec, fix = form)
-        flag: Flag | None = flags_table.get(form)
+        flag: Flag | Positional | None = flags_table.get(form)
         if flag is None:
             raise _word_is_not_a_flag_usage_error(spec, word, form, flags_table)
-        if flag.kind == "switch":
+        if isinstance(flag, Flag) and flag.kind == "switch":
             if value is not None:
                 raise UsageProblem("switch_value", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag))
             if flag.name in flags:
@@ -158,7 +166,11 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
                 raise UsageProblem("missing_value", word, spec, fix = f"{form}=VALUE")
             value = all_words[index]
             index += 1
-        if flag.kind == "list":
+        if isinstance(flag, Positional):
+            if flag.name in named_positionals:
+                raise UsageProblem("given_twice", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag))
+            named_positionals[flag.name] = value
+        elif flag.kind == "list":
             gathered = flags.setdefault(flag.name, [])
             assert isinstance(gathered, list)
             gathered.append(value)
@@ -168,11 +180,12 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
             flags[flag.name] = value
 
     #* Check the number of positionals against the command's spec, then return what was typed.
-    _validate_positionals_count(spec, positionals)
+    _validate_positionals_count(spec, positionals, named_positionals)
     return ScannedCommand(
         command_sequence = spec.command_sequence,
         positionals = tuple(positionals),
-        flags = flags
+        flags = flags,
+        named_positionals = named_positionals,
         )
 
 
@@ -182,18 +195,20 @@ _HELP: Final = ("--help", "-h")
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
 
 
-def _create_flag_table(spec: CommandSpec, /) -> dict[str, Flag]:
+def _create_flag_table(spec: CommandSpec, /) -> dict[str, Flag | Positional]:
     """
-    Every flag of the command by its form (`--dry-run`, `-n`), the one the scanner looks a typed name up in.
+    Everything typed by name, by its form (`--dry-run`, `-n`, `--name`), the table the scanner looks a typed name up
+    in: every flag, and every positional that can be typed by name (the spec refuses two with one form).
 
     Args:
         spec (CommandSpec): The command.
 
     Returns:
-        dict[str, Flag]: The flags, keyed by `Flag.form`; a typed name is read through `_extract_flag_info_from_word`
+        dict[str, Flag | Positional]: Keyed by `form`; a typed name is read through `_extract_flag_info_from_word`
             first.
     """
-    return {flag.form: flag for flag in spec.flags}
+    named: list[Flag | Positional] = [positional for positional in spec.positionals if positional.form]
+    return {entry.form: entry for entry in (*named, *spec.flags)}
 
 
 def _extract_flag_info_from_word(w: str, /) -> tuple[str, str | None]:
@@ -238,12 +253,22 @@ def _word_looks_like_flag(w: str, /) -> bool:
     return w.startswith("-") and w != "-" and not _word_starts_like_a_negative_number(w)
 
 
-def _generate_fixed_spellings_for_bad_flag(f: Flag, /) -> str:
+def _is_switch(f: Flag | Positional, /) -> bool:
+    """
+    Whether what a name was typed for takes no value: a switch. A positional typed by name always takes one.
+
+    Args:
+        f (Flag | Positional): From the table.
+    """
+    return isinstance(f, Flag) and f.kind == "switch"
+
+
+def _generate_fixed_spellings_for_bad_flag(f: Flag | Positional, /) -> str:
     """
     How a flag can be typed, for a fix: `--dry-run or --dry_run`, `--from or --from_`, `--verbose`, `-n`.
 
     Args:
-        f (Flag): The flag.
+        f (Flag | Positional): The flag, or a positional typed by name.
 
     Returns:
         str: How the flag can be typed, for a fix.
@@ -254,7 +279,7 @@ def _generate_fixed_spellings_for_bad_flag(f: Flag, /) -> str:
     return f.form
 
 
-def _dash_count_fix(f: Flag, word: str, /) -> str:
+def _dash_count_fix(f: Flag | Positional, word: str, /) -> str:
     """
     The word to write for a flag typed with the wrong number of dashes, keeping a value given after `=`.
 
@@ -263,7 +288,7 @@ def _dash_count_fix(f: Flag, word: str, /) -> str:
     accepts.
 
     Args:
-        f (Flag): The flag the word meant.
+        f (Flag | Positional): The flag (or positional typed by name) the word meant.
         word (str): The word as typed.
 
     Returns:
@@ -271,21 +296,27 @@ def _dash_count_fix(f: Flag, word: str, /) -> str:
     """
     spellings = _generate_fixed_spellings_for_bad_flag(f)
     _, equals, value = word.partition("=")
-    if not equals or f.kind == "switch":
+    if not equals or _is_switch(f):
         return spellings
     return " or ".join(f"{spelling}={value}" for spelling in spellings.split(" or "))
 
 
-def _word_is_not_a_flag_usage_error(spec: CommandSpec, word: str, form: str, table: dict[str, Flag], /) -> UsageProblem:
+def _word_is_not_a_flag_usage_error(
+    spec: CommandSpec,
+    word: str,
+    form: str,
+    table: dict[str, Flag | Positional],
+    /,
+    ) -> UsageProblem:
     """
     The problem with a flag word that names no flag: the wrong number of dashes, bundled or glued short flags, a
-    positional typed as a flag, or a name that isn't there at all (with the closest one offered).
+    positional typed by place only typed as a flag, or a name that isn't there at all (with the closest one offered).
 
     Args:
         spec (CommandSpec): The command.
         word (str): The word as typed.
         form (str): Its name in flag form, from `_extract_flag_info_from_word`.
-        table (dict[str, Flag]): The command's flags by form.
+        table (dict[str, Flag | Positional]): What can be typed by name, by form.
 
     Returns:
         UsageProblem: The usage problem for the bad flag.
@@ -297,14 +328,15 @@ def _word_is_not_a_flag_usage_error(spec: CommandSpec, word: str, form: str, tab
         if f"--{name}" in table:
             return UsageProblem("dash_count", word, spec, fix = _dash_count_fix(table[f"--{name}"], word))
         first = table.get(f"-{name[0]}")
-        if first is not None and first.kind == "switch" and all(f"-{letter}" in table for letter in name):
+        if first is not None and _is_switch(first) and all(f"-{letter}" in table for letter in name):
             return UsageProblem("bundled", word, spec, fix = " ".join(f"-{letter}" for letter in name))
-        if first is not None and first.kind != "switch":
+        if first is not None and not _is_switch(first):
             #* The value as typed, not as the name was read (`_` kept): -nmy_file is -n my_file, never -n my-file.
             glued = word[2:]
             fixed = f"-{name[0]}={glued}" if _word_looks_like_flag(glued) else f"-{name[0]} {glued}"
             return UsageProblem("glued_value", word, spec, fix = fixed)
-    positional_forms = {flag_form(positional.name) for positional in spec.positionals}
+    #* Only one typed by place only can be here: one that can be typed by name is in the table.
+    positional_forms = {flag_form(positional.name) for positional in spec.positionals if not positional.form}
     if f"--{name}" in positional_forms or f"-{name}" in positional_forms:
         return UsageProblem("positional_as_flag", word, spec)
     closest_match = difflib.get_close_matches(form, list(table), n = 1)
@@ -316,24 +348,34 @@ def _word_is_not_a_flag_usage_error(spec: CommandSpec, word: str, form: str, tab
         )
 
 
-def _validate_positionals_count(spec: CommandSpec, positionals: list[str], /) -> None:
+def _validate_positionals_count(
+    spec: CommandSpec,
+    positionals: list[str],
+    named_positionals: dict[str, str],
+    /,
+    ) -> None:
     """
     Refuse too few or too many positionals for the command.
 
+    The words typed by place fill the positionals not typed by name, in order (Python's order of parameters puts the
+    required ones first, so the required ones left are filled first); the rest go to `*args`, if there is one.
+
     Args:
         spec (CommandSpec): The command.
-        positionals (list[str]): The positional words, in the order typed.
+        positionals (list[str]): The words typed by place, in order.
+        named_positionals (dict[str, str]): The positionals typed by name.
 
     Raises:
         UsageProblem: `too_few` (its fix names the missing ones, in capitals), or `too_many` (at the first extra word).
     """
-    # len of positionals must be >= required and <= len(fixed) unless variadic
+    # len of positionals must be >= required and <= len(open_slots) unless variadic
     fixed = [positional for positional in spec.positionals if not positional.variadic]
     variadic = len(fixed) < len(spec.positionals)
-    required = sum(positional.default is REQUIRED for positional in fixed)
+    open_slots = [positional for positional in fixed if positional.name not in named_positionals]
+    required = sum(positional.default is REQUIRED for positional in open_slots)
     if len(positionals) < required:
-        missing = " ".join(positional.name.upper() for positional in fixed[len(positionals):required])
+        missing = " ".join(positional.name.upper() for positional in open_slots[len(positionals):required])
         raise UsageProblem("too_few", "", spec, fix = missing)
-    if not variadic and len(positionals) > len(fixed):
-        raise UsageProblem("too_many", positionals[len(fixed)], spec)
+    if not variadic and len(positionals) > len(open_slots):
+        raise UsageProblem("too_many", positionals[len(open_slots)], spec)
     return

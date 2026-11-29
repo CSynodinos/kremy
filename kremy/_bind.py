@@ -62,7 +62,8 @@ class ValueProblem:
 
     Args:
         name (str): The parameter's Python name (`steps`, `services`).
-        typed_as (str): How the user typed it: a flag's form (`--steps`), a positional's name in capitals (`NAME`).
+        typed_as (str): How the user typed it: a flag's form (`--steps`), a positional's form when it was typed by
+            name (`--name`), else its name in capitals (`NAME`).
         item (int | None): For a list flag, which occurrence (0 for the first `--tags`); for `*args`, which of its
             words; `None` for a single value.
         kind (str): enforced's `type` for it: `type`, `invalid`, `missing`, and the rest (`e.errors()`).
@@ -101,7 +102,8 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand, /) -> BoundCall:
     """
     Turn what was typed into the arguments for the command's parameters, through enforced.
 
-    The positionals are given in order (a variadic one's words spread after the others), the typed flags by name;
+    Each positional is given what was typed for it by name, else the next word typed by place (a variadic one's
+    words spread after the others); the typed flags by name;
     what wasn't typed keeps the function's default, checked by enforced as any default. An unannotated parameter is
     text, passed through untouched (decision 3). A list, set or tuple flag's texts arrive as a list, which enforced
     converts (`enforced>=0.2.1` reports a failing item by its place).
@@ -161,7 +163,7 @@ def _validate_command_inputs_with_enforced(
                 f"{_get_function_label(spec.target)}: the default of {name} doesn't fit its annotation: "
                 f"{default['msg']}. Fix the default"
                 ) from None
-        mapped_problems = [_enforced_problem_parsing(entry, spec) for entry in entries]
+        mapped_problems = [_enforced_problem_parsing(entry, spec, scanned) for entry in entries]
         problem_objects = [problem for problem in mapped_problems if problem is not None]
         if len(problem_objects) < len(mapped_problems):
             raise   #! loc names no parameter: not a value typed but kremy's own bug, re-raised whole
@@ -232,14 +234,28 @@ def _validate_record_input(spec: CommandSpec, scanned: ScannedCommand, /, *, has
     kwargs: dict[str, object] = {
         name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items()
         }
-    #* A positional after a switch made of a plain parameter is passed by name: the switch holds its place.
     args: list[object] = [None] if has_self else []
-    for index, text in enumerate(scanned.positionals):
-        positional = spec.positionals[min(index, len(spec.positionals) - 1)]
-        if positional.by_name and not positional.variadic:
-            kwargs[positional.name] = text
-        else:
+    #* Each positional gets its text typed by name, else the next word typed by place (the scanner checked the count).
+    words = iter(scanned.positionals)
+    by_place = True
+    for positional in spec.positionals:
+        if positional.variadic:
+            #* Words are left only once every positional before was filled by place: Python's own rule for *args.
+            args.extend(words)
+            break
+        text = scanned.named_positionals.get(positional.name)
+        if text is None:
+            text = next(words, None)
+        if text is None:
+            by_place = False            # its default: Python fills it, so every one after is passed by name
+            continue
+        #* After a switch made of a plain parameter (it holds the place), or after a default left, by name. One before
+        #* / is never left out with another after it: by place only, it is filled first.
+        by_place = by_place and not positional.by_name
+        if by_place:
             args.append(text)
+        else:
+            kwargs[positional.name] = text
     return {
         "object_name": spec.target,
         "record": _record(spec),
@@ -251,7 +267,7 @@ def _validate_record_input(spec: CommandSpec, scanned: ScannedCommand, /, *, has
         }
 
 
-def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, /) -> ValueProblem | None:
+def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, scanned: ScannedCommand, /) -> ValueProblem | None:
     """
     One of enforced's problems (an entry of `e.errors()`) in terms of what was typed.
 
@@ -261,6 +277,7 @@ def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, /) -> Va
     Args:
         entry (dict[str, Any]): `{"type", "loc", "msg", "input", "ctx"}`, from `InvalidDataError.errors()`.
         spec (CommandSpec): The command (enforced's `input` holds the text typed).
+        scanned (ScannedCommand): What was typed: a positional typed by name is shown by its form.
 
     Returns:
         ValueProblem | None: The problem, its parts ready for `ErrorDisplay`; `None` when `loc` names no parameter
@@ -276,7 +293,7 @@ def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, /) -> Va
         )
     if parameter is None:
         return None
-    typed_as = parameter.form if isinstance(parameter, Flag) else name.upper()
+    typed_as = parameter.form if isinstance(parameter, Flag) or name in scanned.named_positionals else name.upper()
     item = loc[1] if len(loc) > 1 and isinstance(loc[1], int) else None
     typed = entry.get("input")
     #* A secret is never echoed back, whatever was wrong with it (the help shows no SecretStr default either).

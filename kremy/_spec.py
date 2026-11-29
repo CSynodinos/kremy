@@ -79,6 +79,9 @@ class Positional:
     """
     Dataclass representing a positional argument: a parameter before `/` (or a plain one), or `*args`.
 
+    A plain one (neither before `/` nor `*args`) is typed by place or by name, as Python allows (the owner,
+    2026-11-29): `greet Ana` or `greet --name Ana`.
+
     Args:
         name (str): The parameter's name; the help and the messages write it in capitals (`NAME`).
         annotation (object): Its annotation, or `UNANNOTATED`.
@@ -87,6 +90,8 @@ class Positional:
         doc (str): Its entry in the docstring's `Args:` section, or empty.
         by_name (bool): Passed to the command by name, not by place: a switch made of a plain parameter comes before
             it in the signature, and holds the place it would take (`def f(name, loud: bool = False, times = 1)`).
+        form (str): How it is typed by name (`-x`, `--secret`), as a flag's form (`flag_form`); empty when it is typed
+            by place only: before `/`, or `*args`.
     """
     name: str
     annotation: object
@@ -94,6 +99,7 @@ class Positional:
     variadic: bool = False
     doc: str = ""
     by_name: bool = False
+    form: str = ""
 
 
 @dataclass(frozen = True, slots = True)
@@ -165,8 +171,9 @@ def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
     Inspects the function's signature and type annotations, following `__wrapped__` for functions decorated with
     `functools.wraps`. Parameters are interpreted as follows:
 
-        * Positional-or-keyword and positional-only (before /) → Positional.
-        * *args → variadic Positional.
+        * Positional-or-keyword and positional-only (before /) → Positional; a positional-or-keyword one is typed by
+          place or by name (`--name Ana`), one before / by place only.
+        * *args → variadic Positional (by place only).
         * Keyword-only (after * or *args) → Flag.
         * Parameters whose name starts with _ are private and silently skipped.
 
@@ -181,12 +188,13 @@ def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
             - `fn` is not a named `def`/`async def` (e.g. a lambda, `functools.partial`, builtin, bound method,
                 callable object, or class).
             - An annotation can't be resolved (a name not imported where `fn` is defined).
-            - Two flags would be typed the same (`type` and `type_`: a trailing `_` is dropped).
+            - Two flags, or a flag and a positional typed by name, would be typed the same (`type` and `type_`: a
+                trailing `_` is dropped).
             - A fixed-length tuple (`tuple[int, str]`): each word is one value.
             - A parameter is rejected: `**kwargs`; a name with `__`; a `bool` positional with a default (a required
                 one and `*args: bool` are accepted); a private positional; a private keyword-only parameter without a default; a `bool` flag (switch) that defaults to `True`, has no
                 default, or has a non-`bool` default; `bool` used inside a union or `Annotated`; a flag whose
-                derived form would collide with `--help` or `-h`.
+                derived form, or a positional's typed by name, would collide with `--help` or `-h`.
     """
     if not isinstance(fn, FunctionType) or fn.__name__ == "<lambda>":
         obj_kind, fix = _what_refused_obj_is_it(fn)
@@ -295,11 +303,13 @@ def _build_command_spec(
                 f"every parameter before it is given by place. Move it after *{name}, where it is keyword-only: "
                 f"def {original_func.__name__}(..., *{name}, {promoted}: bool = False)"
                 )
+        #* Typed by name: a flag, or a plain positional (the owner, 2026-11-29); before / and *args by place only.
+        named = parameter.kind in (parameter.KEYWORD_ONLY, parameter.POSITIONAL_OR_KEYWORD)
+        form = flag_form(name) if named else ""
+        #* Dropping a trailing _ can make two names one (type and type_), and positionals share the flags' names.
+        if named and (other := next((p.name for p in (*positionals, *flags) if p.form == form), None)) is not None:
+            raise KremyDefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
         if parameter.kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation):
-            form = flag_form(name)
-            #* Dropping a trailing _ can make two names one flag (type and type_).
-            if (other := next((flag.name for flag in flags if flag.form == form), None)) is not None:
-                raise KremyDefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
             flags.append(
                 Flag(
                     name = name,
@@ -320,6 +330,7 @@ def _build_command_spec(
                     variadic = parameter.kind is parameter.VAR_POSITIONAL,
                     doc = docs.get(name, ""),
                     by_name = promoted is not None,
+                    form = form,
                     )
                 )
 
@@ -344,8 +355,9 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
 
     Raises:
         KremyDefinitionError: For `**kwargs`; a private positional, or a private keyword-only parameter without a default;
-            a name with `__`; a fixed-length tuple; `bool` in a positional with a default, or in a union for a positional; a flag that would be `--help`
-            or `-h`; `bool` in a union or in `Annotated` for a flag; a switch whose default isn't `False`.
+            a name with `__`; a fixed-length tuple; `bool` in a positional with a default, or in a union for a positional; a flag, or a
+            positional typed by name, that would be `--help` or `-h`; `bool` in a union or in `Annotated` for a flag; a switch whose default
+            isn't `False`.
     """
     name: str = parameter.name
     kind = parameter.kind
@@ -377,6 +389,12 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
             f"{label}: {name} is a fixed-length tuple, and each word on the command line is one value. Write "
             "tuple[T, ...] for several of one type, or one parameter per item"
             )
+    #* What is typed with dashes: a flag, or a plain positional by name. Before / or *args, h and help are by place only.
+    if kind in (parameter.KEYWORD_ONLY, parameter.POSITIONAL_OR_KEYWORD) and (form := flag_form(name)) in ("--help", "-h"):
+        #* A switch can't go before / (it is given by name): only a positional has the second way out.
+        as_flag = kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation)
+        fix = "Rename it" if as_flag else "Rename it, or put it before / to type it by place only"
+        raise KremyDefinitionError(f"{label}: {name} would be typed {form}, which kremy keeps for the help. {fix}")
     boolean_annotation = _bool_annotation_detector(annotation)
     #* A plain parameter with bool and a default can only be a switch (the owner, 2026-11-29): it is checked as one.
     if kind is not parameter.KEYWORD_ONLY and not _is_plain_switch(parameter, annotation):
@@ -395,10 +413,6 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
                 f"given by name. Move it after the /, or make it keyword-only: *, {name}: bool = False"
                 )
         return
-    #* Only a flag is typed with dashes: a positional named h or help is never -h or --help.
-    form = flag_form(name)
-    if form in ("--help", "-h"):
-        raise KremyDefinitionError(f"{label}: {name} would be typed {form}, which kremy keeps for the help. Rename it")
     match boolean_annotation:
         case "union":
             raise KremyDefinitionError(

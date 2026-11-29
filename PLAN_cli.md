@@ -374,9 +374,29 @@ mycli deploy --verbose run v1                  # refused: nothing inside the pat
     which is a switch** (2026-11-29, "A `bool` flag is a switch");
   - a keyword-only parameter (after `*`) is a flag;
   - `*args` is a variadic positional.
+- **A plain positional is typed by place or by name** (the owner, 2026-11-29; it replaces "a positional is typed by
+  place only: `--tag v1` is refused", 2026-11-16): Python's own rule. `deploy v1`, `deploy --tag v1` and any mix.
+  **Before `/`, and `*args`, by place only**, as in Python: the developer chooses with `/`. What follows from it:
+  - **the words typed by place fill the positionals not typed by name, in order** (`greet --name Ana 3` gives
+    `times` 3). Not Python's order (words from the first, so `3` would land on `name` and be given twice): on a
+    command line that is a trap, and kremy builds the call itself, so it only needs to give Python a valid one
+    (by place while it can, by name after a default left out or after a plain switch, and every parameter before
+    `*args` by place);
+  - **named twice** (`--name a --name b`) is `given_twice`; named and by place can't both happen (the words skip
+    what was named);
+  - **a positional typed by name takes a value as a value flag does** (`-x -5`, `--name=Ana`); a required `bool`
+    positional too (`--force yes`), never a switch;
+  - **positionals typed by name share the flags' names**: a positional and a flag typed the same (`type` and
+    `type_`) are refused as two flags are, and a plain positional named `h` or `help` is refused (`Rename it, or put
+    it before / to type it by place only`); before `/`, `h` and `help` stay accepted;
+  - a positional's form is `Positional.form` (`--name`, `-x`), empty before `/` and for `*args`; "did you mean" and the
+    dash-count fixes offer positionals' names as flags'; a value problem names it as typed (`--times` or `TIMES`);
+  - **the cost:** a plain positional's name is part of the command line, so renaming it breaks a script that types
+    it, as for a flag. `/` keeps a name free to change.
 - **Every mistake gets its own sentence, with the fix in it.** These are found by the scanner (see "The scanner"),
   before enforced is called:
-  - a positional given as a flag: `tag is a positional argument of "deploy run": write "mycli deploy run v1", not "--tag v1"`;
+  - a positional typed by place only (before `/`, or `*args`) given as a flag: `tag is a positional argument of
+    "deploy run": write "mycli deploy run v1", not "--tag v1"`;
   - a missing positional: `"deploy run" needs TAG`, then the usage line;
   - too many: `"deploy run" takes 1 positional argument (TAG), got 2: v1 v2`;
   - an unknown flag: `--regoin is not a flag of "deploy run"; did you mean --region?` (`difflib.get_close_matches`).
@@ -459,7 +479,8 @@ comes from the place that knows what went wrong.
 - **What it refuses**, each with its own sentence and the fix (the sections above have the wording): a flag before the
   command; an unknown flag (closest name offered, a sibling's flag named as such, never a private name); `--x` /
   `-word`; `-vq`; `-n5`; a switch with a value; a value flag without one; a flag given twice that is no list; a
-  private method; a missing command; too few or too many positionals; a positional given as a flag.
+  private method; a missing command; too few or too many positionals; a positional typed by place only given as a
+  flag (2026-11-29: a plain one can be typed by name, "Positionals").
 - **A list flag** is repeated (`--tag a --tag b`), and gathers in the order typed. **Which annotations make one**
   (the owner, 2026-11-28): `list[X]` (inside `Annotated` too), and `list[X] | None`, a list flag whose default is
   `None` when it isn't typed. **A bare `list` is a list of text** (the owner, 2026-11-28; it replaces "refused, with
@@ -545,7 +566,13 @@ needs to know what to type. kremy's help says what can be typed and nothing abou
 **What the help of a path shows** (`mycli -h`, `mycli deploy -h`, `mycli deploy run -h`):
 
 - **A usage line** for the path, with its positionals in order, each required flag by name, and `[flags]` for the
-  rest (the owner, 2026-11-29: outside brackets is what must be typed).
+  rest (the owner, 2026-11-29: outside brackets is what must be typed). **kremy's own form** (the owner,
+  2026-11-29; it replaces `NAME [TIMES] [EXTRA...]`, capitals as argparse writes them): a positional keeps its
+  place and shows its name and type, `<x: text> <y: int> [<times: int>] [<extra: text>...]`; a flag is written as
+  typed, `--token <text>`, `[--times <int>]`, `[--switch]`. No dash means "a value goes here, in this place"; a dash
+  is typed as shown. The types are the table's words, a short form where the table's is long (`port`; the rows
+  have `a port (1-65535)`); every flag is listed while the line stays short, else `[flags]` stands for the optional
+  ones. rich's colours set the parts typed as shown apart from the values; with colour off, `<...>` does it.
 - **The description:** the first paragraph of the class's or method's docstring; the rest of it below the flags, as
   rich renders it.
 - **Every flag the path accepts, grouped by owner** (the app's, the subcommand's, the command's own; see "Flags after
@@ -576,10 +603,13 @@ mask, or nothing).
 - **Metadata the help may show beyond the flag itself** (the owner's "the metadata that comes out"): the environment
   variable a flag can be set from, the config file key, a deprecation, an example. Which of these kremy has at all
   is decided first; the help shows what exists, nothing invented.
-- **Which parts of a docstring are help.** The summary and the `Args:` entries are; the example's `run` also has a
-  developer's note after `Args:` ("tag is positional (before /), dry_run a flag of this command only"), which the
-  rule above ("the rest of it below the flags") would print to the user. A rule is needed: only the summary, the
-  paragraphs before the first section, and the `Args:` entries, and nothing after the sections, is one candidate.
+- ~~Which parts of a docstring are help~~ **settled** (the owner, 2026-11-29; the candidate "nothing after the
+  sections" is dropped: Fire loses docs that way): **all of it but `Args:`**. `Args:` (`Arguments:`, `Parameters:`)
+  becomes the rows' docs and isn't shown again; every other section (`Example:`, `Examples:`, `Note:`, `Returns:`,
+  `Raises:`, ...) is shown under its own heading, in the docstring's order. An example is kept verbatim (no
+  rewrapping, its indent kept, so a command line in it stays copyable); the others are wrapped as text. A section
+  starts only at a known Google heading at the docstring's own indent: "Run it like this:" stays text. A note for
+  developers only goes in a `#` comment (`example.py`'s `run` has one after `Args:`, which this rule shows).
 - How much of a TypeModel's rule the help can say without running it (a `Port`'s range is in its docstring today,
   not as data).
 

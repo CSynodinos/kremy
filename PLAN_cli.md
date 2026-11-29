@@ -33,7 +33,10 @@ The owner's decision, 2026-11-27: **enforced and rich, nothing else.**
 - **rich is imported only when something is displayed.** A command that runs and prints its result (`str()`, see
   "Running a command") never imports it; `HelpDisplay`, `ErrorDisplay` and the traceback displays import it when they
   render. `import rich.console` costs about 35 ms on the dev machine: a normal run shouldn't pay it (see "Later",
-  start-up time). A test holds that running a command imports no `rich` module.
+  start-up time). A test holds that running a command imports no `rich` module (`tests/test_imports.py`, 2026-11-29:
+  a run and a usage problem load neither rich nor `kremy._help`; `--help` loads both). `rich>=15.0.0`, the version
+  kremy is tested with. Measured with M5 (`PLAN_function_app.md`): a run about 43 ms of wall time, `--help` about
+  58 ms, `import enforced` alone 32 ms.
 - **Fewer than Typer, honestly counted:** kremy installs 5 packages (enforced, rich, and rich's `markdown-it-py`,
   `mdurl`, `pygments`); Typer installs 7 (click, typing-extensions, shellingham, rich and the same three). Not the
   headline: Typer also ships `typer-slim` without rich. kremy's lead is validation, every problem at once, the help,
@@ -138,8 +141,10 @@ cli(["deploy", "run", "v1"])               # tests: argv as a list, a return cod
   a class app's plugins (built and checked without running).
 - **The program's name is how it was started** (the owner, 2026-11-27; it replaces `Main(..., name = "mycli")`,
   decided earlier the same day): `Main` takes no name. A message tells the user what to write, so it shows what they
-  would type: a script as `<sys.executable> app.py` (the interpreter's full path, so users see which Python they
-  call), a package as `<sys.executable> -m mytool`, an installed script by its file name (`mycli`). When `sys` can't
+  would type: a script as `python3 app.py` (`python app.py` on Windows), a package as `python3 -m mytool`, an
+  installed script by its file name (`mycli`). **Never the interpreter's full path** (the owner, 2026-11-29; it
+  replaces `<sys.executable> app.py`, "so users see which Python they call", 2026-11-27): it made every usage line
+  long, and a venv's path is noise to whoever reads the help. When `sys` can't
   tell (`python -c`, an embedded interpreter, an empty `sys.argv[0]`), the function's name, or the app class's in
   lower case. Read when the result is called, not when `Main` builds.
 
@@ -589,6 +594,19 @@ needs to know what to type. kremy's help says what can be typed and nothing abou
 - **The commands** of an app or a subcommand, each with the first line of its docstring.
 - **Positionals** of a command, by name, with type and doc as for flags.
 
+**How it is laid out** (built with M5, 2026-11-29): `usage:` and the line (wrapped under itself); the summary; the
+description; `Positionals` and `Flags`, each a table of name, type, doc, the doc followed by `(required)` or
+`(default: 5m)`; then the docstring's sections under their headings. A flag is coloured as typed, a `<...>` as a value
+to put in its place; nothing that reads as one (`(default: 5m)`, `<name: text>`) is split by a wrap, and an example is
+never wrapped or cut. In an example, Python's prompts (`>>>`, and `...` right after one) are purple and the code after
+them is highlighted as Python (the owner, 2026-11-29; pygments, rich's own dependency, loaded only when colour is
+on); only the colour changes, never the text.
+
+**Its width** (the owner, 2026-11-29): the terminal's when stdout is one; otherwise `COLUMNS` if it is set, else 80.
+rich alone would take the width of a terminal that stdin or stderr is, so `mycli --help > log.txt` from a 50-column
+window would be wrapped at 50: a help captured in a log is now the same whatever window it was started from (as
+argparse does).
+
 **What the help never shows:** a Python `repr`, a class path (`enforced.data_types.Port`), a file name, a module, the
 type of the object behind a command, a private name (a leading `_`), or the value of a `SecretStr` default (its
 mask, or nothing).
@@ -596,10 +614,20 @@ mask, or nothing).
 **Open, to settle when step 5 is built:**
 
 - ~~The wording of each type~~ **settled** (the owner, 2026-11-29): one table, kremy's (`str` and no annotation ->
-  `text`, `int` -> `int`, `float` -> `number`, `bool` -> `yes | no`, `Path` -> `a path`, `Port` -> `a port
+  `text`, `int` -> `int`, `float` -> `number`, `bool` -> `True | False | yes | no` (the owner, 2026-11-29; it
+  replaces `yes | no`: both ways it is typed; a bool default in a list reads `True`, `False`), `Path` -> `a path`, `Port` -> `a port
   (1-65535)`, `timedelta` -> `a duration (30s, 5m, 1h30m)`, `date` -> `a date (2026-10-17)`, `Literal` / `Enum`
   values listed, a list of `X` -> `repeatable X`), a class it doesn't know by its name, never its module path. A test
-  lists it. A `SecretStr` default shows nothing, not its mask.
+  lists it. A `SecretStr` default shows nothing, not its mask. Added when M5 was built (2026-11-29, for the owner
+  to confirm): `datetime` -> `a date and time (2026-10-17T09:30)`, `SecretStr` -> `secret text` (its class name
+  would be the fallback). The usage line has one word where the table's is long (`port`, `duration`, `secret`).
+  **The real type is shown** (the owner, 2026-11-29; it replaces "a check shows as its type alone, a class it
+  doesn't know by its name"): a type with a check, by its name and what it is typed as. A named `Annotated`
+  (`PositiveInt`, an app's `Count = Annotated[int, Check(...)]` or `type Count = ...`) is `PositiveInt[int]`, its
+  name looked up in the command's module, then in `enforced.data_types` (an `Annotated` object holds no name; one
+  with none to find is its type, `int`); any `TypeModel`, enforced's or the app's own, is `Email[text]`, by the
+  builtin it is made from; a `Transform` is `Seconds[int]`, by what it takes. The table's own entries keep their
+  words (`Port`, `SecretStr`).
 - **Metadata the help may show beyond the flag itself** (the owner's "the metadata that comes out"): the environment
   variable a flag can be set from, the config file key, a deprecation, an example. Which of these kremy has at all
   is decided first; the help shows what exists, nothing invented.

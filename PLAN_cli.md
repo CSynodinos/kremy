@@ -125,12 +125,17 @@ cli(["deploy", "run", "v1"])               # tests: argv as a list, a return cod
   - only a `def` or an `async def`, also one wrapped with `functools.wraps` (read through `__wrapped__`); a lambda,
     a `functools.partial`, a builtin, a bound method or an object with `__call__` is refused;
   - `**kwargs` is refused: no command line could name what it takes;
-  - a single `bool` positional is refused, loudly, with the fix to make it a keyword-only switch; `*args: bool` is
-    accepted, its items read from text (2026-11-28, "A `bool` flag is a switch");
+  - a plain `bool` parameter with a default is a switch, no `*` needed (2026-11-29, "A `bool` flag is a switch");
+    before `/` it is refused; a required `bool` positional and `*args: bool` are accepted, read from text
+    (2026-11-28 and 2026-11-29);
   - a private positional is refused, loudly, with the fix to make it keyword-only;
   - **a parameter with no annotation is `str`, left untouched:** the text as typed, never checked or converted, its
     default passed as written. So it is never a switch: `*, loud = False` takes a value; only exactly `bool` makes a
     switch.
+- **`run(app, commands = None)` builds and runs at once** (the owner, 2026-11-29): `Main(app, commands)()`, for a
+  script (`if __name__ == "__main__": run(greet)`), because `Main(greet)` alone only builds, which reads as if it
+  ran. `Main` stays the object for an entry point (`cli = Main(greet)`), tests (`cli([...])` returns the code) and
+  a class app's plugins (built and checked without running).
 - **The program's name is how it was started** (the owner, 2026-11-27; it replaces `Main(..., name = "mycli")`,
   decided earlier the same day): `Main` takes no name. A message tells the user what to write, so it shows what they
   would type: a script as `<sys.executable> app.py` (the interpreter's full path, so users see which Python they
@@ -174,11 +179,32 @@ class App(BaseApp):
   - **Text is read as a bool only where a switch can't say it** (the owner, 2026-11-28; it narrows "no text is ever
     read as a bool"): an item of a list flag (`mask: list[bool]`: `--mask yes --mask 0`) or of `*args`
     (`*bits: bool`: `mycli 1 0 1 1`), for masks typed on the command line. A single bool stays a switch, and a single
-    `bool` positional stays refused. **All eight of enforced's spellings are accepted** (`yes/no`, `on/off`,
+    `bool` positional with a default is a switch (below). **A required `bool` positional is accepted** (the owner,
+    2026-11-29; it replaces "a single `bool` positional stays refused"): a switch is always optional, so it can't
+    make the user choose, and a required positional can (`deploy v1 yes`). Two of them could be swapped silently
+    (`yes no` for `no yes`): accepted for now, the help shows each one's name; a `Literal` or an `Enum` reads
+    better for a forced choice. **All eight of enforced's spellings are accepted** (`yes/no`, `on/off`,
     `true/false`, `1/0`), in line with enforced; the README says so.
+  - **A plain `bool` parameter with a default is a switch, no `*` needed** (the owner, 2026-11-29; it replaces
+    "a `bool` positional with a default is refused, with the fix to make it a keyword-only switch", decided the same
+    day): `def main_app(x: str, switch: bool = False)` gives `--switch`. It has one reading only (an optional bool
+    positional is what a switch says, and only exactly `bool` makes a switch), and a plain parameter can be passed
+    by name. It is checked as any switch: `True` refused with the `no_` rename, `Annotated[bool]` and `bool | None`
+    refused. What follows from it:
+    - **a positional after it is passed by name** (`Positional.by_name`), since the switch holds the place it would
+      take: in `def deploy(tag, dry_run: bool = False, replicas: int = 1)`, `deploy v1 3` gives `replicas = 3`;
+    - **before `/` it is refused** (positional-only can't be passed by name): `Move it after the /, or make it
+      keyword-only`;
+    - **before `*args` it is refused** (Python fills `*args` only once every parameter before it is given by place):
+      `Move it after *rest, where it is keyword-only`;
+    - only for `bool`: another type with a default stays an optional positional (`times: int = 1`), as an
+      unannotated `loud = False` does (decision 3: text, never a switch). Every other flag is still keyword-only.
+    - The cost, accepted: the signature no longer maps one to one onto the command line (a plain parameter is a
+      positional, except a `bool` with a default).
   - **A switch's default is `False`** (the owner's decision, 2026-11-16): typing it always sets `True`, so `Main`
     refuses `True` (and no default), with the fix: `App.cache: a switch's default must be False (typing it always
-    sets True). Name what it changes instead: no_cache: bool = False`. A command line then says what it does
+    sets True): no_cache: bool = False` (shortened on 2026-11-29, the owner: it was "... sets True). Name what it
+    changes instead: no_cache: bool = False"; the fix still renames, never flips the default). A command line then says what it does
     (`--no-cache`), and changing a default is a rename that breaks scripts loudly, never a flip that reverses them.
   - **Given twice** (`--verbose --verbose`) it is refused, as any flag given twice that isn't a list.
   - **A word after a switch is not its value** but the next positional (`run --verbose v1` gives `v1` to `tag`):
@@ -344,7 +370,8 @@ mycli deploy --verbose run v1                  # refused: nothing inside the pat
 - **Class attributes are always flags**, at every level, never positionals.
 - **A command's signature decides the rest** (a method's, or a `Command`'s `__call__`, which takes positionals
   only: see "Commands: a method, or a `Command` class"):
-  - a positional parameter (before `/`, or plain) is a positional argument;
+  - a positional parameter (before `/`, or plain) is a positional argument, **except a plain `bool` with a default,
+    which is a switch** (2026-11-29, "A `bool` flag is a switch");
   - a keyword-only parameter (after `*`) is a flag;
   - `*args` is a variadic positional.
 - **Every mistake gets its own sentence, with the fix in it.** These are found by the scanner (see "The scanner"),
@@ -420,8 +447,8 @@ comes from the place that knows what went wrong.
   - **a fix message shows both, with an or:** `write --dry-run or --dry_run`, wherever a message names a flag that
     has a `_` in its name to type (the fixes of "Flags after the command", "Positionals", this section's refusals).
     "Did you mean" compares names after the same reading, so `--dry_rnu` offers `--dry-run or --dry_run`;
-  - **open:** what the help shows (`--dry-run` alone, or both), and what completion offers. Decide in M5 (the help)
-    and with completion;
+  - **the help shows `--dry-run` alone** (the owner, 2026-11-29, M5); **open:** what completion offers, decided with
+    completion;
   - names are case-sensitive, as before; a one-letter name has no `_` to spell twice.
 - **A name's trailing `_` is dropped** (the owner, 2026-11-28): PEP 8's way around a keyword, `from_` and `type_`,
   is typed `--from` and `--type`, never `--from-`. One `_` is dropped, so `x_` is `-x`. Two names that become the same
@@ -517,7 +544,8 @@ needs to know what to type. kremy's help says what can be typed and nothing abou
 
 **What the help of a path shows** (`mycli -h`, `mycli deploy -h`, `mycli deploy run -h`):
 
-- **A usage line** for the path, with its positionals in order and `[flags]`.
+- **A usage line** for the path, with its positionals in order, each required flag by name, and `[flags]` for the
+  rest (the owner, 2026-11-29: outside brackets is what must be typed).
 - **The description:** the first paragraph of the class's or method's docstring; the rest of it below the flags, as
   rich renders it.
 - **Every flag the path accepts, grouped by owner** (the app's, the subcommand's, the command's own; see "Flags after
@@ -540,8 +568,11 @@ mask, or nothing).
 
 **Open, to settle when step 5 is built:**
 
-- **The wording of each type** in the help: one table, kremy's (`int` -> `int`, `str` -> `text`, `timedelta` -> `a
-  duration ...`), with a fallback for a class it doesn't know (its name, never its module path). A test lists it.
+- ~~The wording of each type~~ **settled** (the owner, 2026-11-29): one table, kremy's (`str` and no annotation ->
+  `text`, `int` -> `int`, `float` -> `number`, `bool` -> `yes | no`, `Path` -> `a path`, `Port` -> `a port
+  (1-65535)`, `timedelta` -> `a duration (30s, 5m, 1h30m)`, `date` -> `a date (2026-10-17)`, `Literal` / `Enum`
+  values listed, a list of `X` -> `repeatable X`), a class it doesn't know by its name, never its module path. A test
+  lists it. A `SecretStr` default shows nothing, not its mask.
 - **Metadata the help may show beyond the flag itself** (the owner's "the metadata that comes out"): the environment
   variable a flag can be set from, the config file key, a deprecation, an example. Which of these kremy has at all
   is decided first; the help shows what exists, nothing invented.

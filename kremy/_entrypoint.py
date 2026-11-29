@@ -6,9 +6,9 @@ result runs one command line: scan, bind, call, print. `PLAN_function_app.md`, M
 """
 from ._bind import BoundCall, ValueProblems, bind_parameters
 from ._scan import ScannedCommand, UsageProblem, scan_commandspec
-from ._spec import REQUIRED, CommandSpec, KremyDefinitionError, _get_function_label, get_function_spec
+from ._spec import CommandSpec, KremyDefinitionError, _get_function_label, get_function_spec
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Final, NoReturn
 import inspect
 import sys
@@ -81,7 +81,7 @@ class Main:
         """
         Scan, bind, call and print for one command line, and the exit code: the part of `__call__` that never exits.
 
-        `--help` shows the help (M5; until then a stand-in on stdout) and gives 0.
+        `--help` shows the help on stdout (`HelpDisplay`) and gives its code, 0.
 
         Args:
             argv (list[str]): The words after the program's name.
@@ -90,8 +90,10 @@ class Main:
         try:
             scanned: ScannedCommand = scan_commandspec(self._spec, argv)
             if scanned.help:
-                print(_help_stand_in(self._spec))
-                return EXIT_OK
+                from ._help import get_help_display     # only for the help: a command that runs never loads it
+                display = get_help_display(self._spec, program = program_name() or _get_function_label(self._spec.target))
+                print(display.render(), end = "")
+                return display.exit_code
             bound = bind_parameters(self._spec, scanned)
         except (UsageProblem, ValueProblems) as problem:
             #* Until ErrorDisplay (Slice 2): the plain text on stderr; the code is final.
@@ -131,8 +133,10 @@ def program_name() -> str:
     """
     How the program was started, as the user would type it again (decision 2, `PLAN_cli.md`, "The program's name").
 
-    A script: `sys.executable` then the script as given (`/home/me/venvs/tools/bin/python app.py`); a package's
-    `__main__.py`: `sys.executable -m mytool`; an installed script: its file name (`mycli`). Read when the app is
+    A script: the interpreter's usual command, then the script as given (`python3 app.py`; `python app.py` on
+    Windows); a package's `__main__.py`: `python3 -m mytool`; an installed script: its file name (`mycli`). Never the
+    interpreter's full path (the owner, 2026-11-29: it replaces `sys.executable`, "so users see which Python they
+    call": the path made every usage line long, and a venv's path is noise to the user). Read when the app is
     called, never when `Main` builds.
 
     Returns:
@@ -142,8 +146,10 @@ def program_name() -> str:
     started_as = sys.argv[0] if sys.argv else ""
     if started_as in ("", "-c", "-"):
         return ""
-    interpreter = sys.executable or "python"
-    path = Path(started_as)
+    #* Python's own command on each: python3 where python may be Python 2 or missing, python on Windows (the launcher).
+    interpreter = "python" if sys.platform == "win32" else "python3"
+    #* Read as the platform's own path (the same as Path there), so that each can be tested on the other.
+    path = PureWindowsPath(started_as) if sys.platform == "win32" else PurePosixPath(started_as)
     if path.name == "__main__.py":
         return f"{interpreter} -m {path.parent.name}"
     if path.suffix == ".py":
@@ -201,24 +207,3 @@ def _print_result(result: object, /) -> None:
     if result is not None:
         print(str(result))
     return
-
-
-def _help_stand_in(spec: CommandSpec, /) -> str:
-    """
-    Until the help (M5): the usage line alone, `NAME [TIMES] [EXTRA...] [flags]`, after the program's name.
-
-    Args:
-        spec (CommandSpec): The command.
-    """
-    usage_lines = [program_name() or _get_function_label(spec.target)]
-    for positional in spec.positionals:
-        name = positional.name.upper()
-        if positional.variadic:
-            usage_lines.append(f"[{name}...]")
-        elif positional.default is not REQUIRED:
-            usage_lines.append(f"[{name}]")
-        else:
-            usage_lines.append(name)
-    if spec.flags:
-        usage_lines.append("[flags]")
-    return "usage: " + " ".join(usage_lines)

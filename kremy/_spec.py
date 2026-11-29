@@ -604,11 +604,13 @@ def _fixed_tuple(annotation: object) -> bool:
 
 #* An entry of `Args:`: `name: text` or `name (type): text`; `*args` may be written with its stars.
 _ARG_ENTRY = re.compile(r"\*{0,2}(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)")
+#* The headings of the section whose entries are the parameters' docs (Google style): the help leaves it out, as rows.
+ARG_HEADINGS: Final = ("Args", "Arguments", "Parameters")
 
 
 def _arg_docs_from_docstring(doc: str) -> dict[str, str]:
     """
-    The entries of a Google-style `Args:` section, by parameter name, each on one line.
+    The entries of a Google-style `Args:` section (or `Arguments:`, `Parameters:`), by parameter name, each on one line.
 
     The section is the first `Args:` at the margin; one indented deeper (inside an example) is text. An entry runs
     until the next one; a line indented deeper continues it. The section ends at the next line at the margin (the
@@ -629,7 +631,7 @@ def _arg_docs_from_docstring(doc: str) -> dict[str, str]:
     docs: dict[str, str] = {}
     lines = doc.splitlines()
     #* Only a section at the margin: an indented "Args:" belongs to something else (an example in the text).
-    starts = [index for index, line in enumerate(lines) if line.rstrip() == "Args:"]
+    starts = [index for index, line in enumerate(lines) if line.rstrip() in {f"{heading}:" for heading in ARG_HEADINGS}]
     if not starts:
         return docs
     else:

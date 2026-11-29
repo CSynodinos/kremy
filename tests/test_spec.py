@@ -14,7 +14,7 @@ from kremy._spec import (
     REQUIRED,
     UNANNOTATED,
     CommandSpec,
-    DefinitionError,
+    KremyDefinitionError,
     Flag,
     Positional,
     _arg_docs_from_docstring,
@@ -247,7 +247,7 @@ def _builtin() -> Callable[..., object]:
     ids = ["lambda", "partial", "builtin", "bound method", "callable object", "class"],
     )
 def test_not_a_function_is_refused(given: object, message: str) -> None:
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_function_spec(given)  # type: ignore[arg-type]
     assert str(caught.value) == message
 
@@ -333,7 +333,7 @@ class Odd:
     ids = ["bound method", "builtin", "staticmethod without parameters", "keyword-only first"],
     )
 def test_not_a_method_is_refused(given: object, message: str) -> None:
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_method_spec(given, command_sequence = ("x",))  # type: ignore[arg-type]
     assert str(caught.value) == message
 
@@ -341,8 +341,8 @@ def test_not_a_method_is_refused(given: object, message: str) -> None:
 # ── parameters refused ────────────────────────────────────────────────────────────────────────
 
 def kwargs_(name: str, /, **options: str) -> None: ...
-def bool_positional(force: bool, /) -> None: ...
-def bool_plain(force: bool) -> None: ...
+def bool_positional_default(force: bool = False, /) -> None: ...
+def bool_plain_default(force: bool = True) -> None: ...
 def optional_bool_positional(force: bool | None = None, /) -> None: ...
 def private_positional(name: str, _cache: dict = {}, /) -> None: ...
 def private_variadic(*_rest: str) -> None: ...
@@ -368,19 +368,20 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
             "each flag as a keyword-only parameter instead (after *)",
             ),
         (
-            bool_positional,
-            "bool_positional: force is a bool positional, and text is never read as a bool. Make it a keyword-only "
-            "switch: *, force: bool = False",
+            bool_positional_default,
+            "bool_positional_default: force is a bool with a default before /, which can only be a switch, and a "
+            "switch is given by name. Move it after the /, or make it keyword-only: *, force: bool = False",
             ),
         (
-            bool_plain,
-            "bool_plain: force is a bool positional, and text is never read as a bool. Make it a keyword-only "
-            "switch: *, force: bool = False",
+            bool_plain_default,
+            #* plain, with a default: a switch (2026-11-29), so a default of True is refused as for any switch
+            "bool_plain_default: force is a switch, and a switch's default must be False (typing it always sets "
+            "True): no_force: bool = False",
             ),
         (
             optional_bool_positional,
-            "optional_bool_positional: force is a bool positional, and text is never read as a bool. Make it a "
-            "keyword-only switch: *, force: bool = False",
+            "optional_bool_positional: force mixes bool with other types, and each word is read as one type. Write "
+            "force: bool",
             ),
         (
             private_positional,
@@ -426,13 +427,13 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
             ),
         (
             switch_true,
-            "switch_true: cache is a switch, and a switch's default must be False (typing it always sets True). Name "
-            "what it changes instead: no_cache: bool = False",
+            "switch_true: cache is a switch, and a switch's default must be False (typing it always sets True): "
+            "no_cache: bool = False",
             ),
         (
             switch_no_true,
-            "switch_no_true: no_cache is a switch, and a switch's default must be False (typing it always sets True). "
-            "Name what it changes instead: cache: bool = False",
+            "switch_no_true: no_cache is a switch, and a switch's default must be False (typing it always sets True): "
+            "cache: bool = False",
             ),
         (
             switch_none,
@@ -448,7 +449,7 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
     ids = lambda value: value.__name__ if callable(value) else None,
     )
 def test_parameter_is_refused(fn: Callable[..., object], message: str) -> None:
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_function_spec(fn)
     assert str(caught.value) == message
 
@@ -457,20 +458,20 @@ def test_refused_in_a_method_names_the_class() -> None:
     class Status:
         def show(self, *, port: bool = True) -> None: ...
 
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_method_spec(Status.show, command_sequence = ("status", "show"))
     assert str(caught.value) == (
-        "Status.show: port is a switch, and a switch's default must be False (typing it always sets True). Name what "
-        "it changes instead: no_port: bool = False"
+        "Status.show: port is a switch, and a switch's default must be False (typing it always sets True): no_port: "
+        "bool = False"
         )
 
 
 def test_first_refusal_in_signature_order() -> None:
-    def two_wrongs(force: bool, /, **options: str) -> None: ...
+    def two_wrongs(force: bool = False, /, **options: str) -> None: ...
 
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_function_spec(two_wrongs)
-    assert str(caught.value).startswith("two_wrongs: force is a bool positional")
+    assert str(caught.value).startswith("two_wrongs: force is a bool with a default before /")
 
 
 def test_positionals_named_h_and_help_are_accepted() -> None:
@@ -577,13 +578,13 @@ class Maker:
 
 
 def test_classmethod_is_named_as_one() -> None:
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_method_spec(Maker.make, command_sequence = ("make",))
     assert str(caught.value) == (
         "get_method_spec takes the function in the class, got the classmethod Maker.make: a command method takes self "
         "first: def make(self, ...)"
         )
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_function_spec(Maker.make)
     assert str(caught.value) == (
         "Main takes a function written with def or async def, got the classmethod Maker.make: write a def that "
@@ -592,7 +593,6 @@ def test_classmethod_is_named_as_one() -> None:
 
 
 def optional_annotated_bool(*, v: Optional[Annotated[bool, "a note"]] = None) -> None: ...
-def annotated_bool_positional(v: Annotated[bool, "a note"], /) -> None: ...
 def private_bare_variadic(*_: str) -> None: ...
 def private_positional_no_default(_token: str, /) -> None: ...
 def kwargs_private(**_options: str) -> None: ...
@@ -605,11 +605,6 @@ def kwargs_private(**_options: str) -> None: ...
             optional_annotated_bool,
             "optional_annotated_bool: v mixes bool with other types, and a switch has two states: typed or not. "
             "Write v: bool = False",
-            ),
-        (
-            annotated_bool_positional,
-            "annotated_bool_positional: v is a bool positional, and text is never read as a bool. Make it a "
-            "keyword-only switch: *, v: bool = False",
             ),
         (
             private_bare_variadic,
@@ -631,7 +626,7 @@ def kwargs_private(**_options: str) -> None: ...
     ids = lambda value: value.__name__ if callable(value) else None,
     )
 def test_more_parameters_refused(fn: Callable[..., object], message: str) -> None:
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_function_spec(fn)
     assert str(caught.value) == message
 
@@ -790,7 +785,7 @@ def not_imported(x: "Nowhere", /) -> None: ...  # type: ignore[name-defined]  # 
     ids = lambda value: value.__name__ if callable(value) else None,
     )
 def test_rest_of_m1_refused(fn: Callable[..., object], message: str) -> None:
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_function_spec(fn)
     assert str(caught.value) == message
 
@@ -826,9 +821,214 @@ def fixed_annotated(*, point: Annotated[tuple[int, int], "a note"] = (0, 0)) -> 
     )
 def test_fixed_length_tuple_is_refused(fn: Callable[..., object]) -> None:
     name = next(iter(fn.__annotations__))
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         get_function_spec(fn)
     assert str(caught.value) == (
         f"{fn.__name__}: {name} is a fixed-length tuple, and each word on the command line is one value. Write "
         "tuple[T, ...] for several of one type, or one parameter per item"
         )
+
+
+# ── a required bool positional (the owner, 2026-11-29) ────────────────────────────────────────
+
+def test_required_bool_positional_is_accepted() -> None:
+    #* A switch is always optional: it can't make the user choose. A required positional can.
+    def deploy(tag: str, force: bool, /) -> None: ...
+    def plain(force: bool) -> None: ...
+    def annotated(force: Annotated[bool, "a note"], /) -> None: ...
+
+    assert get_function_spec(deploy).positionals[1] == Positional(name = "force", annotation = bool, default = REQUIRED)
+    assert get_function_spec(plain).positionals[0].annotation is bool
+    assert get_function_spec(annotated).positionals[0].name == "force"
+
+
+# ── a plain bool with a default is a switch (the owner, 2026-11-29) ───────────────────────────
+
+def deploy_plain(tag: str, dry_run: bool = False, replicas: int = 1, *, region: str = "eu") -> None:
+    """
+    Deploy TAG.
+
+    Args:
+        tag: The release.
+        dry_run: Simulate it.
+        replicas: How many.
+    """
+
+
+def test_plain_bool_with_a_default_is_a_switch_whole_spec() -> None:
+    #* No * needed: a plain bool with a default can only be a switch. A positional after it is passed by name.
+    spec = get_function_spec(deploy_plain)
+    assert spec.positionals == (
+        Positional(name = "tag", annotation = str, default = REQUIRED, doc = "The release."),
+        Positional(name = "replicas", annotation = int, default = 1, doc = "How many.", by_name = True),
+        )
+    assert spec.flags == (
+        Flag(
+            name = "dry_run",
+            form = "--dry-run",
+            annotation = bool,
+            kind = "switch",
+            default = False,
+            owner = "deploy_plain",
+            doc = "Simulate it.",
+            ),
+        Flag(name = "region", form = "--region", annotation = str, kind = "value", default = "eu", owner = "deploy_plain"),
+        )
+
+
+def test_plain_switches_alone_and_one_letter() -> None:
+    def tool(verbose: bool = False, q: bool = False) -> None: ...
+
+    spec = get_function_spec(tool)
+    assert spec.positionals == ()
+    assert [(f.name, f.form, f.kind, f.default) for f in spec.flags] == [
+        ("verbose", "--verbose", "switch", False),
+        ("q", "-q", "switch", False),
+        ]
+
+
+def test_positionals_before_a_plain_switch_keep_their_place() -> None:
+    def copy(source: str, target: str = ".", force: bool = False) -> None: ...
+
+    spec = get_function_spec(copy)
+    assert [(p.name, p.by_name) for p in spec.positionals] == [("source", False), ("target", False)]
+    assert [f.name for f in spec.flags] == ["force"]
+
+
+def test_every_positional_after_the_first_plain_switch_is_by_name() -> None:
+    def command(a: str, loud: bool = False, b: int = 0, quiet: bool = False, c: str = "") -> None: ...
+
+    spec = get_function_spec(command)
+    assert [(p.name, p.by_name) for p in spec.positionals] == [("a", False), ("b", True), ("c", True)]
+    assert [f.name for f in spec.flags] == ["loud", "quiet"]
+
+
+def test_a_plain_switch_in_a_method() -> None:
+    class Deploy:
+        def run(self, tag: str, dry_run: bool = False) -> None: ...
+
+    spec = get_method_spec(Deploy.run, command_sequence = ("deploy", "run"))
+    assert [p.name for p in spec.positionals] == ["tag"]
+    assert [(f.form, f.kind, f.owner) for f in spec.flags] == [("--dry-run", "switch", "run")]
+
+
+def test_unannotated_plain_with_false_is_still_an_optional_positional() -> None:
+    #* Decision 3: no annotation is text, never a switch; only bool in the annotation makes a plain one a flag.
+    def command(name, loud = False) -> None: ...
+
+    spec = get_function_spec(command)
+    assert [(p.name, p.annotation, p.default) for p in spec.positionals] == [
+        ("name", UNANNOTATED, REQUIRED),
+        ("loud", UNANNOTATED, False),
+        ]
+    assert spec.flags == ()
+
+
+def test_a_required_plain_bool_stays_a_positional() -> None:
+    def deploy(tag: str, force: bool) -> None: ...
+
+    spec = get_function_spec(deploy)
+    assert [p.name for p in spec.positionals] == ["tag", "force"]
+    assert spec.flags == ()
+
+
+def plain_true(cache: bool = True) -> None: ...
+def plain_no_true(no_cache: bool = True) -> None: ...
+def plain_none(verbose: bool = None) -> None: ...  # type: ignore[assignment]
+def plain_or_none(verbose: bool | None = None) -> None: ...
+def plain_annotated(verbose: Annotated[bool, "a note"] = False) -> None: ...
+def plain_help(help: bool = False) -> None: ...
+def plain_h(h: bool = False) -> None: ...
+def plain_before_args(name: str, loud: bool = False, *rest: str) -> None: ...
+def plain_switch_only_before_args(loud: bool = False, *rest: str) -> None: ...
+def two_plain_before_args(loud: bool = False, quiet: bool = False, *rest: str) -> None: ...
+def plain_clash(type: bool = False, *, type_: bool = False) -> None: ...
+def plain_private(_debug: bool = False) -> None: ...
+def plain_double(dry__run: bool = False) -> None: ...
+
+
+@pytest.mark.parametrize(
+    ("fn", "message"),
+    [
+        (
+            plain_true,
+            "plain_true: cache is a switch, and a switch's default must be False (typing it always sets True): "
+            "no_cache: bool = False",
+            ),
+        (
+            plain_no_true,
+            "plain_no_true: no_cache is a switch, and a switch's default must be False (typing it always sets True): "
+            "cache: bool = False",
+            ),
+        (
+            plain_none,
+            "plain_none: verbose is a switch, and a switch's default must be False (typing it always sets True). "
+            "Write verbose: bool = False",
+            ),
+        (
+            plain_or_none,
+            "plain_or_none: verbose mixes bool with other types, and a switch has two states: typed or not. Write "
+            "verbose: bool = False",
+            ),
+        (
+            plain_annotated,
+            "plain_annotated: verbose wraps bool in Annotated, and only exactly bool makes a switch. Write verbose: "
+            "bool = False",
+            ),
+        (
+            plain_help,
+            "plain_help: help would be typed --help, which kremy keeps for the help. Rename it",
+            ),
+        (
+            plain_h,
+            "plain_h: h would be typed -h, which kremy keeps for the help. Rename it",
+            ),
+        (
+            plain_before_args,
+            "plain_before_args: loud would be a switch, but it comes before *rest, which Python fills only once every "
+            "parameter before it is given by place. Move it after *rest, where it is keyword-only: def "
+            "plain_before_args(..., *rest, loud: bool = False)",
+            ),
+        (
+            plain_switch_only_before_args,
+            "plain_switch_only_before_args: loud would be a switch, but it comes before *rest, which Python fills "
+            "only once every parameter before it is given by place. Move it after *rest, where it is keyword-only: "
+            "def plain_switch_only_before_args(..., *rest, loud: bool = False)",
+            ),
+        #* the first plain switch is named
+        (
+            two_plain_before_args,
+            "two_plain_before_args: loud would be a switch, but it comes before *rest, which Python fills only once "
+            "every parameter before it is given by place. Move it after *rest, where it is keyword-only: def "
+            "two_plain_before_args(..., *rest, loud: bool = False)",
+            ),
+        (
+            plain_clash,
+            "plain_clash: type and type_ would both be typed --type. Rename one of them",
+            ),
+        #* private: the positional's rule, as before (a private name is never on the command line)
+        (
+            plain_private,
+            "plain_private: _debug is positional, and a private name is never read from the command line. Make it "
+            "keyword-only (after *): *, _debug = ...",
+            ),
+        (
+            plain_double,
+            "plain_double: dry__run has a double underscore. Use one: dry_run",
+            ),
+        ],
+    ids = lambda value: value.__name__ if callable(value) else None,
+    )
+def test_plain_switch_refused(fn: Callable[..., object], message: str) -> None:
+    with pytest.raises(KremyDefinitionError) as caught:
+        get_function_spec(fn)
+    assert str(caught.value) == message
+
+
+def test_a_plain_switch_after_args_is_keyword_only_anyway() -> None:
+    #* The fix the message gives: after *rest it is keyword-only, and nothing is passed by name.
+    def fixed(name: str, *rest: str, loud: bool = False) -> None: ...
+
+    spec = get_function_spec(fixed)
+    assert [(p.name, p.by_name) for p in spec.positionals] == [("name", False), ("rest", False)]
+    assert [f.name for f in spec.flags] == ["loud"]

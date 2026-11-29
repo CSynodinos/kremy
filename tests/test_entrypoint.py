@@ -1,0 +1,410 @@
+"""
+`kremy._entrypoint`: `Main` builds a function app and runs one command line (`PLAN_function_app.md`, M4).
+
+End to end through `cli([...])`, stdout and stderr captured. Until Slice 2, a wrong command line's text on stderr is
+a stand-in: here only its exit code and that something was written are checked.
+"""
+import functools
+import sys
+from pathlib import Path
+
+import pytest
+
+from kremy import Main
+from kremy._entrypoint import EXIT_DEFINITION, EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE, program_name
+from kremy._spec import KremyDefinitionError
+
+
+def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
+    """Say hello to NAME."""
+    return " ".join([f"HELLO {name.upper()}!" if loud else f"Hello {name}"] * times)
+
+
+# ── building ──────────────────────────────────────────────────────────────────────────────────
+
+def test_a_list_with_a_function_is_refused() -> None:
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(greet, [])
+    assert str(caught.value) == (
+        "Main(greet, [...]): a list of groups and commands is for a class app; a function is a single command. "
+        "Remove the list, or make the app a class"
+        )
+
+
+def test_what_isnt_a_function_is_refused() -> None:
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(print)
+    assert str(caught.value) == (
+        "Main takes a function written with def or async def, got the builtin print: write a def that calls it"
+        )
+
+
+def test_a_bad_default_is_found_when_main_builds() -> None:
+    #* Before anything runs: not when a user first runs the command.
+    def command(*, n: int = "many") -> None: ...  # type: ignore[assignment]
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(command)
+    assert str(caught.value) == (
+        "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
+        )
+
+
+def test_required_parameters_dont_stop_the_build() -> None:
+    def deploy(tag: str, /, *, token: str) -> None: ...
+
+    Main(deploy)
+
+
+def test_building_reads_no_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["prog", "--nonsense"])
+    Main(greet)
+
+
+# ── running: the result printed ───────────────────────────────────────────────────────────────
+
+def test_result_printed(capsys: pytest.CaptureFixture[str]) -> None:
+    cli = Main(greet)
+    assert cli(["Ana", "2", "--loud"]) == EXIT_OK
+    assert capsys.readouterr().out == "HELLO ANA! HELLO ANA!\n"
+
+
+def test_none_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
+    def quiet() -> None:
+        return None
+
+    assert Main(quiet)([]) == EXIT_OK
+    assert capsys.readouterr() == ("", "")
+
+
+def test_result_is_str_never_formatted(capsys: pytest.CaptureFixture[str]) -> None:
+    def data() -> dict[str, list[int]]:
+        return {"a": [1, 2]}
+
+    assert Main(data)([]) == EXIT_OK
+    assert capsys.readouterr().out == "{'a': [1, 2]}\n"
+
+
+def test_the_result_is_never_an_exit_code(capsys: pytest.CaptureFixture[str]) -> None:
+    def three() -> int:
+        return 3
+
+    assert Main(three)([]) == EXIT_OK
+    assert capsys.readouterr().out == "3\n"
+
+
+def test_what_the_command_prints_itself(capsys: pytest.CaptureFixture[str]) -> None:
+    def talk(name: str, /) -> None:
+        print(f"hi {name}")
+
+    assert Main(talk)(["Ana"]) == EXIT_OK
+    assert capsys.readouterr().out == "hi Ana\n"
+
+
+def test_async_def_is_run(capsys: pytest.CaptureFixture[str]) -> None:
+    async def ping(host: str, /, *, count: int = 3) -> str:
+        return f"{host} x{count}"
+
+    assert Main(ping)(["example.org", "--count", "2"]) == EXIT_OK
+    assert capsys.readouterr().out == "example.org x2\n"
+
+
+def test_wrapped_async_def_is_run(capsys: pytest.CaptureFixture[str]) -> None:
+    async def ping(host: str, /) -> str:
+        return f"pong {host}"
+
+    @functools.wraps(ping)
+    def wrapper(*args: object, **kwargs: object) -> object:
+        return ping(*args, **kwargs)  # type: ignore[arg-type]
+
+    assert Main(wrapper)(["h"]) == EXIT_OK
+    assert capsys.readouterr().out == "pong h\n"
+
+
+def test_each_call_is_its_own_run(capsys: pytest.CaptureFixture[str]) -> None:
+    cli = Main(greet)
+    assert cli(["Ana"]) == EXIT_OK
+    assert cli(["Bob", "--loud"]) == EXIT_OK
+    assert capsys.readouterr().out == "Hello Ana\nHELLO BOB!\n"
+
+
+# ── a wrong command line: 2, plain text on stderr until Slice 2 ───────────────────────────────
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],                         # too few
+        ["Ana", "1", "extra"],      # too many
+        ["Ana", "--lound"],         # unknown flag
+        ["Ana", "--loud=yes"],      # a switch with a value
+        ["Ana", "two"],             # a value enforced refuses
+        ],
+    )
+def test_a_wrong_line_gives_2(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    calls: list[object] = []
+
+    def recorded(name: str, times: int = 1, /, *, loud: bool = False) -> None:
+        calls.append(name)
+
+    assert Main(recorded)(argv) == EXIT_USAGE
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err.strip()
+    assert calls == []                                  # the command never ran
+
+
+# ── the app's own exception: unchanged ────────────────────────────────────────────────────────
+
+def test_the_apps_exception_propagates() -> None:
+    def broken(n: int, /) -> None:
+        raise RuntimeError(f"broke on {n}")
+
+    with pytest.raises(RuntimeError, match = "broke on 5"):
+        Main(broken)(["5"])
+
+
+def test_an_invalid_data_error_from_the_app_is_not_a_usage_error() -> None:
+    #* The check never calls the command: an InvalidDataError from inside it is the app's own.
+    from enforced import InvalidDataError, validate
+
+    @validate
+    def strict(x: int) -> int:
+        return x
+
+    def command(n: int, /) -> None:
+        strict("not an int")  # type: ignore[arg-type]
+
+    with pytest.raises(InvalidDataError):
+        Main(command)(["5"])
+
+
+def test_str_raising_is_the_apps_bug() -> None:
+    class Unprintable:
+        def __str__(self) -> str:
+            raise ValueError("no text")
+
+    def command() -> Unprintable:
+        return Unprintable()
+
+    with pytest.raises(ValueError, match = "no text"):
+        Main(command)([])
+
+
+# ── Ctrl-C ────────────────────────────────────────────────────────────────────────────────────
+
+def test_ctrl_c_gives_130_and_no_traceback(capsys: pytest.CaptureFixture[str]) -> None:
+    def waits() -> None:
+        raise KeyboardInterrupt
+
+    assert Main(waits)([]) == EXIT_INTERRUPTED
+    assert capsys.readouterr() == ("", "\n")
+
+
+# ── cli(): sys.argv, and sys.exit with the code ───────────────────────────────────────────────
+
+def test_cli_reads_sys_argv_and_exits(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["greet.py", "Ana", "--loud"])
+    with pytest.raises(SystemExit) as caught:
+        Main(greet)()
+    assert caught.value.code == EXIT_OK
+    assert capsys.readouterr().out == "HELLO ANA!\n"
+
+
+def test_cli_exits_with_2_for_a_wrong_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["greet.py"])
+    with pytest.raises(SystemExit) as caught:
+        Main(greet)()
+    assert caught.value.code == EXIT_USAGE
+
+
+def test_cli_exits_with_130_for_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
+    def waits() -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(sys, "argv", ["waits.py"])
+    with pytest.raises(SystemExit) as caught:
+        Main(waits)()
+    assert caught.value.code == EXIT_INTERRUPTED
+
+
+def test_a_list_given_is_not_sys_argv(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["greet.py", "Zed"])
+    assert Main(greet)(["Ana"]) == EXIT_OK
+    assert capsys.readouterr().out == "Hello Ana\n"
+
+
+# ── the program's name (decision 2), and the help's stand-in ──────────────────────────────────
+
+@pytest.mark.parametrize(
+    ("argv0", "name"),
+    [
+        ("app.py", "/venv/bin/python app.py"),
+        ("tools/app.py", "/venv/bin/python tools/app.py"),
+        ("/home/me/mytool/__main__.py", "/venv/bin/python -m mytool"),
+        ("/home/me/venvs/tools/bin/mycli", "mycli"),
+        ("mycli", "mycli"),
+        #* sys can't tell: "" (the caller falls back to the function's name)
+        ("-c", ""),
+        ("", ""),
+        ("-", ""),
+        ],
+    )
+def test_program_name(argv0: str, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", [argv0])
+    monkeypatch.setattr(sys, "executable", "/venv/bin/python")
+    assert program_name() == name
+
+
+def test_program_name_with_no_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", [])
+    assert program_name() == ""
+
+
+def test_program_name_with_no_executable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+    monkeypatch.setattr(sys, "executable", "")
+    assert program_name() == "python app.py"
+
+
+@pytest.mark.parametrize(
+    ("argv0", "usage"),
+    [
+        ("/home/me/venvs/tools/bin/mycli", "usage: mycli NAME [TIMES] [flags]\n"),
+        ("app.py", "usage: /venv/bin/python app.py NAME [TIMES] [flags]\n"),
+        ("-c", "usage: greet NAME [TIMES] [flags]\n"),
+        ],
+    )
+def test_help_stand_in(
+    argv0: str,
+    usage: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    #* Until M5: the usage line alone, the code final.
+    monkeypatch.setattr(sys, "argv", [argv0])
+    monkeypatch.setattr(sys, "executable", "/venv/bin/python")
+    assert Main(greet)(["--help"]) == EXIT_OK
+    assert capsys.readouterr() == (usage, "")
+
+
+def test_help_stand_in_for_a_variadic_and_no_flags(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    def show(*services: str) -> None: ...
+
+    monkeypatch.setattr(sys, "argv", ["mycli"])
+    assert Main(show)(["-h"]) == EXIT_OK
+    assert capsys.readouterr().out == "usage: mycli [SERVICES...]\n"
+
+
+def test_help_never_runs_the_command(capsys: pytest.CaptureFixture[str]) -> None:
+    calls: list[object] = []
+
+    def command(name: str, /) -> None:
+        calls.append(name)
+
+    assert Main(command)(["Ana", "--help"]) == EXIT_OK
+    assert calls == []
+
+
+
+
+# ── run(): build and run at once, for a script (the owner, 2026-11-29) ────────────────────────
+
+def test_run_builds_runs_and_exits(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from kremy import run
+
+    monkeypatch.setattr(sys, "argv", ["greet.py", "Ana", "--loud"])
+    with pytest.raises(SystemExit) as caught:
+        run(greet)
+    assert caught.value.code == EXIT_OK
+    assert capsys.readouterr().out == "HELLO ANA!\n"
+
+
+def test_run_exits_with_2_for_a_wrong_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kremy import run
+
+    monkeypatch.setattr(sys, "argv", ["greet.py"])
+    with pytest.raises(SystemExit) as caught:
+        run(greet)
+    assert caught.value.code == EXIT_USAGE
+
+
+def test_run_prints_a_refusal_without_a_traceback(capsys: pytest.CaptureFixture[str]) -> None:
+    #* The developer's mistake: its name and message alone on stderr, exit 1 (until LibTracebackDisplay, Slice 2).
+    from kremy import run
+
+    def main_app(name: str, cache: bool = True) -> None: ...
+
+    with pytest.raises(SystemExit) as caught:
+        run(main_app)
+    assert caught.value.code == EXIT_DEFINITION
+    assert capsys.readouterr() == (
+        "",
+        "KremyDefinitionError: main_app: cache is a switch, and a switch's default must be False (typing it always "
+        "sets True): no_cache: bool = False\n",
+        )
+
+
+def test_run_refuses_a_list_as_main_refuses(capsys: pytest.CaptureFixture[str]) -> None:
+    from kremy import run
+
+    with pytest.raises(SystemExit) as caught:
+        run(greet, [])
+    assert caught.value.code == EXIT_DEFINITION
+    assert capsys.readouterr().err.startswith(
+        "KremyDefinitionError: Main(greet, [...]): a list of groups and commands is for a class app"
+        )
+
+
+def test_main_called_directly_raises_with_the_public_name(tmp_path: Path) -> None:
+    #* Main(...) raises as Python raises: the traceback names the class by kremy's public path, not kremy._spec.
+    import subprocess
+
+    script = tmp_path / "app.py"
+    script.write_text("from kremy import Main\n\ndef main_app(cache: bool = True): ...\n\nMain(main_app)\n")
+    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True)
+    assert done.returncode == 1
+    assert done.stderr.splitlines()[-1] == (
+        "kremy.KremyDefinitionError: main_app: cache is a switch, and a switch's default must be False (typing it "
+        "always sets True): no_cache: bool = False"
+        )
+
+
+def test_the_error_is_exported_from_kremy() -> None:
+    import kremy
+
+    assert kremy.KremyDefinitionError is KremyDefinitionError
+    assert KremyDefinitionError.__module__ == "kremy"
+
+
+def test_a_required_bool_positional_end_to_end(capsys: pytest.CaptureFixture[str]) -> None:
+    #* Required: a switch can't make the user choose; each of enforced's eight spellings is read.
+    def deploy(tag: str, force: bool, /) -> str:
+        return f"{tag} force={force}"
+
+    cli = Main(deploy)
+    assert cli(["v1", "yes"]) == EXIT_OK
+    assert cli(["v1", "off"]) == EXIT_OK
+    assert capsys.readouterr().out == "v1 force=True\nv1 force=False\n"
+    assert cli(["v1", "maybe"]) == EXIT_USAGE
+    assert cli(["v1"]) == EXIT_USAGE
+
+
+# ── a plain bool with a default is a switch, end to end (2026-11-29) ──────────────────────────
+
+def test_a_plain_switch_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def main_app(x: str, switch: bool = False, times: int = 1) -> str:
+        return f"{x} switch={switch} times={times}"
+
+    cli = Main(main_app)
+    assert cli(["a"]) == EXIT_OK
+    assert cli(["a", "2", "--switch"]) == EXIT_OK
+    assert cli(["--switch", "a"]) == EXIT_OK
+    assert capsys.readouterr().out == "a switch=False times=1\na switch=True times=2\na switch=True times=1\n"
+    assert cli(["a", "--switch=yes"]) == EXIT_USAGE
+    monkeypatch.setattr(sys, "argv", ["mycli"])
+    capsys.readouterr()
+    assert cli(["--help"]) == EXIT_OK
+    assert capsys.readouterr().out == "usage: mycli X [TIMES] [flags]\n"

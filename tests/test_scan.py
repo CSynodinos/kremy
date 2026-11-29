@@ -363,3 +363,40 @@ def test_words_like_inf_are_flags(word: str) -> None:
         scan_commandspec(DEPLOY, ["v1", word])
     assert caught.value.kind in ("unknown_flag", "dash_count", "glued_value", "bundled")
     assert scan_commandspec(DEPLOY, ["v1", f"--region={word}"]).flags == {"region": word}
+
+
+# ── a plain bool with a default is a switch (2026-11-29) ──────────────────────────────────────
+
+def deploy_plain(tag: str, dry_run: bool = False, replicas: int = 1) -> None: ...
+
+
+DEPLOY_PLAIN = get_function_spec(deploy_plain)
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["v1"], scanned("v1")),
+        (["v1", "3"], scanned("v1", "3")),
+        (["v1", "--dry-run"], scanned("v1", dry_run = True)),
+        (["--dry_run", "v1", "3"], scanned("v1", "3", dry_run = True)),
+        (["v1", "--dry-run", "3"], scanned("v1", "3", dry_run = True)),
+        ],
+    )
+def test_a_plain_switch_scans_as_a_switch(argv: list[str], expected: ScannedCommand) -> None:
+    assert scan_commandspec(DEPLOY_PLAIN, argv) == expected
+
+
+@pytest.mark.parametrize(
+    ("argv", "kind", "word"),
+    [
+        (["v1", "--dry-run=yes"], "switch_value", "--dry-run=yes"),
+        (["v1", "--dry-run", "--dry-run"], "given_twice", "--dry-run"),
+        (["v1", "3", "4"], "too_many", "4"),
+        (["v1", "--replicas", "3"], "positional_as_flag", "--replicas"),
+        ],
+    )
+def test_a_plain_switch_problems(argv: list[str], kind: str, word: str) -> None:
+    with pytest.raises(UsageProblem) as caught:
+        scan_commandspec(DEPLOY_PLAIN, argv)
+    assert (caught.value.kind, caught.value.word) == (kind, word)

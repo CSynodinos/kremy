@@ -16,7 +16,7 @@ from enforced.data_types import Port, SecretStr
 
 from kremy._bind import BoundCall, ValueProblem, ValueProblems, bind_parameters
 from kremy._scan import scan_commandspec
-from kremy._spec import CommandSpec, DefinitionError, get_function_spec, get_method_spec
+from kremy._spec import CommandSpec, KremyDefinitionError, get_function_spec, get_method_spec
 
 
 def bind(fn: Callable[..., object], argv: list[str]) -> BoundCall:
@@ -365,7 +365,7 @@ def test_the_reason_is_kept_whole() -> None:
 def test_bad_default_is_a_definition_error() -> None:
     def command(*, n: int = "many") -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         bind(command, [])
     assert str(caught.value) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
@@ -376,7 +376,7 @@ def test_bad_default_wins_over_the_values_typed() -> None:
     #* enforced checks the defaults first and stops there: a value problem can't be reported past a bad default.
     def command(*, n: int = "many", m: int = 0) -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(DefinitionError):
+    with pytest.raises(KremyDefinitionError):
         bind(command, ["-m", "x"])
 
 
@@ -463,7 +463,7 @@ def test_unannotated_variadic_is_text() -> None:
 def test_bad_default_of_a_positional() -> None:
     def command(n: int = "many", /) -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         bind(command, [])
     assert str(caught.value) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
@@ -475,7 +475,7 @@ def test_bad_default_of_a_method_names_its_class() -> None:
         def show(self, *, port: int = "http") -> None: ...  # type: ignore[assignment]
 
     spec = get_method_spec(Status.show, command_sequence = ("status", "show"))
-    with pytest.raises(DefinitionError) as caught:
+    with pytest.raises(KremyDefinitionError) as caught:
         bind_parameters(spec, scan_commandspec(spec, []))
     assert str(caught.value) == (
         "Status.show: the default of port doesn't fit its annotation: expected type: 'int', got type 'str'. Fix "
@@ -513,3 +513,67 @@ def test_a_method_with_nothing_typed() -> None:
     bound = bind_parameters(spec, scan_commandspec(spec, []))
     assert bound == BoundCall(args = (), kwargs = {})
     assert Deploy().check(*bound.args, **bound.kwargs) == "ok"
+
+
+def test_a_required_bool_positional_in_eight_spellings() -> None:
+    def deploy(force: bool, /) -> None: ...
+
+    for spelling, value in zip(_EIGHT_SPELLINGS, _THEIR_VALUES):
+        assert bind(deploy, [spelling]) == BoundCall(args = (value,), kwargs = {})
+    assert problems(deploy, ["maybe"]) == [("FORCE", None, "type", "maybe", "bool")]
+
+
+# ── a plain bool with a default is a switch: what comes after it is passed by name (2026-11-29) ─
+
+def test_a_positional_after_a_plain_switch_is_passed_by_name() -> None:
+    def deploy(tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
+        return (tag, dry_run, replicas)
+
+    bound = bind(deploy, ["v1", "3", "--dry-run"])
+    assert bound == BoundCall(args = ("v1",), kwargs = {"replicas": 3, "dry_run": True})
+    #* by place, 3 would have gone to dry_run
+    assert deploy(*bound.args, **bound.kwargs) == ("v1", True, 3)
+
+
+def test_a_positional_after_a_plain_switch_not_typed_keeps_its_default() -> None:
+    def deploy(tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
+        return (tag, dry_run, replicas)
+
+    bound = bind(deploy, ["v1"])
+    assert bound == BoundCall(args = ("v1",), kwargs = {})
+    assert deploy(*bound.args, **bound.kwargs) == ("v1", False, 1)
+
+
+def test_a_problem_after_a_plain_switch_is_named_as_the_positional() -> None:
+    def deploy(tag: str, dry_run: bool = False, replicas: int = 1) -> None: ...
+
+    assert problems(deploy, ["v1", "many"]) == [("REPLICAS", None, "type", "many", "int")]
+
+
+def test_a_plain_switch_first_is_not_taken_for_self() -> None:
+    #* Its first parameter is a flag, not a missing positional: no stand-in for self is given.
+    def command(verbose: bool = False, n: int = 0) -> tuple[bool, int]:
+        return (verbose, n)
+
+    bound = bind(command, ["5", "--verbose"])
+    assert bound == BoundCall(args = (), kwargs = {"n": 5, "verbose": True})
+    assert command(*bound.args, **bound.kwargs) == (True, 5)
+
+
+def test_a_plain_switch_in_a_method() -> None:
+    class Deploy:
+        def run(self, tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
+            return (tag, dry_run, replicas)
+
+    spec = get_method_spec(Deploy.run, command_sequence = ("deploy", "run"))
+    bound = bind_parameters(spec, scan_commandspec(spec, ["v1", "--dry-run", "2"]))
+    assert bound == BoundCall(args = ("v1",), kwargs = {"replicas": 2, "dry_run": True})
+    assert Deploy.run(Deploy(), *bound.args, **bound.kwargs) == ("v1", True, 2)
+
+
+def test_several_positionals_after_plain_switches() -> None:
+    def command(a: str, loud: bool = False, b: int = 0, quiet: bool = False, c: str = "") -> tuple[object, ...]:
+        return (a, loud, b, quiet, c)
+
+    bound = bind(command, ["x", "2", "y", "--quiet"])
+    assert command(*bound.args, **bound.kwargs) == ("x", False, 2, True, "y")

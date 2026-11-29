@@ -475,7 +475,7 @@ def test_first_refusal_in_signature_order() -> None:
 
 
 def test_positionals_named_h_and_help_are_accepted() -> None:
-    #* Only a flag is typed with dashes: these are never -h or --help.
+    #* Before / and *args, a positional is typed by place only: these are never -h or --help.
     def show(h: int, help: str = "", /, *rest: str) -> None: ...
 
     spec = get_function_spec(show)
@@ -859,8 +859,15 @@ def test_plain_bool_with_a_default_is_a_switch_whole_spec() -> None:
     #* No * needed: a plain bool with a default can only be a switch. A positional after it is passed by name.
     spec = get_function_spec(deploy_plain)
     assert spec.positionals == (
-        Positional(name = "tag", annotation = str, default = REQUIRED, doc = "The release."),
-        Positional(name = "replicas", annotation = int, default = 1, doc = "How many.", by_name = True),
+        Positional(name = "tag", annotation = str, default = REQUIRED, doc = "The release.", form = "--tag"),
+        Positional(
+            name = "replicas",
+            annotation = int,
+            default = 1,
+            doc = "How many.",
+            by_name = True,
+            form = "--replicas",
+            ),
         )
     assert spec.flags == (
         Flag(
@@ -1032,3 +1039,65 @@ def test_a_plain_switch_after_args_is_keyword_only_anyway() -> None:
     spec = get_function_spec(fixed)
     assert [(p.name, p.by_name) for p in spec.positionals] == [("name", False), ("rest", False)]
     assert [f.name for f in spec.flags] == ["loud"]
+
+
+# ── a plain positional is typed by place or by name (2026-11-29) ──────────────────────────────
+
+def test_a_plain_positional_has_a_form_one_before_slash_and_args_have_none() -> None:
+    def command(a: str, /, b: str, c_d: int = 1, *rest: str, x: bool = False) -> None: ...
+
+    spec = get_function_spec(command)
+    assert [(p.name, p.form) for p in spec.positionals] == [("a", ""), ("b", "-b"), ("c_d", "--c-d"), ("rest", "")]
+
+
+def test_a_method_positional_has_a_form() -> None:
+    class Deploy:
+        def run(self, tag: str, from_: str = "", /, *, dry_run: bool = False) -> None: ...
+        def check(self, tag: str, from_: str = "") -> None: ...
+
+    assert [p.form for p in get_method_spec(Deploy.run, command_sequence = ("run",)).positionals] == ["", ""]
+    assert [p.form for p in get_method_spec(Deploy.check, command_sequence = ("check",)).positionals] == ["--tag", "--from"]
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "def named_help(help: str) -> None: ...",
+            "named_help: help would be typed --help, which kremy keeps for the help. Rename it, or put it before / to "
+            "type it by place only",
+            ),
+        (
+            "def named_h(name: str, h: int = 0) -> None: ...",
+            "named_h: h would be typed -h, which kremy keeps for the help. Rename it, or put it before / to type it "
+            "by place only",
+            ),
+        (
+            "def clash(type: str, *, type_: str = '') -> None: ...",
+            "clash: type and type_ would both be typed --type. Rename one of them",
+            ),
+        (
+            "def clash_positionals(x: str, x_: str = '') -> None: ...",
+            "clash_positionals: x and x_ would both be typed -x. Rename one of them",
+            ),
+        (
+            "def clash_switch(n: int, n_: bool = False) -> None: ...",
+            "clash_switch: n and n_ would both be typed -n. Rename one of them",
+            ),
+        ],
+    )
+def test_a_positional_typed_by_name_is_refused_where_a_flag_would_be(source: str, message: str) -> None:
+    namespace: dict[str, object] = {}
+    exec(source, namespace)
+    function = next(value for key, value in namespace.items() if key != "__builtins__")
+    with pytest.raises(KremyDefinitionError) as caught:
+        get_function_spec(function)  # type: ignore[arg-type]
+    assert str(caught.value) == message
+
+
+def test_a_positional_by_place_only_shares_no_name_with_flags() -> None:
+    #* Before /, a positional is never typed by name: a flag may take the same form.
+    def command(type: str, /, *, type_: str = "") -> None: ...
+
+    spec = get_function_spec(command)
+    assert ([p.form for p in spec.positionals], [f.form for f in spec.flags]) == ([""], ["--type"])

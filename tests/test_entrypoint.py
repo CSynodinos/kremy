@@ -408,3 +408,13 @@ def test_a_plain_switch_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys: pyte
     capsys.readouterr()
     assert cli(["--help"]) == EXIT_OK
     assert capsys.readouterr().out == "usage: mycli X [TIMES] [flags]\n"
+
+
+def test_a_positional_typed_by_name_end_to_end(capsys: pytest.CaptureFixture[str]) -> None:
+    def hello(name: str, times: int = 1, *, loud: bool = False) -> str:
+        return " ".join([f"HELLO {name.upper()}!" if loud else f"Hello {name}"] * times)
+
+    cli = Main(hello)
+    assert cli(["--times", "2", "--name", "Ana", "--loud"]) == EXIT_OK
+    assert cli(["--name", "Ana", "2"]) == EXIT_OK
+    assert capsys.readouterr().out == "HELLO ANA! HELLO ANA!\nHello Ana Hello Ana\n"

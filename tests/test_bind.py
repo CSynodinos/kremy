@@ -577,3 +577,86 @@ def test_several_positionals_after_plain_switches() -> None:
 
     bound = bind(command, ["x", "2", "y", "--quiet"])
     assert command(*bound.args, **bound.kwargs) == ("x", False, 2, True, "y")
+
+
+# ── a plain positional is typed by place or by name (2026-11-29) ──────────────────────────────
+
+def test_positionals_typed_by_name_are_given_by_place_when_they_can_be() -> None:
+    def greet(name: str, times: int = 1) -> tuple[str, int]:
+        return (name, times)
+
+    for argv in (["--name", "Ana", "--times", "3"], ["--times", "3", "--name", "Ana"], ["Ana", "--times", "3"]):
+        bound = bind(greet, argv)
+        assert bound == BoundCall(args = ("Ana", 3), kwargs = {}), argv
+        assert greet(*bound.args, **bound.kwargs) == ("Ana", 3)
+
+
+def test_the_words_by_place_fill_what_wasnt_named() -> None:
+    def greet(name: str, times: int = 1) -> tuple[str, int]:
+        return (name, times)
+
+    bound = bind(greet, ["--name", "Ana", "3"])
+    assert bound == BoundCall(args = ("Ana", 3), kwargs = {})
+
+
+def test_after_a_default_left_out_the_rest_is_given_by_name() -> None:
+    def command(a: int, b: int = 1, c: int = 2) -> tuple[int, int, int]:
+        return (a, b, c)
+
+    bound = bind(command, ["5", "-c", "3"])
+    assert bound == BoundCall(args = (5,), kwargs = {"c": 3})
+    assert command(*bound.args, **bound.kwargs) == (5, 1, 3)
+
+
+def test_one_before_slash_by_place_and_one_after_by_name() -> None:
+    def command(a: int = 0, /, b: int = 1) -> tuple[int, int]:
+        return (a, b)
+
+    bound = bind(command, ["-b", "4"])
+    assert bound == BoundCall(args = (), kwargs = {"b": 4})
+    assert command(*bound.args, **bound.kwargs) == (0, 4)
+
+
+def test_one_named_before_args_is_given_by_place() -> None:
+    #* Python fills *args only once every parameter before it is given by place: kremy builds the call that way.
+    def copy(src: str, *rest: str) -> tuple[str, tuple[str, ...]]:
+        return (src, rest)
+
+    bound = bind(copy, ["--src", "a", "b", "c"])
+    assert bound == BoundCall(args = ("a", "b", "c"), kwargs = {})
+    assert copy(*bound.args, **bound.kwargs) == ("a", ("b", "c"))
+
+
+def test_after_a_plain_switch_a_positional_named_is_given_by_name() -> None:
+    def deploy(tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
+        return (tag, dry_run, replicas)
+
+    bound = bind(deploy, ["--replicas", "3", "--tag", "v1"])
+    assert bound == BoundCall(args = ("v1",), kwargs = {"replicas": 3})
+    assert deploy(*bound.args, **bound.kwargs) == ("v1", False, 3)
+
+
+def test_a_problem_is_named_as_it_was_typed() -> None:
+    def greet(name: str, times: int = 1) -> None: ...
+
+    assert problems(greet, ["Ana", "--times", "x"]) == [("--times", None, "type", "x", "int")]
+    assert problems(greet, ["Ana", "x"]) == [("TIMES", None, "type", "x", "int")]
+
+
+def test_a_required_bool_positional_typed_by_name() -> None:
+    def deploy(force: bool) -> bool:
+        return force
+
+    assert bind(deploy, ["--force", "yes"]) == BoundCall(args = (True,), kwargs = {})
+    assert problems(deploy, ["--force", "maybe"]) == [("--force", None, "type", "maybe", "bool")]
+
+
+def test_a_method_positional_typed_by_name() -> None:
+    class Deploy:
+        def run(self, tag: str, replicas: int = 1) -> tuple[str, int]:
+            return (tag, replicas)
+
+    spec = get_method_spec(Deploy.run, command_sequence = ("run",))
+    bound = bind_parameters(spec, scan_commandspec(spec, ["--replicas", "2", "v1"]))
+    assert bound == BoundCall(args = ("v1", 2), kwargs = {})
+    assert Deploy().run(*bound.args, **bound.kwargs) == ("v1", 2)

@@ -34,8 +34,13 @@ DEPLOY = get_function_spec(deploy)
 SHOW = get_function_spec(show)
 
 
-def scanned(*positionals: str, **flags: object) -> ScannedCommand:
-    return ScannedCommand(command_sequence = (), positionals = positionals, flags = flags)  # type: ignore[arg-type]
+def scanned(*positionals: str, named: dict[str, str] | None = None, **flags: object) -> ScannedCommand:
+    return ScannedCommand(
+        command_sequence = (),
+        positionals = positionals,
+        flags = flags,  # type: ignore[arg-type]
+        named_positionals = named or {},
+        )
 
 
 # ── the valid side ────────────────────────────────────────────────────────────────────────────
@@ -381,6 +386,9 @@ DEPLOY_PLAIN = get_function_spec(deploy_plain)
         (["v1", "--dry-run"], scanned("v1", dry_run = True)),
         (["--dry_run", "v1", "3"], scanned("v1", "3", dry_run = True)),
         (["v1", "--dry-run", "3"], scanned("v1", "3", dry_run = True)),
+        #* a plain positional is typed by name too (2026-11-29)
+        (["v1", "--replicas", "3"], scanned("v1", named = {"replicas": "3"})),
+        (["--replicas", "3", "--tag", "v1", "--dry-run"], scanned(named = {"replicas": "3", "tag": "v1"}, dry_run = True)),
         ],
     )
 def test_a_plain_switch_scans_as_a_switch(argv: list[str], expected: ScannedCommand) -> None:
@@ -393,10 +401,75 @@ def test_a_plain_switch_scans_as_a_switch(argv: list[str], expected: ScannedComm
         (["v1", "--dry-run=yes"], "switch_value", "--dry-run=yes"),
         (["v1", "--dry-run", "--dry-run"], "given_twice", "--dry-run"),
         (["v1", "3", "4"], "too_many", "4"),
-        (["v1", "--replicas", "3"], "positional_as_flag", "--replicas"),
+        (["v1", "--replicas", "3", "4"], "too_many", "4"),
         ],
     )
 def test_a_plain_switch_problems(argv: list[str], kind: str, word: str) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(DEPLOY_PLAIN, argv)
     assert (caught.value.kind, caught.value.word) == (kind, word)
+
+
+# ── a plain positional is typed by place or by name (2026-11-29) ──────────────────────────────
+
+def greet(name: str, times: int = 1, *, loud: bool = False, user_id: str = "") -> None: ...
+
+
+def calc(x: int, y: int = 0) -> None: ...
+
+
+def copy(src: str, *rest: str) -> None: ...
+
+
+GREET = get_function_spec(greet)
+
+
+@pytest.mark.parametrize(
+    ("fn", "argv", "expected"),
+    [
+        (greet, ["--name", "Ana"], scanned(named = {"name": "Ana"})),
+        (greet, ["--name=Ana"], scanned(named = {"name": "Ana"})),
+        (greet, ["Ana", "--times", "3"], scanned("Ana", named = {"times": "3"})),
+        (greet, ["--times", "3", "Ana"], scanned("Ana", named = {"times": "3"})),
+        #* the words by place fill what wasn't named, in order: Ana gone by name, 3 is times
+        (greet, ["--name", "Ana", "3"], scanned("3", named = {"name": "Ana"})),
+        (greet, ["--loud", "--name", "Ana", "--times", "2"], scanned(named = {"name": "Ana", "times": "2"}, loud = True)),
+        #* one letter, one dash; a negative number is a value
+        (calc, ["-x", "-5"], scanned(named = {"x": "-5"})),
+        (calc, ["-y", "2", "1"], scanned("1", named = {"y": "2"})),
+        #* after --, a positional's form is a word as any other
+        (calc, ["--", "-x"], scanned("-x")),
+        #* *args is by place only; what comes before it can be named
+        (copy, ["--src", "a", "b", "c"], scanned("b", "c", named = {"src": "a"})),
+        (copy, ["a", "b"], scanned("a", "b")),
+        ],
+    )
+def test_a_positional_typed_by_name(fn: object, argv: list[str], expected: ScannedCommand) -> None:
+    assert scan_commandspec(get_function_spec(fn), argv) == expected  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("fn", "argv", "kind", "word", "fix"),
+    [
+        (greet, ["--name", "a", "--name", "b"], "given_twice", "--name", "--name"),
+        (greet, ["--name", "a", "1", "2"], "too_many", "2", ""),
+        (greet, ["--times", "3"], "too_few", "", "NAME"),
+        (greet, ["--name"], "missing_value", "--name", "--name=VALUE"),
+        (greet, ["--name", "--loud"], "missing_value", "--name", "--name=VALUE"),
+        (greet, ["--nmae", "Ana"], "unknown_flag", "--nmae", "--name"),
+        (greet, ["-name", "Ana"], "dash_count", "-name", "--name"),
+        (greet, ["-name=Ana"], "dash_count", "-name=Ana", "--name=Ana"),
+        (calc, ["--x", "1"], "dash_count", "--x", "-x"),
+        (calc, ["-x5"], "glued_value", "-x5", "-x 5"),
+        (copy, ["a", "--rest", "b"], "positional_as_flag", "--rest", ""),
+        (DEPLOY.target, ["--tag", "v1"], "positional_as_flag", "--tag", ""),
+        ],
+    )
+def test_a_positional_typed_by_name_problems(fn: object, argv: list[str], kind: str, word: str, fix: str) -> None:
+    with pytest.raises(UsageProblem) as caught:
+        scan_commandspec(get_function_spec(fn), argv)  # type: ignore[arg-type]
+    assert (caught.value.kind, caught.value.word, caught.value.fix) == (kind, word, fix)
+
+
+def test_help_wins_over_a_positional_typed_by_name() -> None:
+    assert scan_commandspec(GREET, ["--name", "--help"]).help

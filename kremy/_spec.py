@@ -33,7 +33,7 @@ __all__ = [
     "REQUIRED",
     "UNANNOTATED",
     "CommandSpec",
-    "DefinitionError",
+    "KremyDefinitionError",
     "Flag",
     "FlagKind",
     "Positional",
@@ -62,12 +62,16 @@ UNANNOTATED: Final = _Marker("UNANNOTATED")
 type FlagKind = Literal["switch", "value", "list"]
 
 
-class DefinitionError(Exception):
+class KremyDefinitionError(Exception):
     """
     The app is written in a way kremy refuses: the developer's mistake, found by `Main` before anything runs.
 
-    Its message names what is refused and says how to write it instead.
+    Its message names what is refused and says how to write it instead. Exported from `kremy`, and named there in a
+    traceback (`kremy.KremyDefinitionError`, not the private `kremy._spec`): an app may catch it.
     """
+
+
+KremyDefinitionError.__module__ = "kremy"
 
 
 @dataclass(frozen = True, slots = True)
@@ -81,12 +85,15 @@ class Positional:
         default (object): Its default, or `REQUIRED`.
         variadic (bool): True for `*args`: as many words as are given, none included.
         doc (str): Its entry in the docstring's `Args:` section, or empty.
+        by_name (bool): Passed to the command by name, not by place: a switch made of a plain parameter comes before
+            it in the signature, and holds the place it would take (`def f(name, loud: bool = False, times = 1)`).
     """
     name: str
     annotation: object
     default: object
     variadic: bool = False
     doc: str = ""
+    by_name: bool = False
 
 
 @dataclass(frozen = True, slots = True)
@@ -170,20 +177,20 @@ def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
         CommandSpec: The specification of the command derived from the function's signature.
 
     Raises:
-        DefinitionError: For any of the following scenarios:
+        KremyDefinitionError: For any of the following scenarios:
             - `fn` is not a named `def`/`async def` (e.g. a lambda, `functools.partial`, builtin, bound method,
                 callable object, or class).
             - An annotation can't be resolved (a name not imported where `fn` is defined).
             - Two flags would be typed the same (`type` and `type_`: a trailing `_` is dropped).
             - A fixed-length tuple (`tuple[int, str]`): each word is one value.
-            - A parameter is rejected: `**kwargs`; a name with `__`; a single `bool` positional (`*args: bool` is
-                accepted); a private positional; a private keyword-only parameter without a default; a `bool` flag (switch) that defaults to `True`, has no
+            - A parameter is rejected: `**kwargs`; a name with `__`; a `bool` positional with a default (a required
+                one and `*args: bool` are accepted); a private positional; a private keyword-only parameter without a default; a `bool` flag (switch) that defaults to `True`, has no
                 default, or has a non-`bool` default; `bool` used inside a union or `Annotated`; a flag whose
                 derived form would collide with `--help` or `-h`.
     """
     if not isinstance(fn, FunctionType) or fn.__name__ == "<lambda>":
         obj_kind, fix = _what_refused_obj_is_it(fn)
-        raise DefinitionError(f"Main takes a function written with def or async def, got {obj_kind}: {fix}")
+        raise KremyDefinitionError(f"Main takes a function written with def or async def, got {obj_kind}: {fix}")
     all_parameters = list(inspect.signature(fn).parameters.values())
     return _build_command_spec(fn, all_parameters, command_sequence = ())     # No command sequence since this is the top-level function, not nested under any command words
 
@@ -203,28 +210,28 @@ def get_method_spec(method: Callable[..., object], /, *, command_sequence: tuple
         CommandSpec: The specification of the command derived from the method's signature, with `self` left out.
 
     Raises:
-        DefinitionError: If `method` isn't the function in the class (a bound method, anything else), it has no
+        KremyDefinitionError: If `method` isn't the function in the class (a bound method, anything else), it has no
             `self` to leave out, or a parameter is refused (as for `get_function_spec`). A `staticmethod` with
             parameters can't be told apart from here: the class's own checks find it.
     """
     if isinstance(method, MethodType):
         if isinstance(method.__self__, type):               # a classmethod: bound to the class itself
-            raise DefinitionError(
+            raise KremyDefinitionError(
                 f"get_method_spec takes the function in the class, got {_bound_name(method)}: a command method "
                 f"takes self first: def {method.__func__.__name__}(self, ...)"
                 )
         owner_class = type(method.__self__).__name__
-        raise DefinitionError(
+        raise KremyDefinitionError(
             f"get_method_spec takes the function in the class ({owner_class}.{method.__func__.__name__}), "
             f"got {_bound_name(method)}"
             )
     if not isinstance(method, FunctionType):
         kind, _ = _what_refused_obj_is_it(method)
-        raise DefinitionError(f"get_method_spec takes a function stored in a class, got {kind}")
+        raise KremyDefinitionError(f"get_method_spec takes a function stored in a class, got {kind}")
     parameters = list(inspect.signature(method).parameters.values())
     #* self comes first and by position; anything else there would be a real parameter lost.
     if not parameters or parameters[0].kind not in (parameters[0].POSITIONAL_ONLY, parameters[0].POSITIONAL_OR_KEYWORD):
-        raise DefinitionError(
+        raise KremyDefinitionError(
             f"{_get_function_label(method)} has no self: a command method takes self first: def {method.__name__}(self, ...)"
             )
     all_params_no_self = parameters[1:]
@@ -250,7 +257,7 @@ def _build_command_spec(
         CommandSpec: The specification of the command, including its positionals, flags, and documentation.
 
     Raises:
-        DefinitionError: The first parameter refused, in signature order (see `_check_parameter`).
+        KremyDefinitionError: The first parameter refused, in signature order (see `_check_parameter`).
     """
 
     #* The signature says what each parameter is (its kind, its default); the hints only give its annotation.
@@ -261,7 +268,7 @@ def _build_command_spec(
         type_hints: dict[str, Any] = get_type_hints(original_func, include_extras = True)
     except NameError as error:
         #* get_type_hints doesn't say which parameter: the message names the command and the missing name.
-        raise DefinitionError(
+        raise KremyDefinitionError(
             f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
             ) from None
     doc = inspect.cleandoc(original_func.__doc__ or "")
@@ -271,17 +278,28 @@ def _build_command_spec(
     #* Collect the positional and keyword-only (flags) parameters into separate lists.
     positionals: list[Positional] = []
     flags: list[Flag] = []
+    #* The first plain parameter made a switch (`loud: bool = False`): every positional after it is passed by name.
+    promoted: str | None = None
     for parameter in parameters:
         name: str = parameter.name
         annotation: Any = type_hints.get(name, UNANNOTATED)
         _validate_parameter(label, parameter, annotation)
         if name.startswith("_"):
             continue                                        # private: never on the command line
-        if parameter.kind is parameter.KEYWORD_ONLY:
+        if _is_plain_switch(parameter, annotation) and promoted is None:
+            promoted = name
+        if parameter.kind is parameter.VAR_POSITIONAL and promoted is not None:
+            #* Python fills *args only once every plain parameter before it is given by place, the switch's too.
+            raise KremyDefinitionError(
+                f"{label}: {promoted} would be a switch, but it comes before *{name}, which Python fills only once "
+                f"every parameter before it is given by place. Move it after *{name}, where it is keyword-only: "
+                f"def {original_func.__name__}(..., *{name}, {promoted}: bool = False)"
+                )
+        if parameter.kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation):
             form = flag_form(name)
             #* Dropping a trailing _ can make two names one flag (type and type_).
             if (other := next((flag.name for flag in flags if flag.form == form), None)) is not None:
-                raise DefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
+                raise KremyDefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
             flags.append(
                 Flag(
                     name = name,
@@ -301,6 +319,7 @@ def _build_command_spec(
                     default = _default(parameter),
                     variadic = parameter.kind is parameter.VAR_POSITIONAL,
                     doc = docs.get(name, ""),
+                    by_name = promoted is not None,
                     )
                 )
 
@@ -324,84 +343,102 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
         annotation (object): Its annotation, or `UNANNOTATED`.
 
     Raises:
-        DefinitionError: For `**kwargs`; a private positional, or a private keyword-only parameter without a default;
-            a name with `__`; a fixed-length tuple; `bool` in a single positional, or in a union for `*args`; a flag that would be `--help`
+        KremyDefinitionError: For `**kwargs`; a private positional, or a private keyword-only parameter without a default;
+            a name with `__`; a fixed-length tuple; `bool` in a positional with a default, or in a union for a positional; a flag that would be `--help`
             or `-h`; `bool` in a union or in `Annotated` for a flag; a switch whose default isn't `False`.
     """
     name: str = parameter.name
     kind = parameter.kind
     variadic: bool = kind is parameter.VAR_POSITIONAL
     if kind is parameter.VAR_KEYWORD:
-        raise DefinitionError(
+        raise KremyDefinitionError(
             f"{label}: **{name} can't be given on the command line: no command line could name what it takes. "
             "Name each flag as a keyword-only parameter instead (after *)"
             )
     if name.startswith("_"):
         if kind is parameter.KEYWORD_ONLY:
             if parameter.default is parameter.empty:
-                raise DefinitionError(f"{label}: {name} has no default, {_PRIVATE_NAME_REASON}. Give it one: {name} = ...")
+                raise KremyDefinitionError(f"{label}: {name} has no default, {_PRIVATE_NAME_REASON}. Give it one: {name} = ...")
             return
         if variadic:
-            raise DefinitionError(
+            raise KremyDefinitionError(
                 f"{label}: *{name} is private, {_PRIVATE_NAME_REASON}. Remove it, or name it {name.lstrip('_') or 'args'}"
                 )
-        raise DefinitionError(
+        raise KremyDefinitionError(
             f"{label}: {name} is positional, {_PRIVATE_NAME_REASON}. Make it keyword-only (after *): *, {name} = ..."
             )
     if "__" in name:
         #* Any name written like that is a problem (the owner, 2026-11-28): dry__run would be --dry--run.
         single = re.sub(r"_{2,}", "_", name)
-        raise DefinitionError(f"{label}: {name} has a double underscore. Use one: {single}")
+        raise KremyDefinitionError(f"{label}: {name} has a double underscore. Use one: {single}")
     if _fixed_tuple(annotation):
         #* Each word is one value, and a repeated flag only gathers in order: nothing can say "these two words".
-        raise DefinitionError(
+        raise KremyDefinitionError(
             f"{label}: {name} is a fixed-length tuple, and each word on the command line is one value. Write "
             "tuple[T, ...] for several of one type, or one parameter per item"
             )
     boolean_annotation = _bool_annotation_detector(annotation)
-    if kind is not parameter.KEYWORD_ONLY:
-        #* An item of *args is read from text as a bool: no switch could say it (the owner, 2026-11-28).
-        if variadic and boolean_annotation in ("bool", "annotated"):
-            return
-        if variadic and boolean_annotation == "union":
-            raise DefinitionError(
-                f"{label}: *{name} mixes bool with other types, and each word is read as one type. "
-                f"Write *{name}: bool"
+    #* A plain parameter with bool and a default can only be a switch (the owner, 2026-11-29): it is checked as one.
+    if kind is not parameter.KEYWORD_ONLY and not _is_plain_switch(parameter, annotation):
+        shown = f"*{name}" if variadic else name
+        if boolean_annotation == "union":
+            raise KremyDefinitionError(
+                f"{label}: {shown} mixes bool with other types, and each word is read as one type. "
+                f"Write {shown}: bool"
                 )
-        if boolean_annotation is not None:
-            shown = f"*{name}" if variadic else name
-            raise DefinitionError(
-                f"{label}: {shown} is a bool positional, and text is never read as a bool. "
-                f"Make it a keyword-only switch: *, {name}: bool = False"
+        #* Text is read as a bool where no switch could say it (the owner, 2026-11-28 and 2026-11-29): an item of
+        #* *args, and a required positional (a switch is always optional: it can't make the user choose). Before /
+        #* with a default, it could only be a switch, and a switch is given by name, which / forbids.
+        if boolean_annotation is not None and not variadic and parameter.default is not parameter.empty:
+            raise KremyDefinitionError(
+                f"{label}: {name} is a bool with a default before /, which can only be a switch, and a switch is "
+                f"given by name. Move it after the /, or make it keyword-only: *, {name}: bool = False"
                 )
         return
     #* Only a flag is typed with dashes: a positional named h or help is never -h or --help.
     form = flag_form(name)
     if form in ("--help", "-h"):
-        raise DefinitionError(f"{label}: {name} would be typed {form}, which kremy keeps for the help. Rename it")
+        raise KremyDefinitionError(f"{label}: {name} would be typed {form}, which kremy keeps for the help. Rename it")
     match boolean_annotation:
         case "union":
-            raise DefinitionError(
+            raise KremyDefinitionError(
                 f"{label}: {name} mixes bool with other types, and a switch has two states: typed or not. "
                 f"Write {name}: bool = False"
                 )
         case "annotated":
-            raise DefinitionError(
+            raise KremyDefinitionError(
                 f"{label}: {name} wraps bool in Annotated, and only exactly bool makes a switch. Write {name}: bool = False"
                 )
         case "bool":
             if parameter.default is parameter.empty:
-                raise DefinitionError(f"{label}: {name} is a switch and has no default. Write {name}: bool = False")
+                raise KremyDefinitionError(f"{label}: {name} is a switch and has no default. Write {name}: bool = False")
             if parameter.default is not False:
                 must = f"{label}: {name} is a switch, and a switch's default must be False (typing it always sets True)"
                 if parameter.default is True:
                     #* Changing a default would reverse every script that types the flag: the name says what it changes.
                     opposite = name[3:] if name.startswith("no_") and len(name) > 3 else f"no_{name}"
-                    raise DefinitionError(f"{must}. Name what it changes instead: {opposite}: bool = False")
-                raise DefinitionError(f"{must}. Write {name}: bool = False")
+                    raise KremyDefinitionError(f"{must}: {opposite}: bool = False")
+                raise KremyDefinitionError(f"{must}. Write {name}: bool = False")
         case _:
             pass    # Undefined case or None, can ignore for now
     return
+
+
+def _is_plain_switch(parameter: inspect.Parameter, annotation: object, /) -> bool:
+    """
+    Whether a plain parameter (neither before `/` nor after `*`) is a flag: it has `bool` in its annotation and a
+    default, so it can only be a switch (`verbose: bool = False`), and is checked as one (`Annotated[bool]`,
+    `bool | None` and a default other than `False` are refused as for any switch).
+
+    Args:
+        parameter (inspect.Parameter): From the signature.
+        annotation (object): Its annotation, or `UNANNOTATED`.
+    """
+    return (
+        parameter.kind is parameter.POSITIONAL_OR_KEYWORD
+        and parameter.default is not parameter.empty
+        and _bool_annotation_detector(annotation) is not None
+        )
 
 
 def _bool_annotation_detector(annotation: object) -> Literal["bool", "annotated", "union"] | None:

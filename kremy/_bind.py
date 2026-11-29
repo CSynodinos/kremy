@@ -6,13 +6,13 @@ through `validate_record`, which checks a call without making it: kremy calls th
 an `InvalidDataError` raised inside the app's own code is never taken for a wrong command line. Every value problem
 is reported at once, each mapped from enforced's `loc` to what the user typed.
 `PLAN_function_app.md`, M3; `PLAN_cli.md`, "Values: enforced". A default its annotation refuses is the developer's
-mistake, not the user's: a `DefinitionError`.
+mistake, not the user's: a `KremyDefinitionError`.
 """
 from ._scan import ScannedCommand
 from ._spec import (
     UNANNOTATED,
     CommandSpec,
-    DefinitionError,
+    KremyDefinitionError,
     Flag,
     Positional,
     _get_function_label
@@ -115,7 +115,7 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand, /) -> BoundCall:
 
     Raises:
         ValueProblems: Every value enforced refused, and every required flag not given, at once.
-        DefinitionError: A default its annotation refuses (enforced checks the defaults first, and stops there).
+        KremyDefinitionError: A default its annotation refuses (enforced checks the defaults first, and stops there).
     """
     has_self: bool = _target_has_self(spec)
     args, kwargs = _validate_command_inputs_with_enforced(spec, scanned, has_self = has_self)
@@ -147,7 +147,7 @@ def _validate_command_inputs_with_enforced(
 
     Raises:
         ValueProblems: If any value is invalid.
-        DefinitionError: If a default value doesn't match its annotation.
+        KremyDefinitionError: If a default value doesn't match its annotation.
     """
     try:
         valid_args, valid_kwargs = validate_record(
@@ -157,7 +157,7 @@ def _validate_command_inputs_with_enforced(
         entries: list[dict[str, Any]] = list(error.errors())
         if (default := next((entry for entry in entries if entry.get("type") == "default"), None)) is not None:
             name = default["loc"][0] if default.get("loc") else "?"
-            raise DefinitionError(
+            raise KremyDefinitionError(
                 f"{_get_function_label(spec.target)}: the default of {name} doesn't fit its annotation: "
                 f"{default['msg']}. Fix the default"
                 ) from None
@@ -177,7 +177,7 @@ def _target_has_self(spec: CommandSpec, /) -> bool:
     Whether the command's target takes `self` first: a method stored in its class, unbound (`get_method_spec`).
 
     Its first parameter is then positional and in neither the positionals nor the flags (a private positional is
-    refused by the spec, so nothing else can be missing there).
+    refused by the spec, so nothing else can be missing there; a plain `verbose: bool = False` first is a flag).
 
     Args:
         spec (CommandSpec): The command.
@@ -185,7 +185,7 @@ def _target_has_self(spec: CommandSpec, /) -> bool:
     parameters = list(inspect.signature(spec.target).parameters.values())
     if not parameters or parameters[0].kind not in (parameters[0].POSITIONAL_ONLY, parameters[0].POSITIONAL_OR_KEYWORD):
         return False
-    return parameters[0].name not in {positional.name for positional in spec.positionals}
+    return parameters[0].name not in {parameter.name for parameter in (*spec.positionals, *spec.flags)}
 
 
 def _record(spec: CommandSpec, /) -> dict[str, object]:
@@ -229,11 +229,21 @@ def _validate_record_input(spec: CommandSpec, scanned: ScannedCommand, /, *, has
         dict[str, Any]: A `RecordSpec` for `validate_record`.
     """
     #* A list flag's texts are a list: enforced converts it to the list, set or tuple the flag is annotated as.
-    kwargs = {name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items()}
+    kwargs: dict[str, object] = {
+        name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items()
+        }
+    #* A positional after a switch made of a plain parameter is passed by name: the switch holds its place.
+    args: list[object] = [None] if has_self else []
+    for index, text in enumerate(scanned.positionals):
+        positional = spec.positionals[min(index, len(spec.positionals) - 1)]
+        if positional.by_name and not positional.variadic:
+            kwargs[positional.name] = text
+        else:
+            args.append(text)
     return {
         "object_name": spec.target,
         "record": _record(spec),
-        "args": ([None] if has_self else []) + list(scanned.positionals),
+        "args": args,
         "kwargs": kwargs,
         "skip_first": has_self,
         "coerce": True,

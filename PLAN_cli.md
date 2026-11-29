@@ -592,15 +592,21 @@ needs to know what to type. kremy's help says what can be typed and nothing abou
     own parameters, its positionals and keyword-only flags, which can't be a `flag(...)` (the example: `tag:`,
     `dry_run:`). Google style, the form enforced's own docstrings use; a parameter without an entry has no doc.
 - **The commands** of an app or a subcommand, each with the first line of its docstring.
-- **Positionals** of a command, by name, with type and doc as for flags.
+- **Positionals** of a command, by name, with type and doc as for flags, under the heading `Arguments`.
 
 **How it is laid out** (built with M5, 2026-11-29): `usage:` and the line (wrapped under itself); the summary; the
-description; `Positionals` and `Flags`, each a table of name, type, doc, the doc followed by `(required)` or
+description; `Arguments` (the positionals; the owner, 2026-11-29, it replaces `Positionals`) and `Flags`, each a table of name, type, doc, the doc followed by `(required)` or
 `(default: 5m)`; then the docstring's sections under their headings. A flag is coloured as typed, a `<...>` as a value
 to put in its place; nothing that reads as one (`(default: 5m)`, `<name: text>`) is split by a wrap, and an example is
 never wrapped or cut. In an example, Python's prompts (`>>>`, and `...` right after one) are purple and the code after
 them is highlighted as Python (the owner, 2026-11-29; pygments, rich's own dependency, loaded only when colour is
 on); only the colour changes, never the text.
+
+**Boxes, on a terminal only** (the owner, 2026-11-29): `Arguments` and `Flags` are each drawn in a rounded box, its
+title on the border, when the help goes to a terminal (the same test that turns colour on); anywhere else (a log, a
+pipe, a help pasted into an issue) each is a plain heading over its table, since box characters there are noise.
+Only those two tables: the usage line, the description and the docstring's sections are never boxed (an example
+stays copyable).
 
 **Its width** (the owner, 2026-11-29): the terminal's when stdout is one; otherwise `COLUMNS` if it is set, else 80.
 rich alone would take the width of a terminal that stdin or stderr is, so `mycli --help > log.txt` from a 50-column

@@ -73,8 +73,8 @@ see: greet --help
   all reported together, each with its fix, before your code runs.
 - 📖 **A help worth reading.** Types as users meet them (`a duration (30s, 5m, 1h30m)`), defaults as they're
   typed, your docstrings as the docs. Boxed and coloured on a terminal, plain in a log.
-- 🧅 **Components in layers.** An app, its groups, their commands: plain classes, each with its own flags, sharing
-  the app's state.
+- 🧅 **Components in layers.** An app, its groups and their commands are plain classes: flags are attributes,
+  commands are methods, state lives on `self`. Share code by inheritance and mixins, and test a class like any other.
 - 🔌 **Plugins** from other installed packages, through entry points, checked like your own commands.
 - 📦 **Two dependencies and a fast start-up:** enforced and rich, and rich is only loaded when something is shown.
 
@@ -235,6 +235,73 @@ The rules, each checked when the app is built:
   A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`).
 - A name starting with `_` is never on the command line: keep the app's own state and helpers there.
 - `async def` commands are run, too.
+
+### Sharing with mixins
+
+Because each part is a class, what several of them share is written once, in a mixin listed before kremy's base. A
+mixin's methods become commands of every class it is mixed into. Its flags do too, when the mixin is a keyword-only
+dataclass (Python's dataclasses take fields from dataclass bases only; kremy refuses a plain one, with that fix):
+
+<!-- file: ops -->
+```python
+from dataclasses import dataclass
+
+from kremy import BaseApp, CommandGroup, flag, run
+
+
+class Health:
+    def check(self) -> str:
+        """Check that the service answers."""
+        return f"{type(self).__name__.lower()}: healthy"
+
+
+@dataclass(kw_only = True)
+class Retries:
+    retries: int = flag(default = 0, doc = "How often to retry a failed step.")
+
+
+class Ops(BaseApp):
+    """Run the services."""
+
+
+class Deploy(Retries, Health, CommandGroup[Ops]):
+    """Put a release on the servers."""
+
+    def run(self, release: str, /) -> str:
+        """Deploy a release."""
+        return f"deployed {release} with {self.retries} retries"
+
+
+class Backup(Retries, Health, CommandGroup[Ops]):
+    """Back up the database."""
+
+    def now(self) -> str:
+        """Back up now."""
+        return f"backed up with {self.retries} retries"
+
+
+run(Ops, [Deploy, Backup])
+```
+
+```console
+$ ops deploy run v1.4 --retries 2
+deployed v1.4 with 2 retries
+$ ops backup check
+backup: healthy
+$ ops backup --help
+usage: ops backup <command> [--retries <int>]
+
+Back up the database.
+
+Commands
+  check    Check that the service answers.
+  now      Back up now.
+
+Flags
+  --retries  int  How often to retry a failed step. (default: 0)
+```
+
+A flag is still unique along its path: mix `Retries` into sibling groups, as here, not into the app as well.
 
 ## Flags
 
@@ -566,7 +633,7 @@ against their docs, or by running them):
 
 | | kremy | Typer | Click | Fire |
 |---|---|---|---|---|
-| An app is | functions, or classes in layers | annotated functions | decorated functions | any function, class or object |
+| An app is | a function (`run(f)`), or classes in layers | annotated functions, registered by decorator (`@app.command()`) or `typer.run(f)` | functions decorated with `@click.command()`, `@click.option(...)` | any function, class or object |
 | A value's type from | its annotation | its annotation | `type = ...`, or the default | guessed from the text |
 | Checks beyond the type | anything enforced checks (`Port`, `Annotated` rules, every item of a list) | `min`, `max`, choices, paths | `IntRange`, `Choice`, `Path(exists = True)` | none: `--times two` for `times: int` gives `'two'` |
 | Two bad values on one line | both reported | the first | the first | not checked |
@@ -577,9 +644,17 @@ against their docs, or by running them):
 | Shell completion | not yet | yes | yes | yes |
 | Dependencies | enforced, rich | rich, pydantic, shellingham, annotated-doc (Click is included) | none | termcolor |
 
-Typer and Click are mature, widely used and have far more features (prompts, colours, pagers, a test runner);
-Fire turns any object into a command line with no code at all. kremy is younger, and narrower on purpose: a class
-app with validated values and a help that says exactly what can be typed.
+**Objects, like Fire, but checked.** Typer and Click build an app from functions, wired together by decorators;
+kremy, like Fire, builds it from objects: the app is classes, with their state on `self`, shared by inheritance and
+mixins. Where Fire walks whatever object it is given while the command runs, so every public member is reachable
+(even the methods of a returned string: `capitalize | casefold | ...`) and no annotation is checked, kremy reads the
+classes once, when the app is built: what may be a command or a flag, the parents, every flag unique along its path,
+every default against its annotation. A mistake in the app is refused before any user meets it, and only what you
+declared is on the command line, typed as you annotated it.
+
+Typer and Click are mature, widely used and have far more features (prompts, colour and pager helpers for your own
+output); Fire turns any object into a command line with no code at all. kremy is younger, and narrower on purpose: a
+class app with validated values and a help that says exactly what can be typed.
 
 ## More
 

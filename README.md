@@ -1,16 +1,588 @@
+<div align="center">
+
 # kremy
 
-A class-based command-line framework for Python, with every value parsed and validated by
-[enforced](https://pypi.org/project/enforced/). No guessing: every flag means one thing.
+**CLI component-based apps validated from annotated Python.**
 
-The name is short for κρεμμύδι, Greek for onion: an app in layers, app, subcommand and command.
+[![tests](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml/badge.svg)](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml)
+![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776ab)
+![Dependencies: enforced, rich](https://img.shields.io/badge/dependencies-enforced%20%7C%20rich-2ea44f)
+![Typed](https://img.shields.io/badge/typed-pyright-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**Nothing is here yet.** This release reserves the name; the framework is in development.
+</div>
+
+Write a function, or a few classes, with type hints. kremy turns them into a command line: it reads what the user
+typed, checks every value against your annotations through [enforced](https://pypi.org/project/enforced/), and
+writes the help. The name is short for κρεμμύδι, Greek for onion: an app in layers, app, group and command.
+
+<!-- file: greet -->
+```python
+from kremy import run
+
+
+def greet(name: str, /, *, times: int = 1, loud: bool = False) -> str:
+    """
+    Say hello.
+
+    Args:
+        name: Who to greet.
+        times: How many times to say it.
+        loud: Shout it.
+    """
+    words = " ".join([f"Hello, {name}!"] * times)
+    return words.upper() if loud else words
+
+
+run(greet)
+```
+
+<!-- render: hero -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-dark.svg">
+  <img alt="greet --help shows the usage, the argument and the flags with their types and docs; greet Ana --tims 2 says: error: --tims is not a flag of greet, write: greet Ana --times 2" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-light.svg">
+</picture>
+
+<details>
+<summary>The same, as text</summary>
+
+```console
+$ greet --help
+usage: greet <name: text> [--times <int>] [--loud]
+
+Say hello.
+
+Arguments
+  <name>  text  Who to greet. (required)
+
+Flags
+  --times  int  How many times to say it. (default: 1)
+  --loud        Shout it.
+$ greet Ana --tims 2
+error: --tims is not a flag of greet
+write: greet Ana --times 2
+usage: greet <name: text> [--times <int>] [--loud]
+see: greet --help
+```
+
+</details>
+
+- 🎯 **No guessing.** Every value is read as its annotation says, or refused: `--times two` is an error, never
+  text slipped into an `int`. An ambiguity is an error too, never a silent pick.
+- 🩹 **Every mistake at once, with the line to type.** A typo, a flag in the wrong place, a value that doesn't fit:
+  all reported together, each with its fix, before your code runs.
+- 📖 **A help worth reading.** Types as users meet them (`a duration (30s, 5m, 1h30m)`), defaults as they're
+  typed, your docstrings as the docs. Boxed and coloured on a terminal, plain in a log.
+- 🧅 **Components in layers.** An app, its groups, their commands: plain classes, each with its own flags, sharing
+  the app's state.
+- 🔌 **Plugins** from other installed packages, through entry points, checked like your own commands.
+- 📦 **Two dependencies and a fast start-up:** enforced and rich, and rich is only loaded when something is shown.
+
+**Contents:** [Install](#install) · [A function app](#a-function-app) · [A class app](#a-class-app) ·
+[Flags](#flags) · [Values](#values) · [When it goes wrong](#when-it-goes-wrong) · [`--version`](#--version) ·
+[Plugins](#plugins) · [Testing an app](#testing-an-app) · [Compared](#compared-with-typer-click-and-fire)
+
+## Install
+
+kremy needs Python 3.13 or later. It installs as `kremy-cli` and imports as `kremy`:
 
 ```bash
 pip install kremy-cli
 ```
 
-```python
-import kremy
+The examples below are shown as installed scripts (`greet`); a file run by hand is `python3 greet.py`, and kremy
+names it that way in its messages.
+
+## A function app
+
+The function's signature is the command line. `run(greet)` reads `sys.argv`, runs the function, prints what it
+returns, and exits:
+
+```console
+$ greet Ana --times 2
+Hello, Ana! Hello, Ana!
+$ greet Ana --loud
+HELLO, ANA!
 ```
+
+| In the signature | On the command line |
+|---|---|
+| `name: str, /` (before `/`) | `Ana`, by place |
+| `name: str` (plain) | `Ana`, or `--name Ana` |
+| `*, region: str = "eu"` (after `*`) | `--region us` |
+| `dry_run: bool = False` | `--dry-run`, a switch |
+| `*, tag: list[str] = []` | `--tag a --tag b` |
+| `*files: Path` | `a.txt b.txt` |
+| `*, n: int = 1` (one letter) | `-n 3` |
+
+Flags go anywhere among the positionals, in any order. One dash for one letter, two for a word; `_` in a
+name is typed `-`. `-h` and `--help` show the help, and `--` ends the flags: what follows is a positional, even
+`--help`.
+
+The exit code says what happened: **0** it ran, **2** the command line was wrong (your code never ran), **1** your
+code raised, or kremy refused the app itself, **130** Ctrl-C.
+
+## A class app
+
+For more than one command, each part of the app is a class. **`BaseApp`** is the app: its attributes are global
+flags, its methods top-level commands. A **`CommandGroup`** is a group of commands, its methods; a **`Command`** is
+one command, run by its `__call__`. Each reaches the app as `self.kremy.parent`, typed.
+
+<!-- file: shop -->
+```python
+from pathlib import Path
+from typing import Literal
+
+from kremy import BaseApp, Command, CommandGroup, flag, run
+
+
+class Shop(BaseApp, plugins = "shop"):
+    """Run the shop's services."""
+
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+    def status(self) -> str:
+        """Show what is running."""
+        return "web: up, api: up"
+
+
+class Deploy(CommandGroup[Shop]):
+    """Put a release on the servers."""
+
+    region: Literal["eu", "us"] = flag(default = "eu", doc = "Where to deploy.")
+
+    def run(self, release: str, /, *, dry_run: bool = False) -> str:
+        """
+        Deploy a release.
+
+        Args:
+            release: The release's tag.
+            dry_run: Change nothing; say what would be done.
+        """
+        done = "would deploy" if dry_run else "deployed"
+        return f"{done} {release} to {self.region}"
+
+    def roll_back(self, *, steps: int = 1) -> str:
+        """Go back a number of releases."""
+        if self.kremy.parent.verbose:
+            print(f"rolling back {self.region}...")
+        return f"rolled {self.region} back by {steps}"
+
+
+class Build(Command[Shop]):
+    """Build the site."""
+
+    fast: bool = flag(default = False, doc = "Skip the image optimisation.")
+
+    def __call__(self, target: Path = Path("site"), /) -> str:
+        """
+        Args:
+            target: Where the site is written.
+        """
+        return f"built {target}" + (" (fast)" if self.fast else "")
+
+
+run(Shop, [Deploy, Build], version = "1.4.0")
+```
+
+```console
+$ shop status
+web: up, api: up
+$ shop deploy run v1.4 --region us --dry-run
+would deploy v1.4 to us
+$ shop --verbose deploy roll-back --steps 2
+rolling back eu...
+rolled eu back by 2
+$ shop build out --fast
+built out (fast)
+```
+
+<!-- render: shop -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/shop-dark.svg">
+  <img alt="shop deploy --help shows deploy's commands run and roll-back, its flag --region, and the global flags --verbose and --version" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/shop-light.svg">
+</picture>
+
+<details>
+<summary>The same, as text</summary>
+
+```console
+$ shop deploy --help
+usage: shop deploy <command> [--region <eu|us>] [--verbose]
+
+Put a release on the servers.
+
+Commands
+  run          Deploy a release.
+  roll-back    Go back a number of releases.
+
+Flags
+  --region  eu | us  Where to deploy. (default: eu)
+
+Global flags
+  --verbose    Print every step.
+  --version    Print the version.
+```
+
+</details>
+
+The rules, each checked when the app is built:
+
+- **Two levels at most:** `shop deploy run`. Nothing is both a group and a command.
+- **A command's flags go after it, in any order.** The app's global flags may also come before the command.
+- **Every flag is unique along its path**, so `--verbose` always means one thing.
+- **Names are lowercase,** `_` typed as `-`: the method `roll_back` is `roll-back`, the class `Build` is `build`.
+  A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`).
+- A name starting with `_` is never on the command line: keep the app's own state and helpers there.
+- `async def` commands are run, too.
+
+## Flags
+
+A class's flags are its attributes, declared with `flag()`. Its arguments are all keywords:
+
+<!-- not run -->
+```python
+class Deploy(CommandGroup[Shop]):
+    token: str = flag(doc = "The deploy token.")                     # no default: a required flag
+    region: str = flag(default = "eu", doc = "Where to deploy.")
+    tag: list[str] = flag(default_factory = list, doc = "A label; repeat to add several.")
+    _client: object = None                                            # private: never a flag
+```
+
+A function's or a method's parameters are documented in its docstring's `Args:` section, a class's flags by
+`doc = ...`. Both are shown in the help. A `bool` flag is a switch: typing it sets it, so its default is `False`
+(`no_cache: bool = False` is `--no-cache`). Each class is a standard keyword-only dataclass, so pyright and your
+editor read its flags as fields.
+
+## Values
+
+Every value is parsed and checked by [enforced](https://pypi.org/project/enforced/), against the annotation as
+written: the annotation is the validation.
+
+| Annotation | The user types | The help says |
+|---|---|---|
+| `str` | `Ana` | `text` |
+| `int`, `float` | `3`, `2.5` | `int`, `number` |
+| `bool` | `true`, `yes`, `on`, `1` ... | `True \| False \| yes \| no` |
+| `Path` | `data/in.csv` | `a path` |
+| `timedelta` | `90s`, `1h30m` | `a duration (30s, 5m, 1h30m)` |
+| `date`, `datetime` | `2026-10-17`, `2026-10-17T09:30` | `a date (2026-10-17)` ... |
+| `Literal["eu", "us"]` | `eu` | `eu \| us` |
+| an `Enum`, `IntEnum` | a member's value: `9` | `1 \| 9` |
+| `list[str]` | `--tag a --tag b` | `repeatable text` |
+| `X \| None` | `X`, or nothing | as `X` |
+| enforced's `Port`, `SecretStr` ... | `8080`, `s3cret` | `a port (1-65535)`, `secret text` |
+
+<!-- file: backup -->
+```python
+from datetime import date, timedelta
+from enum import IntEnum
+from pathlib import Path
+
+from enforced.data_types import Port, SecretStr
+
+from kremy import run
+
+
+class Level(IntEnum):
+    FAST = 1
+    BEST = 9
+
+
+def backup(
+    source: Path,
+    /,
+    *,
+    password: SecretStr,
+    every: timedelta = timedelta(hours = 1),
+    since: date | None = None,
+    port: Port = Port(5432),
+    level: Level = Level.FAST,
+    exclude: list[str] = [],
+) -> str:
+    """
+    Back up a database.
+
+    Args:
+        source: The folder to back up.
+        password: The database's password.
+        every: How often to run.
+        since: Only what changed since then.
+        port: The database's port.
+        level: How hard to compress.
+        exclude: A folder to leave out; repeat for several.
+    """
+    return f"backing up {source} every {every}, level {level.name}, without {', '.join(exclude)}"
+
+
+run(backup)
+```
+
+```console
+$ backup --help
+usage: backup <source: path> --password <secret> [flags]
+
+Back up a database.
+
+Arguments
+  <source>  a path  The folder to back up. (required)
+
+Flags
+  --password  secret text                  The database's password. (required)
+  --every     a duration (30s, 5m, 1h30m)  How often to run. (default: 1h)
+  --since     a date (2026-10-17)          Only what changed since then.
+  --port      a port (1-65535)             The database's port. (default: 5432)
+  --level     1 | 9                        How hard to compress. (default: 1)
+  --exclude   repeatable text              A folder to leave out; repeat for
+                                           several.
+$ backup /data --password s3cret --every 90m --level 9 --exclude tmp --exclude cache
+backing up /data every 1:30:00, level BEST, without tmp, cache
+```
+
+A secret's value is never shown, not even its default. A default of a refined type is written as that type,
+`Port(5432)`, so type checkers agree with the annotation.
+
+## When it goes wrong
+
+**The user's mistakes** are found before your code runs, every one of them, each said in terms of what was typed:
+
+<!-- render: mistakes -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-dark.svg">
+  <img alt="backup /data --every soon --port 99999 --level 3 reports four errors at once: --password is required, soon is not a duration, 99999 is not a port, 3 is not one of 1 | 9" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-light.svg">
+</picture>
+
+<details>
+<summary>The same, as text</summary>
+
+```console
+$ backup /data --every soon --port 99999 --level 3
+error: --password is required
+error: --every: "soon" is not a duration (30s, 5m, 1h30m): not a duration: write
+it as "30s", "1h30m", "PT30S" or "0:00:30"
+error: --port: "99999" is not a port (1-65535): must be between 1 and 65535
+error: --level: "3" is not one of 1 | 9
+usage: backup <source: path> --password <secret> [flags]
+see: backup --help
+```
+
+</details>
+
+A mistyped command or flag, or one in the wrong place, comes with the line to type instead:
+
+```console
+$ shop deploy rn v1.4
+error: "rn" is not a command of "shop deploy"
+write: shop deploy run v1.4
+usage: shop deploy <command> [--region <eu|us>] [--verbose]
+see: shop deploy --help
+$ shop deploy --region us run v1.4
+error: --region must come after the command
+write: shop deploy run v1.4 --region us
+usage: shop deploy <command> [--region <eu|us>] [--verbose]
+see: shop deploy --help
+```
+
+**Your app's own mistakes** are refused when it is built, before any command line is read: a default that doesn't
+fit its annotation, a switch defaulting to `True`, two commands of one name, a flag used twice along a path. The
+message points at the line:
+
+<!-- file: wait.py -->
+```python
+from kremy import run
+
+
+def wait(*, seconds: int = "ten") -> None:
+    """Wait a while."""
+
+
+run(wait)
+```
+
+```console
+$ python3 wait.py
+KremyDefinitionError: wait: the default of seconds doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default
+  at wait.py:4, in wait
+```
+
+**An exception your code raises** is shown with its traceback from your code down, without kremy's frames, and
+exits 1. Set `KREMY_DEBUG=1` to see everything, kremy's frames included.
+
+<!-- file: fetch.py -->
+```python
+from kremy import run
+
+
+def fetch(url: str, /) -> str:
+    """Fetch a page."""
+    return download(url)
+
+
+def download(url: str) -> str:
+    raise ConnectionError(f"{url} didn't answer")
+
+
+run(fetch)
+```
+
+```console
+$ python3 fetch.py example.org
+Traceback (most recent call last):
+  File "fetch.py", line 6, in fetch
+    return download(url)
+  File "fetch.py", line 10, in download
+    raise ConnectionError(f"{url} didn't answer")
+ConnectionError: example.org didn't answer
+```
+
+## `--version`
+
+Give `Main` or `run` the version, and `--version` prints it, anywhere on the command line, as `--help` does:
+
+```console
+$ shop --version
+shop 1.4.0
+```
+
+An installed app reads it from its own package, so it is written once, in `pyproject.toml`:
+
+<!-- not run -->
+```python
+from kremy import from_distribution, run
+
+run(Shop, [Deploy, Build], version = from_distribution("shop"))
+```
+
+## Plugins
+
+An app that names its plugins, `class Shop(BaseApp, plugins = "shop")`, takes commands from other installed
+packages: every entry point of the group `shop.plugins`. A plugin is a `CommandGroup` or a `Command`, or a function
+that returns one. It doesn't need to import the app: its parent can be a `Protocol` of what it uses.
+
+<!-- file: shop_cache.py -->
+```python
+from typing import Protocol, runtime_checkable
+
+from kremy import CommandGroup, flag
+
+
+@runtime_checkable
+class Verbose(Protocol):
+    """What the cache needs of the app it is added to."""
+
+    verbose: bool
+
+
+class Cache(CommandGroup[Verbose]):
+    """Manage the shop's cache."""
+
+    size: int = flag(default = 64, doc = "Its size, in MB.")
+
+    def clear(self) -> str:
+        """Empty it."""
+        return "cache cleared"
+
+    def stats(self) -> str:
+        """Show how full it is."""
+        return f"12 of {self.size} MB used"
+```
+
+The plugin package declares it in its `pyproject.toml`:
+
+<!-- install -->
+```toml
+[project]
+name = "shop-cache"
+version = "0.3.1"
+
+[project.entry-points."shop.plugins"]
+cache = "shop_cache:Cache"
+```
+
+Once it is installed, the app has a `cache` group, marked in the help with the package it comes from:
+
+<!-- render: plugins -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-dark.svg">
+  <img alt="shop --help lists the commands status, deploy, build, and cache, marked (shop-cache)" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-light.svg">
+</picture>
+
+<details>
+<summary>The same, as text</summary>
+
+```console
+$ shop --help
+usage: shop <command> [--verbose]
+
+Run the shop's services.
+
+Commands
+  status    Show what is running.
+  deploy    Put a release on the servers.
+  build     Build the site.
+  cache     Manage the shop's cache. (shop-cache)
+
+Global flags
+  --verbose    Print every step.
+  --version    Print the version.
+$ shop cache stats --size 128
+12 of 128 MB used
+```
+
+</details>
+
+A plugin is checked as your own commands are, and refused by its name and package when it breaks a rule. It is
+added to the app's top level only, never into one of the app's groups.
+
+## Testing an app
+
+`run(...)` is `Main(...)()`: build the app once, then call it. Called with a list, it reads that list instead of
+`sys.argv` and returns the exit code instead of exiting. Keep `run(...)` under `if __name__ == "__main__":`, so a
+test can import the app without running it:
+
+<!-- not run -->
+```python
+from kremy import Main
+
+from greet import greet
+
+
+def test_greet(capsys):
+    cli = Main(greet)
+    assert cli(["Ana", "--times", "2"]) == 0
+    assert capsys.readouterr().out == "Hello, Ana! Hello, Ana!\n"
+
+
+def test_a_typo(capsys):
+    assert Main(greet)(["Ana", "--tims", "2"]) == 2
+    assert "error: --tims is not a flag" in capsys.readouterr().err
+```
+
+## Compared with Typer, Click and Fire
+
+kremy's aim is a command line where nothing is guessed and every mistake is caught, said clearly, and fixed in
+one go. Here is how the four compare, as of Typer 0.29, Click 8.5 and Fire 0.7 (December 2026; each row checked
+against their docs, or by running them):
+
+| | kremy | Typer | Click | Fire |
+|---|---|---|---|---|
+| An app is | functions, or classes in layers | annotated functions | decorated functions | any function, class or object |
+| A value's type from | its annotation | its annotation | `type = ...`, or the default | guessed from the text |
+| Checks beyond the type | anything enforced checks (`Port`, `Annotated` rules, every item of a list) | `min`, `max`, choices, paths | `IntRange`, `Choice`, `Path(exists = True)` | none: `--times two` for `times: int` gives `'two'` |
+| Two bad values on one line | both reported | the first | the first | not checked |
+| A mistyped flag | the close one, and the whole line to type | the possible flags listed | "Did you mean" | `Could not consume arg` |
+| A class's flags as attributes | yes | no | no | `__init__`'s parameters |
+| Plugins through entry points | built in | no | the separate `click-plugins` | no |
+| `--version` | `version = ...` | a callback you write | `@click.version_option` | no |
+| Shell completion | not yet | yes | yes | yes |
+| Dependencies | enforced, rich | rich, pydantic, shellingham, annotated-doc (Click is included) | none | termcolor |
+
+Typer and Click are mature, widely used and have far more features (prompts, colours, pagers, a test runner);
+Fire turns any object into a command line with no code at all. kremy is younger, and narrower on purpose: a class
+app with validated values and a help that says exactly what can be typed.
+
+## More
+
+- [CHANGELOG](https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md): what changed in each release.
+- [enforced](https://pypi.org/project/enforced/): the validation underneath, usable on its own.
+- MIT license.

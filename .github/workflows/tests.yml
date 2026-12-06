@@ -1,9 +1,9 @@
 # The test workflow (2026-12-06, as enforced's: ../enforced/.github/workflows/tests.yml).
 #
 # What it runs, on 3.13 and 3.14:
-#   - the suite (tests/; run_tests.sh is private: not in the repository), with pyright installed, so
+#   - the suite (tests/, the README's examples included: tests/test_readme.py; run_tests.sh is private), with pyright installed, so
 #     tests/test_classes.py checks tests/typing_check.py rather than skipping it;
-#   - pyright on kremy and tests;
+#   - pyright on kremy, tests and tools;
 #   - the build and its twine check, as publish.sh does before an upload.
 # Left out for now: the examples (examples/ isn't in the repository; python examples/run_examples.py is run by hand)
 # and the start-up times (tests/import_time.py measures, and a shared runner's figures say nothing).
@@ -37,7 +37,7 @@ jobs:
         run: python -m pytest -q tests
 
       - name: pyright
-        run: pyright kremy tests
+        run: pyright kremy tests tools
 
       - name: Build and twine check
         run: |

@@ -1,0 +1,231 @@
+"""
+The README's examples, run: what `tests/test_readme.py` checks, and what makes the coloured images (as enforced's
+`tools/readme_examples.py`; `PLAN_readme.md`).
+
+The README's fenced blocks, in order, after a marker (an HTML comment, which GitHub and PyPI don't show):
+
+    <!-- file: greet -->         the ```python block after it is written to that file, an app run by the
+                                ```console blocks below it (a name without .py is shown as an installed script)
+    <!-- not run -->            the ```python block after it is only compiled (a fragment, a test)
+    <!-- install -->            the ```toml block after it, a pyproject.toml, is installed as its distribution: its
+                                name, version and entry points, so a plugin is found as pip would leave it
+    <!-- render: NAME -->       the ```console block after it is also drawn, coloured, as on a terminal:
+                                assets/readme/NAME-light.svg and NAME-dark.svg
+
+A ```console block holds `$ command` lines, each followed by its exact output (plain, as in a log), compared
+whole. Each command runs in a fresh interpreter, in one folder for the whole README, `COLUMNS` fixed. Every
+```python block has a marker: an example that is never run is one that may be wrong.
+
+    python tools/readme_examples.py            write the images again
+    python tools/readme_examples.py --check    only say what is wrong or out of date
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from io import StringIO
+from pathlib import Path
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parent.parent
+README = ROOT / "README.md"
+IMAGES = ROOT / "assets" / "readme"
+#* The width every example is run at: a README's code block shows about this much on GitHub and on PyPI.
+WIDTH = 80
+
+
+# ── the blocks of the README ─────────────────────────────────────────────────
+
+@dataclass
+class Block:
+    kind: str                                   # python, toml, console, or another fence's language
+    source: str
+    line: int                                   # where the code starts in the README
+    marks: dict[str, str] = field(default_factory = dict)
+
+
+def blocks(text: str, /) -> list[Block]:
+    """Every fenced block, with the markers just before it (HTML lines between them are skipped)."""
+    found: list[Block] = []
+    lines = text.splitlines()
+    marks: dict[str, str] = {}
+    index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        if (marker := re.fullmatch(r"<!--\s*([\w ]+?)\s*(?::\s*(\S+))?\s*-->", line)) is not None:
+            marks[marker[1]] = marker[2] or ""
+        elif line.startswith("```") and len(line) > 3:
+            end = next(j for j in range(index + 1, len(lines)) if lines[j].strip() == "```")
+            found.append(Block(line[3:].strip(), "\n".join(lines[index + 1:end]), index + 2, marks))
+            marks = {}
+            index = end
+        elif line and not line.startswith("<"):
+            marks = {}                          # a marker belongs to the block right after it
+        index += 1
+    return found
+
+
+def commands(block: Block, /) -> list[tuple[str, str]]:
+    """A ```console block's `$ command` lines, each with the output under it."""
+    found: list[tuple[str, list[str]]] = []
+    for line in block.source.splitlines():
+        if line.startswith("$ "):
+            found.append((line[2:], []))
+        elif found:
+            found[-1][1].append(line)
+    return [(command, "\n".join(output).rstrip()) for command, output in found]
+
+
+# ── running them ─────────────────────────────────────────────────────────────
+
+@dataclass
+class Ran:
+    block: Block
+    command: str
+    expected: str
+    plain: str                                  # the output with colours off, as the README shows it
+    coloured: str = ""                          # with colours on (a rendered block only)
+
+
+@dataclass
+class Outcome:
+    ran: list[Ran] = field(default_factory = list)
+    failures: list[str] = field(default_factory = list)
+
+
+def run_readme(readme: Path = README, /, *, colours: bool = False) -> Outcome:
+    """Every block, in order: the apps written, the distributions installed, the commands run."""
+    outcome = Outcome()
+    with tempfile.TemporaryDirectory() as folder:
+        apps, site = Path(folder, "apps"), Path(folder, "site")
+        apps.mkdir()
+        site.mkdir()
+        for block in blocks(readme.read_text(encoding = "utf-8")):
+            where = f"README line {block.line}"
+            if block.kind == "python":
+                try:
+                    compile(block.source, where, "exec", dont_inherit = True)
+                except SyntaxError as error:
+                    outcome.failures.append(f"{where}: {error}")
+                    continue
+                if "file" in block.marks:
+                    (apps / block.marks["file"]).write_text(block.source + "\n", encoding = "utf-8")
+                elif "not run" not in block.marks:
+                    outcome.failures.append(f"{where}: a python block needs <!-- file: NAME --> or <!-- not run -->")
+            elif block.kind == "toml" and "install" in block.marks:
+                _install(tomllib.loads(block.source), site)
+            elif block.kind == "console":
+                for command, expected in commands(block):
+                    plain = _run(command, apps, site, colour = False)
+                    ran = Ran(block, command, expected, plain)
+                    if colours and "render" in block.marks:
+                        ran.coloured = _run(command, apps, site, colour = True)
+                    if plain != expected:
+                        outcome.failures.append(
+                            f"{where}: $ {command}\n--- the README says:\n{expected}\n--- it prints:\n{plain}"
+                            )
+                    outcome.ran.append(ran)
+    return outcome
+
+
+def _install(project: dict, site: Path, /) -> None:
+    """A pyproject.toml's distribution, as pip leaves it: its metadata and entry points (its code is in the apps)."""
+    name, version = project["project"]["name"], project["project"]["version"]
+    info = site / f"{re.sub(r'[-.]+', '_', name)}-{version}.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding = "utf-8")
+    groups = project["project"].get("entry-points", {})
+    (info / "entry_points.txt").write_text(
+        "".join(f"[{group}]\n" + "".join(f"{key} = {value}\n" for key, value in points.items()) + "\n"
+                for group, points in groups.items()),
+        encoding = "utf-8",
+        )
+
+
+def _run(command: str, apps: Path, site: Path, /, *, colour: bool) -> str:
+    """One `$ command`: `NAME=value` words set its environment, `python3 x.py` runs a script, `greet` the file."""
+    words = shlex.split(command)
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("FORCE_COLOR", "NO_COLOR", "KREMY_DEBUG", "TERM", "COLORTERM", "COLUMNS", "LINES")}
+    while words and re.fullmatch(r"[A-Z_]+=.*", words[0]):
+        key, _, value = words.pop(0).partition("=")
+        env[key] = value
+    env |= {"COLUMNS": str(WIDTH), "PYTHONPATH": os.pathsep.join([str(apps), str(site)]), "PYTHONIOENCODING": "utf-8"}
+    if colour:
+        env |= {"FORCE_COLOR": "1", "TERM": "xterm"}
+    script = words[1:] if words[0] in ("python3", "python") else words
+    done = subprocess.run(
+        [sys.executable, *script], cwd = apps, env = env, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+        text = True, encoding = "utf-8", timeout = 60,
+        )
+    #* A traceback names the script by its full path: here, the temporary folder's, so it is said as typed.
+    output = done.stdout.replace(f"{apps}{os.sep}", "")
+    return "\n".join(line.rstrip() for line in output.rstrip().splitlines())
+
+
+# ── the images ───────────────────────────────────────────────────────────────
+
+def _themes() -> dict[str, object]:
+    """GitHub's palettes, light and dark (enforced's README uses the same), as rich's terminal themes."""
+    from rich.terminal_theme import TerminalTheme
+
+    #* black, red, green, yellow, blue, magenta, cyan, white: the bright ones the same, as kremy writes none.
+    light = [(0x1f, 0x23, 0x28), (0xcf, 0x22, 0x2e), (0x11, 0x63, 0x29), (0x9a, 0x67, 0x00), (0x05, 0x50, 0xae),
+             (0x82, 0x50, 0xdf), (0x1b, 0x7c, 0x83), (0x6e, 0x77, 0x81)]
+    dark = [(0x48, 0x4f, 0x58), (0xff, 0x7b, 0x72), (0x7e, 0xe7, 0x87), (0xe3, 0xb3, 0x41), (0x79, 0xc0, 0xff),
+            (0xd2, 0xa8, 0xff), (0x76, 0xe3, 0xea), (0xb1, 0xba, 0xc4)]
+    return {
+        "light": TerminalTheme((0xf6, 0xf8, 0xfa), (0x1f, 0x23, 0x28), light, light),
+        "dark": TerminalTheme((0x0d, 0x11, 0x17), (0xe6, 0xed, 0xf3), dark, dark),
+        }
+
+
+def svg(ran: list[Ran], theme: str, /) -> str:
+    """A rendered block's commands and their coloured output, drawn by rich as a terminal window."""
+    from rich.console import Console
+    from rich.text import Text
+
+    console = Console(record = True, width = WIDTH, file = StringIO(), force_terminal = True, color_system = "standard")
+    for index, one in enumerate(ran):
+        if index:
+            console.print()
+        console.print(Text("$ ", style = "dim") + Text(one.command, style = "bold"))
+        console.print(Text.from_ansi(one.coloured), soft_wrap = True)
+    program = shlex.split(ran[0].command)
+    title = next((word for word in program if not re.fullmatch(r"[A-Z_]+=.*", word)), "")
+    return console.export_svg(title = title, theme = _themes()[theme])          # type: ignore[arg-type]
+
+
+def images(readme: Path = README, /) -> tuple[dict[Path, str], list[str]]:
+    """Every image the README asks for (path -> SVG), and what didn't print as the README says."""
+    outcome = run_readme(readme, colours = True)
+    by_name: dict[str, list[Ran]] = {}
+    for one in outcome.ran:
+        if "render" in one.block.marks:
+            by_name.setdefault(one.block.marks["render"], []).append(one)
+    made = {IMAGES / f"{name}-{theme}.svg": svg(ran, theme) for name, ran in by_name.items() for theme in ("light", "dark")}
+    return made, outcome.failures
+
+
+def main() -> None:
+    check = "--check" in sys.argv
+    made, failures = images()
+    for failure in failures:
+        print(failure, end = "\n\n")
+    stale = [path for path, content in made.items() if not path.exists() or path.read_text(encoding = "utf-8") != content]
+    for path in stale:
+        if not check:
+            path.parent.mkdir(parents = True, exist_ok = True)
+            path.write_text(made[path], encoding = "utf-8")
+        print(("out of date: " if check else "written: ") + str(path.relative_to(ROOT)))
+    if failures or (check and stale):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

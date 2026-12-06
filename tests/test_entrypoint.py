@@ -5,11 +5,13 @@ End to end through `cli([...])`, stdout and stderr captured. Until Slice 2, a wr
 a stand-in: here only its exit code and that something was written are checked.
 """
 import functools
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
+import kremy
 from kremy import Main
 from kremy._entrypoint import EXIT_DEFINITION, EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE, program_name
 from kremy._spec import KremyDefinitionError
@@ -172,7 +174,9 @@ def test_the_apps_exception_is_its_traceback(
     #* the first frame is the app's: kremy's above it left out
     assert lines[1].startswith('  File "') and lines[1].endswith(", in broken")
     assert lines[-1] == "RuntimeError: broke on 5"
-    assert "kremy" not in err.replace("kremy-cli", "")
+    #* No frame from kremy's own files; read by the package's folder, as the checkout's path may hold "kremy" too.
+    package = str(Path(kremy.__file__).parent) + os.sep
+    assert not [line for line in lines if line.startswith('  File "') and package in line], err
 
 
 def test_an_invalid_data_error_from_the_app_is_not_a_usage_error() -> None:

@@ -34,6 +34,9 @@ import re
 import textwrap
 
 if TYPE_CHECKING:
+    from io import StringIO
+    from rich.console import Console
+    from rich.table import Table
     from rich.text import Text                          # for the annotations only: rich is imported when drawing
 
 
@@ -131,46 +134,14 @@ class HelpDisplay:
             str: The help, ending in a newline, ready for `print(..., end = "")`.
         """
         #* rich only here: a command that runs never pays for it (PLAN_cli.md, "Dependencies").
-        from io import StringIO
-        import os
-        from rich.console import Console
         from rich.box import ROUNDED
         from rich.padding import Padding
         from rich.panel import Panel
         from rich.table import Table
         from rich.text import Text
 
-        #* What stdout is (a terminal, its width, NO_COLOR) is rich's reading of it; the help is drawn into a buffer.
-        probe = Console() if width is None or colour is None else None
-        system: Any                                         # rich's names: "standard", "truecolor", ... or None
-        if colour is None and probe is not None:
-            terminal, system, no_colour = probe.is_terminal, probe.color_system, probe.no_color
-        else:
-            terminal, system, no_colour = bool(colour), "standard" if colour else None, not colour
-        if width is None and probe is not None:
-            columns = os.environ.get("COLUMNS", "")
-            width = probe.width if probe.is_terminal else int(columns) if columns.isdigit() and int(columns) > 0 else 80
-        buffer = StringIO()
-        console = Console(
-            file = buffer,
-            width = width if width is not None else 80,
-            force_terminal = terminal,
-            color_system = system,
-            no_color = no_colour,
-            highlight = False,
-            markup = False,
-            emoji = False,
-            soft_wrap = False,
-            legacy_windows = False,
-            )
-
-        def styled(text: str, /) -> Text:
-            #* Typed as shown (a flag) in one style, a value to put in its place (<...>) in another. A <...> is
-            #* never split by a wrap.
-            result = Text(re.sub(r"<[^>]*>", lambda match: match.group().replace(" ", _KEEP), text))
-            result.highlight_regex(r"<[^>]*>", _STYLE_VALUE)
-            result.highlight_regex(r"(?<![\w<-])--?[A-Za-z][\w-]*", _STYLE_TYPED)
-            return result
+        console, terminal, buffer = _drawing_console(width, colour, stderr = False)
+        styled = _styled
 
         def rows(entries: tuple[HelpRow, ...], /) -> Table:
             table = Table.grid(padding = (0, 2))
@@ -188,12 +159,7 @@ class HelpDisplay:
 
         #* The width decides (the owner, 2026-11-29): every flag on the line while it fits, else [flags].
         usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
-        #* Two columns: a usage line too long even so wraps under itself, not under "usage:".
-        line = Table.grid(padding = (0, 1))
-        line.add_column(no_wrap = True)
-        line.add_column(ratio = 1)
-        line.add_row(Text("usage:", style = _STYLE_HEADING), styled(usage))
-        console.print(line)
+        console.print(_usage_grid(usage))
         for paragraph in (self.summary, self.description):
             if paragraph:
                 console.print()
@@ -229,8 +195,96 @@ class HelpDisplay:
                     console.print(Text(indent) + text_line, soft_wrap = True)
             else:
                 console.print(Padding(Text(section.text), (0, 0, 0, len(indent))))
-        #* A table pads its cells with spaces: none is left at the end of a line. The kept spaces are spaces again.
-        return "".join(line.rstrip(" ").replace(_KEEP, " ") + "\n" for line in buffer.getvalue().splitlines())
+        return _drawn(buffer)
+
+
+def _drawing_console(width: int | None, colour: bool | None, /, *, stderr: bool) -> "tuple[Console, bool, StringIO]":
+    """
+    A rich console drawing into a buffer, as the stream a display is written to would show it: its colour (rich's
+    reading of it: a terminal or not, `NO_COLOR`, `FORCE_COLOR`) and its width (the terminal's when it is one, else
+    `COLUMNS` if set, else 80: a log is the same whatever window it was started from; the owner, 2026-11-29). Shared
+    by every display: the help reads stdout, the error displays stderr.
+
+    Args:
+        width (int | None): The width; `None` for the stream's.
+        colour (bool | None): `None` for the stream's; `False` plain; `True` forced.
+        stderr (bool): The display is written to stderr, not stdout.
+
+    Returns:
+        tuple[Console, bool, StringIO]: The console, whether it draws for a terminal (the boxes go with it), and the
+            buffer it writes into (`_drawn` reads it).
+    """
+    from io import StringIO
+    import os
+    from rich.console import Console
+
+    probe = Console(stderr = stderr) if width is None or colour is None else None
+    system: Any                                         # rich's names: "standard", "truecolor", ... or None
+    if colour is None and probe is not None:
+        terminal, system, no_colour = probe.is_terminal, probe.color_system, probe.no_color
+    else:
+        terminal, system, no_colour = bool(colour), "standard" if colour else None, not colour
+    if width is None and probe is not None:
+        columns = os.environ.get("COLUMNS", "")
+        width = probe.width if probe.is_terminal else int(columns) if columns.isdigit() and int(columns) > 0 else 80
+    buffer = StringIO()
+    console = Console(
+        file = buffer,
+        width = width if width is not None else 80,
+        force_terminal = terminal,
+        color_system = system,
+        no_color = no_colour,
+        highlight = False,
+        markup = False,
+        emoji = False,
+        soft_wrap = False,
+        legacy_windows = False,
+        )
+    return console, terminal, buffer
+
+
+def _styled(text: str, /) -> "Text":
+    """
+    A line of what can be typed, styled: a flag (typed as shown) in one style, a value to put in its place (`<...>`)
+    in another. A `<...>` is never split by a wrap (its spaces kept as `_KEEP` until `_drawn`).
+
+    Args:
+        text (str): A usage line, a row's name, a fix line.
+    """
+    from rich.text import Text
+
+    result = Text(re.sub(r"<[^>]*>", lambda match: match.group().replace(" ", _KEEP), text))
+    result.highlight_regex(r"<[^>]*>", _STYLE_VALUE)
+    result.highlight_regex(r"(?<![\w<-])--?[A-Za-z][\w-]*", _STYLE_TYPED)
+    return result
+
+
+def _usage_grid(usage: str, /) -> "Table":
+    """
+    `usage:` and the line, in two columns: a line too long for the width wraps under itself, not under `usage:`.
+
+    Args:
+        usage (str): The usage line after `usage: `.
+    """
+    from rich.table import Table
+    from rich.text import Text
+
+    line = Table.grid(padding = (0, 1))
+    line.add_column(no_wrap = True)
+    line.add_column(ratio = 1)
+    line.add_row(Text("usage:", style = _STYLE_HEADING), _styled(usage))
+    return line
+
+
+def _drawn(buffer: "StringIO", /) -> str:
+    """
+    What a display drew, as text to print: no line ends in spaces (a table pads its cells), the kept spaces are
+    spaces again, a newline at the end of each line.
+
+    Args:
+        buffer (StringIO): The buffer `_drawing_console` gave.
+    """
+    return "".join(line.rstrip(" ").replace(_KEEP, " ") + "\n" for line in buffer.getvalue().splitlines())
 
 
 def get_help_display(spec: CommandSpec, /, *, program: str) -> HelpDisplay:
@@ -393,20 +447,21 @@ def _docstring_parts(doc: str, /) -> tuple[str, str, tuple[HelpSection, ...]]:
 #* A space rich never wraps at, turned back into a space once the help is drawn: a character of one cell that isn't
 #* whitespace (rich wraps at a no-break space too), from Unicode's private use, never in a help's own text.
 _KEEP: Final = "\ue000"
-_STYLE_HEADING: Final = "bold"
+_STYLE_HEADING: Final = "bold magenta"
 _STYLE_TYPED: Final = "bold cyan"
 _STYLE_VALUE: Final = "green"
 _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
-_STYLE_BORDER: Final = "dim"
-_STYLE_PROMPT: Final = "magenta"
+_STYLE_BORDER: Final = "bold"
+#* A doctest's prompt: dim, quieter than what follows it; magenta is the headings' (the owner, 2026-12-06).
+_STYLE_PROMPT: Final = "dim"
 #* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).
 _PROMPT: Final = re.compile(r"(\s*)(>>>|\.\.\.)(?: (.*))?")
 
 
 def _example_lines(text: str, /, *, coloured: bool) -> "list[Text]":     # quoted: 3.13 reads it at once, and rich waits
     """
-    An example's lines, as written, with Python's prompts in purple and the code after them highlighted as Python
+    An example's lines, as written, with Python's prompts dim and the code after them highlighted as Python
     (the owner, 2026-11-29); any other line as it is. Only the colour changes: the text is the same, so it stays
     copyable. `...` is a prompt only after a prompt (`>>>` or `...`): in a doctest's output it stands for "anything".
 

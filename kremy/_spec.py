@@ -24,7 +24,7 @@ from types import (
     UnionType,
     )
 from collections.abc import Callable
-from dataclasses import dataclass   # we don't use enforced.dataclass here since we want a lightweight solution that we can have full control over.
+from dataclasses import dataclass, field   # we don't use enforced.dataclass here since we want a lightweight solution that we can have full control over.
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -39,13 +39,19 @@ import re
 __all__ = [
     "REQUIRED",
     "UNANNOTATED",
+    "AppSpec",
+    "LayerSpec",
     "CommandSpec",
+    "GroupSpec",
+    "Node",
     "KremyDefinitionError",
     "Flag",
     "FlagKind",
     "Positional",
     "get_function_spec",
     "get_method_spec",
+    "command_key",
+    "every_command",
     "flag_form",
     ]
 
@@ -75,7 +81,13 @@ class KremyDefinitionError(Exception):
 
     Its message names what is refused and says how to write it instead. Exported from `kremy`, and named there in a
     traceback (`kremy.KremyDefinitionError`, not the private `kremy._spec`): an app may catch it.
+
+    Attributes:
+        about (type | None): For a class app, the class the refusal is about (a group, a command class, a plugin's
+            class, the app): `LibTracebackDisplay` points at its line (`PLAN_classes.md`, question 8). `None`: the
+            app's function, or the app class.
     """
+    about: type | None = None
 
 
 KremyDefinitionError.__module__ = "kremy"
@@ -120,8 +132,10 @@ class Flag:
         annotation (object): Its annotation, or `UNANNOTATED`.
         kind (FlagKind): `switch`, `value` or `list`.
         default (object): Its default, or `REQUIRED`.
-        owner (str): Who declares it, for the help's groups and the messages (the function's or the class's name).
-        doc (str): Its doc (the docstring's `Args:` entry, later `flag(doc = ...)`), or empty.
+        owner (str): Who declares it, for the help's groups and the messages (`greet`, `Deploy.run`, `App`).
+        doc (str): Its doc (the docstring's `Args:` entry, or `flag(doc = ...)`), or empty.
+        of_class (type | None): The class whose attribute it is (the app, a group, a command class): its value goes
+            to that class's object, not to the command's call. `None` for a parameter of the command.
     """
     name: str
     form: str
@@ -130,6 +144,24 @@ class Flag:
     default: object
     owner: str
     doc: str = ""
+    of_class: type | None = None
+
+
+@dataclass(frozen = True, slots = True)
+class LayerSpec:
+    """
+    One class along a class app's path (the app, a group, a command class), with the flags that are its attributes.
+
+    Args:
+        cls (type): The class; kremy makes its object when a command under it runs.
+        flags (tuple[Flag, ...]): Its public annotated attributes, in the order declared (`of_class` is `cls`).
+        check (Callable[..., object]): A stand-in whose signature is the class's flags, keyword-only, with their
+            defaults: what `validate_record` checks the values typed for the class against, as it checks a
+            function's (defaults included). Made once per class.
+    """
+    cls: type
+    flags: tuple[Flag, ...]
+    check: Callable[..., object]
 
 
 @dataclass(frozen = True, slots = True)
@@ -142,14 +174,105 @@ class CommandSpec:
             empty for a top-level function app.
         target (Callable): The underlying callable invoked with the parsed and validated arguments.
         positionals (tuple[Positional, ...]): In the order they are typed; a variadic one is last.
-        flags (tuple[Flag, ...]): Every flag the command accepts, in the order they are declared.
+        flags (tuple[Flag, ...]): Every flag the command accepts: its own (in the order declared), then for a class
+            app the flags of each class along its path, the innermost first (a group's, then the app's).
         doc (str): The command's docstring, cleaned (`inspect.cleandoc`), or empty.
+        layers (tuple[LayerSpec, ...]): For a class app, the classes along the path, the app first (the app; the
+            app and a group; the app and a command class): kremy makes their objects, the last one's `self` for
+            `target`. Empty for a function app.
     """
     command_sequence: tuple[str, ...]
     target: Callable[..., object]
     positionals: tuple[Positional, ...]
     flags: tuple[Flag, ...]
     doc: str = ""
+    layers: tuple[LayerSpec, ...] = ()
+
+
+@dataclass(frozen = True, slots = True)
+class GroupSpec:
+    """
+    A group of a class app (`mycli deploy`): its flags and its commands. Not runnable: a line that stops here is
+    `missing_command`.
+
+    Args:
+        command_sequence (tuple[str, ...]): Its name, as typed (`("deploy",)`).
+        target (type): The group's class.
+        flags (tuple[Flag, ...]): Every flag of its path: its own, then the app's (as a command's are listed).
+        commands (dict[str, CommandSpec]): Its commands by name, in the order declared.
+        private (frozenset[str]): Its private methods' names (`_notify`): named as private when typed.
+        doc (str): The class's own docstring, cleaned, or empty.
+        layers (tuple[LayerSpec, ...]): The app's layer, then its own.
+        plugin (str): The distribution it came from, for a plugin (`mycli_cache`); empty for the app's own.
+        positionals (tuple[Positional, ...]): None: a group takes none (so the scanner's tables read it as a command).
+    """
+    command_sequence: tuple[str, ...]
+    target: type
+    flags: tuple[Flag, ...]
+    commands: dict[str, "CommandSpec"]
+    private: frozenset[str] = frozenset()
+    doc: str = ""
+    layers: tuple[LayerSpec, ...] = ()
+    plugin: str = ""
+    positionals: tuple[Positional, ...] = ()
+
+
+@dataclass(frozen = True, slots = True)
+class AppSpec:
+    """
+    A class app as `Main` put it together: its global flags, and every command and group under it, by name.
+
+    Args:
+        target (type): The app's class (`BaseApp`).
+        flags (tuple[Flag, ...]): Its global flags.
+        commands (dict[str, CommandSpec | GroupSpec]): Its methods, groups and command classes, by name: the app's
+            methods first, then `Main`'s list, then plugins.
+        private (frozenset[str]): Its private methods' names.
+        doc (str): The class's own docstring, cleaned, or empty.
+        layers (tuple[LayerSpec, ...]): Its own layer.
+        plugins (dict[str, str]): For each command or group that is a plugin, its distribution (`mycli_cache`).
+        command_sequence (tuple[str, ...]): Empty: the app is reached by no word.
+        positionals (tuple[Positional, ...]): None.
+    """
+    target: type
+    flags: tuple[Flag, ...]
+    commands: dict[str, "CommandSpec | GroupSpec"]
+    private: frozenset[str] = frozenset()
+    doc: str = ""
+    layers: tuple[LayerSpec, ...] = ()
+    plugins: dict[str, str] = field(default_factory = dict)
+    command_sequence: tuple[str, ...] = ()
+    positionals: tuple[Positional, ...] = ()
+
+    def node(self, path: tuple[str, ...], /) -> "AppSpec | GroupSpec | CommandSpec":
+        """
+        What a path reaches: the app for `()`, a group, or a command.
+
+        Args:
+            path (tuple[str, ...]): Names as the scanner read them (`("deploy", "run")`).
+        """
+        found: AppSpec | GroupSpec | CommandSpec = self
+        for name in path:
+            assert not isinstance(found, CommandSpec), "a path ends at a command"
+            found = found.commands[name]
+        return found
+
+
+#* Anything the command line can stop at: the app, a group, a command. Each has a path, flags and positionals.
+type Node = CommandSpec | GroupSpec | AppSpec
+
+
+def every_command(commands: dict[str, CommandSpec | GroupSpec], /) -> list[CommandSpec]:
+    """
+    Every command of a class app, in the order declared: the app's own and its command classes, each group's.
+
+    Args:
+        commands (dict[str, CommandSpec | GroupSpec]): The app's commands and groups by name (`AppSpec.commands`).
+    """
+    found: list[CommandSpec] = []
+    for entry in commands.values():
+        found.extend(entry.commands.values() if isinstance(entry, GroupSpec) else (entry,))
+    return found
 
 
 def flag_form(name: str) -> str:
@@ -169,6 +292,19 @@ def flag_form(name: str) -> str:
         name = name[:-1]
     formatted_name = name.replace("_", "-")
     return f"-{formatted_name}" if len(name) == 1 else f"--{formatted_name}"
+
+
+def command_key(name: str, /) -> str:
+    """
+    A command's name as the scanner looks it up, by the flags' rules (`PLAN_classes.md`, question 5): one trailing
+    `_` dropped, `_` read as `-` (`deploy_all` and `deploy-all` are one command, `import_` is `import`).
+
+    Args:
+        name (str): A method's name, a class's name in lower case, a `name = ...`, or a word typed.
+    """
+    if name.endswith("_") and len(name) > 1:
+        name = name[:-1]
+    return name.replace("_", "-")
 
 
 def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
@@ -288,7 +424,7 @@ def _build_command_spec(
             ) from None
     doc = inspect.cleandoc(original_func.__doc__ or "")
     docs = _arg_docs_from_docstring(doc)
-    owner = original_func.__name__
+    owner = label
 
     #* Collect the positional and keyword-only (flags) parameters into separate lists.
     positionals: list[Positional] = []

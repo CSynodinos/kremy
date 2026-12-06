@@ -489,6 +489,10 @@ def test_positionals_named_h_and_help_are_accepted() -> None:
     [
         ("", {}),
         ("Just a summary.", {}),
+        #* the other names of the section (2026-11-29): the help leaves out what is read here
+        ("Run it.\n\nArguments:\n    tag: The tag.", {"tag": "The tag."}),
+        ("Parameters:\n    n (int): How many.", {"n": "How many."}),
+        ("Params:\n    n (int): How many.", {}),
         ("Summary.\n\nArgs:\n    name: Who.\n    times (int): How many.", {"name": "Who.", "times": "How many."}),
         ("Args:\n    times: How many\n        times, on two lines.", {"times": "How many times, on two lines."}),
         ("Args:\n    *args: More.\n    **kwargs: Options.", {"args": "More.", "kwargs": "Options."}),
@@ -508,6 +512,9 @@ def test_positionals_named_h_and_help_are_accepted() -> None:
     ids = [
         "empty",
         "summary only",
+        "Arguments:",
+        "Parameters:",
+        "Params: is no heading",
         "two entries",
         "continued",
         "stars",

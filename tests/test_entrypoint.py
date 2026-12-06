@@ -238,9 +238,9 @@ def test_a_list_given_is_not_sys_argv(monkeypatch: pytest.MonkeyPatch, capsys: p
 @pytest.mark.parametrize(
     ("argv0", "name"),
     [
-        ("app.py", "/venv/bin/python app.py"),
-        ("tools/app.py", "/venv/bin/python tools/app.py"),
-        ("/home/me/mytool/__main__.py", "/venv/bin/python -m mytool"),
+        ("app.py", "python3 app.py"),
+        ("tools/app.py", "python3 tools/app.py"),
+        ("/home/me/mytool/__main__.py", "python3 -m mytool"),
         ("/home/me/venvs/tools/bin/mycli", "mycli"),
         ("mycli", "mycli"),
         #* sys can't tell: "" (the caller falls back to the function's name)
@@ -250,7 +250,9 @@ def test_a_list_given_is_not_sys_argv(monkeypatch: pytest.MonkeyPatch, capsys: p
         ],
     )
 def test_program_name(argv0: str, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    #* never the interpreter's full path (2026-11-29)
     monkeypatch.setattr(sys, "argv", [argv0])
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "executable", "/venv/bin/python")
     assert program_name() == name
 
@@ -260,42 +262,66 @@ def test_program_name_with_no_argv(monkeypatch: pytest.MonkeyPatch) -> None:
     assert program_name() == ""
 
 
-def test_program_name_with_no_executable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
-    monkeypatch.setattr(sys, "executable", "")
-    assert program_name() == "python app.py"
+@pytest.mark.parametrize(
+    ("platform", "argv0", "name"),
+    [
+        ("win32", "app.py", "python app.py"),
+        ("win32", "C:\\tools\\mytool\\__main__.py", "python -m mytool"),
+        ("darwin", "app.py", "python3 app.py"),
+        ("linux", "app.py", "python3 app.py"),
+        ],
+    )
+def test_program_name_on_each_platform(platform: str, argv0: str, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", [argv0])
+    monkeypatch.setattr(sys, "platform", platform)
+    assert program_name() == name
+
+
+@pytest.fixture
+def plain_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    #* The help as rich draws it for a pipe: no colour, 100 wide, whatever the terminal running the tests is.
+    monkeypatch.setenv("COLUMNS", "100")
+    monkeypatch.delenv("FORCE_COLOR", raising = False)
+    monkeypatch.delenv("TTY_COMPATIBLE", raising = False)
+
+
+_GREET_HELP = """\
+usage: {program} <name: text> [<times: int>] [--loud]
+
+Say hello to NAME.
+
+Arguments
+  <name>   text  (required)
+  <times>  int   (default: 1)
+
+Flags
+  --loud
+"""
 
 
 @pytest.mark.parametrize(
-    ("argv0", "usage"),
+    ("argv0", "program"),
     [
-        ("/home/me/venvs/tools/bin/mycli", "usage: mycli NAME [TIMES] [flags]\n"),
-        ("app.py", "usage: /venv/bin/python app.py NAME [TIMES] [flags]\n"),
-        ("-c", "usage: greet NAME [TIMES] [flags]\n"),
+        ("/home/me/venvs/tools/bin/mycli", "mycli"),
+        ("app.py", "python3 app.py"),
+        ("-c", "greet"),
         ],
     )
-def test_help_stand_in(
-    argv0: str,
-    usage: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    ) -> None:
-    #* Until M5: the usage line alone, the code final.
+@pytest.mark.usefixtures("plain_stdout")
+def test_help(argv0: str, program: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(sys, "argv", [argv0])
-    monkeypatch.setattr(sys, "executable", "/venv/bin/python")
+    monkeypatch.setattr(sys, "platform", "linux")
     assert Main(greet)(["--help"]) == EXIT_OK
-    assert capsys.readouterr() == (usage, "")
+    assert capsys.readouterr() == (_GREET_HELP.format(program = program), "")
 
 
-def test_help_stand_in_for_a_variadic_and_no_flags(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    ) -> None:
+@pytest.mark.usefixtures("plain_stdout")
+def test_help_for_a_variadic_and_no_flags(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     def show(*services: str) -> None: ...
 
     monkeypatch.setattr(sys, "argv", ["mycli"])
     assert Main(show)(["-h"]) == EXIT_OK
-    assert capsys.readouterr().out == "usage: mycli [SERVICES...]\n"
+    assert capsys.readouterr().out == "usage: mycli [<services: text>...]\n\nArguments\n  <services>...  text\n"
 
 
 def test_help_never_runs_the_command(capsys: pytest.CaptureFixture[str]) -> None:
@@ -407,7 +433,7 @@ def test_a_plain_switch_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys: pyte
     monkeypatch.setattr(sys, "argv", ["mycli"])
     capsys.readouterr()
     assert cli(["--help"]) == EXIT_OK
-    assert capsys.readouterr().out == "usage: mycli X [TIMES] [flags]\n"
+    assert capsys.readouterr().out.splitlines()[0] == "usage: mycli <x: text> [<times: int>] [--switch]"
 
 
 def test_a_positional_typed_by_name_end_to_end(capsys: pytest.CaptureFixture[str]) -> None:

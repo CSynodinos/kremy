@@ -1,0 +1,56 @@
+"""
+What a run imports (`PLAN_cli.md`, "Dependencies"; `PLAN_function_app.md`, M5): rich, and kremy's help, only when
+something is displayed. A CLI is started for every command: one that runs never pays for the help.
+
+Each check is a fresh interpreter, so nothing imported by the tests themselves counts.
+"""
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+
+_APP = '''
+import sys
+from kremy import Main
+
+def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
+    """Say hello to NAME."""
+    return " ".join([f"Hello {name}"] * times)
+
+code = Main(greet)(sys.argv[1:])
+loaded = [module for module in ("rich", "kremy._help") if module in sys.modules]
+print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
+sys.exit(code)
+'''
+
+
+def _run(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
+    script = tmp_path / "app.py"
+    script.write_text(_APP)
+    done = subprocess.run([sys.executable, str(script), *argv], capture_output = True, text = True, timeout = 60)
+    return done.returncode, done.stdout, done.stderr.strip()
+
+
+def test_import_kremy_loads_no_rich() -> None:
+    code = "import sys, kremy; print([m for m in ('rich', 'kremy._help') if m in sys.modules])"
+    done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
+    assert (done.returncode, done.stdout) == (0, "[]\n")
+
+
+def test_a_command_that_runs_loads_no_rich(tmp_path: Path) -> None:
+    assert _run(tmp_path, "Ana", "2") == (0, "Hello Ana Hello Ana\n", "loaded: -")
+
+
+def test_a_usage_problem_loads_no_rich(tmp_path: Path) -> None:
+    #* Until ErrorDisplay (Slice 2) draws it, a wrong line is plain text too.
+    code, _, err = _run(tmp_path, "Ana", "--regoin")
+    assert (code, err.splitlines()[-1]) == (2, "loaded: -")
+
+
+@pytest.mark.parametrize("word", ["--help", "-h"])
+def test_the_help_loads_rich(tmp_path: Path, word: str) -> None:
+    code, out, err = _run(tmp_path, word)
+    assert (code, err) == (0, "loaded: rich,kremy._help")
+    assert out.startswith("usage: ")

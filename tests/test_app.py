@@ -3,6 +3,7 @@ Putting a class app together (`PLAN_classes.md`, C2 and C3): each kind's rules, 
 parents, the names, every flag unique along every path. Every refusal asserted whole.
 """
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 import pytest
@@ -520,3 +521,76 @@ def test_a_bad_default_points_at_its_class() -> None:
     with pytest.raises(KremyDefinitionError) as caught:
         Main(App, [Bad])
     assert caught.value.about is Bad
+
+
+# ── mixins: methods from any class, flags from a dataclass (examples/command_groups/mixins.py) ───
+
+class _Health:
+    def check(self) -> str:
+        """Check the service."""
+        return f"{type(self).__name__} healthy"
+
+
+@dataclass(kw_only = True)
+class _Retries:
+    retries: int = flag(default = 0, doc = "How often to retry.")
+
+    def _attempts(self) -> int:                     # private: never a command
+        return 1 + self.retries
+
+
+class Mixed(_Health, BaseApp):
+    def ping(self) -> str:
+        return "pong"
+
+
+class Ship(_Retries, _Health, CommandGroup[Mixed]):
+    def run(self) -> str:
+        return f"ship in {self._attempts()}"
+
+
+class Save(_Retries, CommandGroup[Mixed]):
+    def now(self) -> str:
+        return f"save in {self._attempts()}"
+
+
+def test_a_mixin_s_methods_and_flags(capsys: pytest.CaptureFixture[str]) -> None:
+    spec = build_app_spec(Mixed, [Ship, Save])
+    ship = spec.commands["ship"]
+    assert isinstance(ship, GroupSpec)
+    assert (list(spec.commands), list(ship.commands)) == (["check", "ping", "ship", "save"], ["check", "run"])
+    assert [(flag.name, flag.doc) for flag in ship.commands["run"].flags] == [("retries", "How often to retry.")]
+    cli = Main(Mixed, [Ship, Save])
+    for argv, out in ((["check"], "Mixed healthy"), (["ship", "check"], "Ship healthy"),
+                      (["ship", "run", "--retries", "2"], "ship in 3"), (["save", "now"], "save in 1")):
+        assert (cli(argv), capsys.readouterr().out) == (0, f"{out}\n"), argv
+    assert cli(["ship", "run", "--retries", "many"]) == 2
+    assert capsys.readouterr().err.splitlines()[0] == 'error: --retries: "many" is not an int'
+
+
+def test_a_flag_mixin_that_is_no_dataclass_is_refused_at_its_line() -> None:
+    class Plain:
+        retries: int = flag(default = 0)
+
+    class Ship(Plain, CommandGroup[Mixed]):
+        def run(self) -> None: ...
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        build_app_spec(Mixed, [Ship])
+    assert str(caught.value) == (
+        "Ship.retries is a flag of Plain, a mixin that isn't a dataclass, so Ship can't take its flags. Write "
+        "@dataclass(kw_only = True) above class Plain"
+        )
+    assert caught.value.about is Plain
+
+
+def test_a_flag_mixed_into_the_app_and_a_group_clashes() -> None:
+    class Both(_Retries, BaseApp):
+        def ping(self) -> None: ...
+
+    class Ship(_Retries, CommandGroup[Both]):
+        def run(self) -> None: ...
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        build_app_spec(Both, [Ship])
+    assert str(caught.value) == "--retries is declared by Both and by Ship. Rename one of them"

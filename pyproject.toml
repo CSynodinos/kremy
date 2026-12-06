@@ -26,6 +26,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/CSynodinos/kremy"
+Documentation = "https://csynodinos.github.io/kremy/"
 Issues = "https://github.com/CSynodinos/kremy/issues"
 Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
 
@@ -33,6 +34,8 @@ Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
 # pip install -e ".[dev]": what the tests need (pyright too: tests/test_classes.py runs it on tests/typing_check.py,
 # and is skipped without it), and the build and twine check publish.sh and the CI run.
 dev = ["pytest", "pyright", "build", "twine"]
+# The site (mkdocs.yml): pip install -e ".[docs]", then mkdocs serve.
+docs = ["mkdocs-material>=9.5,<10"]
 
 [tool.setuptools.dynamic]
 version = { attr = "kremy.__version__" }

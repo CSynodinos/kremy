@@ -9,7 +9,7 @@ from ._classes import BaseApp, Command, CommandGroup, flag
 from ._entrypoint import Main, from_distribution, run
 from ._spec import KremyDefinitionError
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__: list[str] = [
     "BaseApp", "Command", "CommandGroup", "KremyDefinitionError", "Main", "flag", "from_distribution", "run",
     ]

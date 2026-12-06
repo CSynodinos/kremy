@@ -169,7 +169,9 @@ class HelpDisplay:
                     about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
                 elif row.default:
                     about.append((" " if row.doc else "") + f"(default:{_KEEP}{row.default})", style = _STYLE_NOTE)
-                table.add_row(styled(row.name), Text(row.wording, style = _STYLE_WORDING), about)
+                #* A command's name bold (the owner, 2026-12-06); a flag's or an argument's as typed.
+                name = Text(row.name, style = _STYLE_COMMAND) if entries is self.commands else styled(row.name)
+                table.add_row(name, Text(row.wording, style = _STYLE_WORDING), about)
             return table
 
         #* The width decides (the owner, 2026-11-29): every flag on the line while it fits, else [flags].
@@ -571,6 +573,7 @@ _STYLE_VALUE: Final = "green"
 _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"
+_STYLE_COMMAND: Final = "bold"
 #* A plugin's distribution after its command's doc: underlined (the owner, 2026-12-06), in brackets.
 _STYLE_PLUGIN: Final = "underline"
 #* A doctest's prompt: dim, quieter than what follows it; magenta is the headings' (the owner, 2026-12-06).

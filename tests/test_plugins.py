@@ -93,6 +93,8 @@ def test_the_help_marks_a_plugin_by_its_distribution() -> None:
     assert "  cache      Manage the cache. (mycli_cache)\n" in shown.render(width = 100, colour = False)
     #* The distribution alone underlined (4 is underline), the brackets not.
     assert "Manage the cache. (\x1b[4mmycli_cache\x1b[0m)" in shown.render(width = 100, colour = True)
+    #* A command's name bold (1 is bold), the owner, 2026-12-06.
+    assert "\x1b[1mcache  \x1b[0m" in shown.render(width = 100, colour = True)
 
 
 # ── refused, naming the plugin and its distribution ──────────────────────────────────────────

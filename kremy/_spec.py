@@ -11,6 +11,7 @@ from typing import (
     Any,
     Final,
     Literal,
+    TypeAliasType,
     Union,
     get_args,
     get_origin,
@@ -24,7 +25,13 @@ from types import (
     )
 from collections.abc import Callable
 from dataclasses import dataclass   # we don't use enforced.dataclass here since we want a lightweight solution that we can have full control over.
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from enum import Enum
+from fractions import Fraction
 from functools import partial
+from pathlib import PurePath
+from uuid import UUID
 import inspect
 import re
 
@@ -395,6 +402,14 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
         as_flag = kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation)
         fix = "Rename it" if as_flag else "Rename it, or put it before / to type it by place only"
         raise KremyDefinitionError(f"{label}: {name} would be typed {form}, which kremy keeps for the help. {fix}")
+    if (unreadable := _unreadable_enum_member(annotation)) is not None:
+        #* No command line can type that member: only its default could ever reach it (PLAN_errors.md, "The Enum
+        #* question"). A member of text or a number is read by its value's text (enforced 0.2.2).
+        enum_name, member, value = unreadable
+        raise KremyDefinitionError(
+            f"{label}: {name} is a {enum_name}, whose member {member} has the value {value!r}, which no command line "
+            "can type. Give it a value of text or a number"
+            )
     boolean_annotation = _bool_annotation_detector(annotation)
     #* A plain parameter with bool and a default can only be a switch (the owner, 2026-11-29): it is checked as one.
     if kind is not parameter.KEYWORD_ONLY and not _is_plain_switch(parameter, annotation):
@@ -436,6 +451,45 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
         case _:
             pass    # Undefined case or None, can ignore for now
     return
+
+
+def _unreadable_enum_member(annotation: object, /) -> tuple[str, str, object] | None:
+    """
+    The first member of an `Enum` in an annotation whose value can't be read from text, even by enforced 0.2.2 (which
+    reads a member from the text of its value, whatever its type: `"1"` -> `Level.ONE`): a value whose type has no
+    reading from text (a tuple, an object, `None`). The `Enum` alone, `| None`, in a list, set or tuple, inside
+    `Annotated`. `Main` refuses it with the fix (`PLAN_errors.md`, "The `Enum` question", E4; needs
+    `enforced>=0.2.2`).
+
+    Args:
+        annotation (object): A parameter's annotation, or `UNANNOTATED`.
+
+    Returns:
+        tuple[str, str, object] | None: The `Enum`'s name, the member's name and its value; `None` when every
+            member of every `Enum` in it can be typed.
+    """
+    if isinstance(annotation, TypeAliasType):
+        return _unreadable_enum_member(annotation.__value__)
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _unreadable_enum_member(get_args(annotation)[0])
+    if origin is not None:
+        #* A union's members, a collection's items: the first unreadable one found, in the order written.
+        return next(
+            (found for member in get_args(annotation) if (found := _unreadable_enum_member(member)) is not None),
+            None,
+            )
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        for member in annotation:
+            if not isinstance(member.value, _READABLE_FROM_TEXT):
+                return annotation.__name__, member.name, member.value
+    return None
+
+
+#* What enforced reads from text (its coercions from str, and the Enum change of 0.2.2 reads a member's value by them).
+_READABLE_FROM_TEXT: Final = (
+    str, int, float, complex, bytes, Decimal, Fraction, UUID, PurePath, date, datetime, time, timedelta,
+    )
 
 
 def _is_plain_switch(parameter: inspect.Parameter, annotation: object, /) -> bool:

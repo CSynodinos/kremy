@@ -11,6 +11,7 @@ mistake, not the user's: a `KremyDefinitionError`.
 from ._scan import ScannedCommand, _shown
 from ._spec import (
     UNANNOTATED,
+    LayerSpec,
     CommandSpec,
     KremyDefinitionError,
     Flag,
@@ -36,6 +37,7 @@ __all__ = [
     "ValueProblem",
     "ValueProblems",
     "bind_parameters",
+    "check_layer_defaults",
     ]
 
 
@@ -49,9 +51,13 @@ class BoundCall:
         args (tuple[Any, ...]): The positionals, in order, a variadic one's spread at the end.
         kwargs (dict[str, Any]): The flags by Python name, those not typed left out (the function's defaults
             apply, as Python applies them).
+        layers (tuple[dict[str, Any], ...]): For a class app, the values for each class along the path (the
+            `CommandSpec.layers`, the app first), by flag name, those not typed left out (the class's defaults
+            apply when its object is made). Empty for a function app.
     """
     args: tuple[Any, ...]       # checked against the command's own annotations: Any to a type checker
     kwargs: dict[str, Any]
+    layers: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen = True, slots = True)
@@ -121,13 +127,125 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand, /) -> BoundCall:
         KremyDefinitionError: A default its annotation refuses (enforced checks the defaults first, and stops there).
     """
     has_self: bool = _target_has_self(spec)
-    args, kwargs = _validate_command_inputs_with_enforced(spec, scanned, has_self = has_self)
+    #* Every layer checked, and every problem gathered before any is reported: one command line's problems at once,
+    #* across the app, the group and the command (PLAN_classes.md, question 1).
+    entries: list[tuple[dict[str, Any], LayerSpec | None, InvalidDataError]] = []
+    try:
+        args, kwargs = _validate_command_inputs_with_enforced(spec, scanned, has_self = has_self)
+    except InvalidDataError as error:
+        entries.extend((entry, None, error) for entry in error.errors())
+        args, kwargs = (), {}
+    layers: list[dict[str, Any]] = []
+    for layer in spec.layers:
+        try:
+            layers.append(_validate_layer(layer, scanned))
+        except InvalidDataError as error:
+            entries.extend((entry, layer, error) for entry in error.errors())
+    if entries:
+        _raise_problems(entries, spec, scanned)
     if has_self:
         args = args[1:]     # the stand-in for self, never checked
     return BoundCall(
         args = tuple(args),
         kwargs = dict(kwargs),
+        layers = tuple(layers),
         )
+
+
+def check_layer_defaults(layer: LayerSpec, /) -> None:
+    """
+    Check a class's defaults once, when `Main` builds (each class once, however many commands are under it).
+
+    Args:
+        layer (LayerSpec): The class and its flags.
+
+    Raises:
+        KremyDefinitionError: A default its annotation refuses, about the class (`PLAN_classes.md`, question 8).
+    """
+    try:
+        _validate_layer(layer, ScannedCommand(command_sequence = ()))
+    except InvalidDataError as error:
+        default = next((entry for entry in error.errors() if entry.get("type") == "default"), None)
+        if default is not None:
+            name = default["loc"][0] if default.get("loc") else "?"
+            refusal = KremyDefinitionError(
+                f"{layer.cls.__name__}: the default of {name} doesn't fit its annotation: {default['msg']}. Fix the "
+                "default"
+                )
+            refusal.about = layer.cls
+            raise refusal from None
+    return
+
+
+def _validate_layer(layer: LayerSpec, scanned: ScannedCommand, /) -> dict[str, Any]:
+    """
+    The values typed for one class along the path, checked against its stand-in (its flags as a signature): typed
+    from text as a command's flags are, a required one not typed reported `missing`, the defaults checked.
+
+    Args:
+        layer (LayerSpec): The class and its flags.
+        scanned (ScannedCommand): What was typed.
+
+    Returns:
+        dict[str, Any]: The values for the class's object, by flag name (a default enforced had to convert, too).
+
+    Raises:
+        InvalidDataError: Every problem of the layer.
+    """
+    names = {flag.name for flag in layer.flags}
+    typed = {
+        name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items() if name in names
+        }
+    _, values = validate_record({
+        "object_name": layer.check,
+        "record": {flag.name: Any if flag.annotation is UNANNOTATED else flag.annotation for flag in layer.flags},
+        "kwargs": typed,
+        "coerce": True,
+        "deep": True,
+        })
+    return dict(values)
+
+
+def _raise_problems(
+    entries: list[tuple[dict[str, Any], LayerSpec | None, InvalidDataError]],
+    spec: CommandSpec,
+    scanned: ScannedCommand,
+    /,
+    ) -> None:
+    """
+    enforced's problems, of every layer, as kremy reports them: a default its annotation refuses is the developer's
+    (`KremyDefinitionError`, naming where it is declared); the rest every value typed wrong, at once, in the order of
+    the parameters (the command's own, then each class's along the path).
+
+    Args:
+        entries (list[tuple[dict[str, Any], LayerSpec | None, InvalidDataError]]): Each of enforced's problems, with
+            the class it is declared in (`None`: the command's own parameters) and the error that held it.
+        spec (CommandSpec): The command.
+        scanned (ScannedCommand): What was typed.
+
+    Raises:
+        KremyDefinitionError: A default its annotation refuses.
+        InvalidDataError: enforced's own, whole, when a problem names no parameter (kremy's bug, never the user's).
+        ValueProblems: Otherwise.
+    """
+    for entry, layer, _ in entries:
+        if entry.get("type") == "default":
+            name = entry["loc"][0] if entry.get("loc") else "?"
+            label = layer.cls.__name__ if layer is not None else _get_function_label(spec.target)
+            refusal = KremyDefinitionError(
+                f"{label}: the default of {name} doesn't fit its annotation: {entry['msg']}. Fix the default"
+                )
+            refusal.about = layer.cls if layer is not None else None    # a class's line (PLAN_classes.md, question 8)
+            raise refusal
+    problem_objects: list[ValueProblem] = []
+    for entry, _, error in entries:
+        problem = _enforced_problem_parsing(entry, spec, scanned)
+        if problem is None:
+            raise error     #! loc names no parameter: not a value typed but kremy's own bug, re-raised whole
+        problem_objects.append(problem)
+    order: dict[str, int] = _parameter_order(spec)
+    problem_objects.sort(key = lambda problem: (order[problem.name], -1 if problem.item is None else problem.item))
+    raise ValueProblems(tuple(problem_objects), spec)
 
 
 def _validate_command_inputs_with_enforced(
@@ -149,30 +267,9 @@ def _validate_command_inputs_with_enforced(
         tuple[tuple[Any, ...], dict[str, Any]]: The validated positional and keyword arguments.
 
     Raises:
-        ValueProblems: If any value is invalid.
-        KremyDefinitionError: If a default value doesn't match its annotation.
+        InvalidDataError: enforced's problems, as it gives them (`bind_parameters` words them, every layer's at once).
     """
-    try:
-        valid_args, valid_kwargs = validate_record(
-            _validate_record_input(spec, scanned, has_self = has_self)
-            )
-    except InvalidDataError as error:   #! enforced captures any validation error
-        entries: list[dict[str, Any]] = list(error.errors())
-        if (default := next((entry for entry in entries if entry.get("type") == "default"), None)) is not None:
-            name = default["loc"][0] if default.get("loc") else "?"
-            raise KremyDefinitionError(
-                f"{_get_function_label(spec.target)}: the default of {name} doesn't fit its annotation: "
-                f"{default['msg']}. Fix the default"
-                ) from None
-        mapped_problems = [_enforced_problem_parsing(entry, spec, scanned) for entry in entries]
-        problem_objects = [problem for problem in mapped_problems if problem is not None]
-        if len(problem_objects) < len(mapped_problems):
-            raise   #! loc names no parameter: not a value typed but kremy's own bug, re-raised whole
-        order: dict[str, int] = _parameter_order(spec)
-        problem_objects.sort(key = lambda problem: (order[problem.name], -1 if problem.item is None else problem.item))
-        raise ValueProblems(tuple(problem_objects), spec) from None
-    else:
-        return valid_args, valid_kwargs     #* Passed
+    return validate_record(_validate_record_input(spec, scanned, has_self = has_self))
 
 
 def _target_has_self(spec: CommandSpec, /) -> bool:
@@ -202,7 +299,7 @@ def _record(spec: CommandSpec, /) -> dict[str, object]:
     Returns:
         dict[str, object]: Parameter name -> annotation.
     """
-    parameters: list[Positional | Flag] = [*spec.positionals, *spec.flags]
+    parameters: list[Positional | Flag] = [*spec.positionals, *_own_flags(spec)]
     return {
         parameter.name: Any if parameter.annotation is UNANNOTATED else parameter.annotation
         for parameter in parameters
@@ -231,9 +328,11 @@ def _validate_record_input(spec: CommandSpec, scanned: ScannedCommand, /, *, has
     Returns:
         dict[str, Any]: A `RecordSpec` for `validate_record`.
     """
-    #* A list flag's texts are a list: enforced converts it to the list, set or tuple the flag is annotated as.
+    #* A list flag's texts are a list: enforced converts it to the list, set or tuple the flag is annotated as. Only
+    #* the command's own: a class's flags along the path are checked for its object (`_validate_layer`).
+    own = {flag.name for flag in _own_flags(spec)}
     kwargs: dict[str, object] = {
-        name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items()
+        name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items() if name in own
         }
     args: list[object] = [None] if has_self else []
     #* Each positional gets its text typed by name, else the word the scanner filled it with (its record: the hint
@@ -311,6 +410,11 @@ def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, scanned:
         #* enforced's own reason where it has one (an invalid value: "must be between 1 and 65535"), else its message.
         reason = str((entry.get("ctx") or {}).get("reason") or entry.get("msg", "")),
         )
+
+
+def _own_flags(spec: CommandSpec, /) -> tuple[Flag, ...]:
+    """The command's own flags: its keyword-only parameters (and plain switches), never a class's attribute."""
+    return tuple(flag for flag in spec.flags if flag.of_class is None)
 
 
 def _parameter_order(spec: CommandSpec, /) -> dict[str, int]:

@@ -35,7 +35,7 @@ type ProblemKind = Literal[
     "missing_value",            # --region at the end, or followed by a word that looks like a flag
     "given_twice",              # --region eu --region us, or --dry-run --dry_run (one flag, two spellings); a positional
                                 # named twice (--name a --name b)
-    "too_few",                  # "greet" needs NAME
+    "too_few",                  # "greet" needs <name>
     "too_many",                 # "greet" takes 1 positional argument (NAME), got 2: a b
     "positional_as_flag",       # --name Ana, where name is a positional typed by place only (before /, or *args)
     "flag_too_early",           # path: a flag that isn't the app's, before or inside the path
@@ -61,13 +61,18 @@ class ScannedCommand:
         help (bool): `--help` or `-h` was typed somewhere in the command: nothing else on the line is read, and the
             other fields hold only the command sequence typed so far.
         named_positionals (dict[str, str]): The positionals typed by name (`--name Ana`), by Python name, the text
-            as typed.
+            as typed, in the order typed.
+        placed_positionals (dict[str, str]): Which positional each word typed by place filled, by Python name, in the
+            signature's order (`*args` left out: its words are those after them): the record the binder and the
+            trap's hint read, kept as the scanner fills them, never worked out again (`PLAN_errors.md`, "Decided",
+            3). Derived from the fields above and the spec, so left out of equality.
     """
     command_sequence: tuple[str, ...]
     positionals: tuple[str, ...] = ()
     flags: dict[str, FlagText] = field(default_factory = dict)
     help: bool = False
     named_positionals: dict[str, str] = field(default_factory = dict)
+    placed_positionals: dict[str, str] = field(default_factory = dict, compare = False)
 
 
 class UsageProblem(Exception):
@@ -181,11 +186,15 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
 
     #* Check the number of positionals against the command's spec, then return what was typed.
     _validate_positionals_count(spec, positionals, named_positionals)
+    #* The record of which positional each word by place filled, kept here, where they are filled: the binder and the
+    #* trap's hint read it, never working it out again (PLAN_errors.md, "Decided", 3).
+    open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in named_positionals]
     return ScannedCommand(
         command_sequence = spec.command_sequence,
         positionals = tuple(positionals),
         flags = flags,
         named_positionals = named_positionals,
+        placed_positionals = dict(zip(open_slots, positionals)),
         )
 
 
@@ -348,6 +357,11 @@ def _word_is_not_a_flag_usage_error(
         )
 
 
+def _shown(name: str, /) -> str:
+    """A parameter's name as the help and the messages show it: one trailing `_` dropped (`from_` is `from`)."""
+    return name[:-1] if name.endswith("_") and len(name) > 1 else name
+
+
 def _validate_positionals_count(
     spec: CommandSpec,
     positionals: list[str],
@@ -366,7 +380,8 @@ def _validate_positionals_count(
         named_positionals (dict[str, str]): The positionals typed by name.
 
     Raises:
-        UsageProblem: `too_few` (its fix names the missing ones, in capitals), or `too_many` (at the first extra word).
+        UsageProblem: `too_few` (its fix names the missing ones as the help does, `<name> <times>`), or `too_many` (at
+            the first extra word).
     """
     # len of positionals must be >= required and <= len(open_slots) unless variadic
     fixed = [positional for positional in spec.positionals if not positional.variadic]
@@ -374,7 +389,8 @@ def _validate_positionals_count(
     open_slots = [positional for positional in fixed if positional.name not in named_positionals]
     required = sum(positional.default is REQUIRED for positional in open_slots)
     if len(positionals) < required:
-        missing = " ".join(positional.name.upper() for positional in open_slots[len(positionals):required])
+        #* As the help names them (2026-12-06): <name>, one trailing _ dropped (<from> for from_).
+        missing = " ".join(f"<{_shown(positional.name)}>" for positional in open_slots[len(positionals):required])
         raise UsageProblem("too_few", "", spec, fix = missing)
     if not variadic and len(positionals) > len(open_slots):
         raise UsageProblem("too_many", positionals[len(open_slots)], spec)

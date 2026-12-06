@@ -760,7 +760,7 @@ def _generate_type_repr(annotation: object, /, *, short: bool = False, aliases: 
         return _TYPE_WORDS[annotation][0 if short else 1]
     if isinstance(annotation, type):
         if issubclass(annotation, Enum):
-            return join.join(str(member.value) for member in annotation)
+            return join.join(_default_wording_strategy(member) for member in annotation)
         if issubclass(annotation, SecretStr):
             return _TYPE_WORDS[SecretStr][0 if short else 1]
         if issubclass(annotation, _TYPE_MODEL):
@@ -853,10 +853,10 @@ def _default_wording_strategy(default: Any) -> str:     # Base case
 
     The versions registered below write a default by its base type's own writer, since a subclass's `str()` may be
     its repr (a `TypeModel`'s: `Port(8080)`): `str` and `int` and `float` as their builtins do, a `bool` as
-    `True` / `False`, an `Enum` by its value (what enforced reads), a duration as enforced reads one (`1m30s`), a
-    date or a datetime in ISO form, a `Path` with `/`, a list, tuple or set by its items joined with `, ` (a set's
-    sorted). dispatch matches strictly, by enforced's rules: a `bool` is no `int` and a `datetime` no `date`, so
-    each is named where it is meant.
+    `True` / `False`, an `Enum` by its value as typed (what enforced reads), a duration as enforced reads one
+    (`1m30s`), a date or a datetime in ISO form, `bytes` as their UTF-8 text, a `Path` with `/`, a list, tuple or
+    set by its items joined with `, ` (a set's sorted). dispatch matches strictly, by enforced's rules: a `bool` is
+    no `int` and a `datetime` no `date`, so each is named where it is meant.
 
     This one, the base, takes whatever no version above fits: its `str()`, or nothing for an object with no
     `__str__` of its own, whose `str()` would be its repr (a dataclass's too): nothing is better than a Python object
@@ -894,7 +894,13 @@ def _(default: bool) -> str:
 
 @_default_wording_strategy.register
 def _(default: Enum) -> str:
-    return str(default.value)
+    #* Its value as typed (enforced 0.2.2 reads a member from that text, whatever the value's type): 1m30s, never 0:01:30.
+    return _default_wording_strategy(default.value)
+
+@_default_wording_strategy.register
+def _(default: bytes) -> str:
+    #* enforced reads text as UTF-8 bytes, so they are shown as that text: ab, never b'ab'.
+    return default.decode("utf-8", errors = "backslashreplace")
 
 @_default_wording_strategy.register
 def _(default: timedelta) -> str:

@@ -182,7 +182,8 @@ def test_the_command_is_named_by_its_file() -> None:
 # ── E2: the wording of value problems ─────────────────────────────────────────────────────────
 
 from datetime import date, timedelta
-from enum import Enum
+from decimal import Decimal
+from enum import Enum, IntEnum, IntFlag, auto
 from itertools import combinations, permutations
 import random
 
@@ -190,6 +191,7 @@ from enforced.data_types import Email, Port, PositiveInt, SecretStr
 
 from kremy._bind import ValueProblems, bind_parameters
 from kremy._errors import _as_a, _ordinal, value_problem_line
+from kremy._help import _generate_type_repr
 from kremy._spec import KremyDefinitionError
 
 
@@ -798,6 +800,75 @@ def test_an_enum_of_text_or_numbers_is_accepted() -> None:
     def f(level: Level = Level.LOW, *, region: Region = Region.EU, levels: list[Level] = []) -> None: ...
 
     get_function_spec(f)
+
+
+class Mode(Enum):
+    FAST = auto()
+    SLOW = auto()
+
+
+class Mixed(Enum):
+    A = "a"
+    B = 2
+
+
+class Switch(Enum):
+    ON = True
+    OFF = False
+
+
+class Odd(Enum):
+    RAW = b"ab"
+    WAIT = timedelta(seconds = 90)
+    DAY = date(2026, 1, 2)
+    HALF = Decimal("0.5")
+
+
+class Rank(IntEnum):
+    LOW = 1
+    HIGH = 2
+
+
+class Perm(IntFlag):
+    R = 1
+    W = 2
+
+
+@pytest.mark.parametrize(
+    ("annotation", "listed"),
+    [
+        (Level, "1 | 2"), (Rank, "1 | 2"), (Mode, "1 | 2"), (Mixed, "a | 2"), (Switch, "True | False"),
+        (Odd, "ab | 1m30s | 2026-01-02 | 0.5"), (Perm, "1 | 2"),
+        ],
+    )
+def test_every_value_the_help_lists_is_typed_back_to_its_member(
+    annotation: type[Enum], listed: str, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    #* enforced 0.2.2 reads a member from the text of its value, whatever its type (PLAN_errors.md, "The Enum
+    #* question"); the help lists each value as typed, so what it shows is what can be typed.
+    namespace: dict[str, object] = {"annotation": annotation}
+    exec("def f(x: annotation, /) -> object:\n    return x", namespace)
+    cli = Main(namespace["f"])                                              # type: ignore[arg-type]
+    assert _generate_type_repr(annotation) == listed
+    for member, typed in zip(annotation, listed.split(" | "), strict = True):
+        assert (cli([typed]), capsys.readouterr().out) == (0, f"{member}\n"), typed
+
+
+def test_an_enum_read_by_value_only(capsys: pytest.CaptureFixture[str]) -> None:
+    def f(rank: Rank, /, *, mixed: Mixed = Mixed.A, ranks: list[Rank] = []) -> str:
+        return f"{rank!r} {mixed!r} {ranks!r}"
+
+    cli = Main(f)
+    assert (cli(["2", "--mixed", "2", "--ranks", "1", "--ranks", "2"]), capsys.readouterr().out) == (
+        0, "<Rank.HIGH: 2> <Mixed.B: 2> [<Rank.LOW: 1>, <Rank.HIGH: 2>]\n",
+        )
+    #* By value only, never by name; 2.0 is no member's value of Mixed (it has no float member).
+    for argv, first in (
+        (["LOW"], 'error: <rank>: "LOW" is not one of 1 | 2'),
+        (["3"], 'error: <rank>: "3" is not one of 1 | 2'),
+        (["1", "--mixed", "2.0"], 'error: --mixed: "2.0" is not one of a | 2'),
+        ):
+        assert (cli(argv), capsys.readouterr().err.splitlines()[0]) == (2, first)
 
 
 # ── in fresh interpreters: what a real run prints ─────────────────────────────────────────────

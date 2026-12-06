@@ -8,7 +8,7 @@ is reported at once, each mapped from enforced's `loc` to what the user typed.
 `PLAN_function_app.md`, M3; `PLAN_cli.md`, "Values: enforced". A default its annotation refuses is the developer's
 mistake, not the user's: a `KremyDefinitionError`.
 """
-from ._scan import ScannedCommand
+from ._scan import ScannedCommand, _shown
 from ._spec import (
     UNANNOTATED,
     CommandSpec,
@@ -63,14 +63,15 @@ class ValueProblem:
     Args:
         name (str): The parameter's Python name (`steps`, `services`).
         typed_as (str): How the user typed it: a flag's form (`--steps`), a positional's form when it was typed by
-            name (`--name`), else its name in capitals (`NAME`).
+            name (`--name`), else its name as the help shows it (`<name>`).
         item (int | None): For a list flag, which occurrence (0 for the first `--tags`); for `*args`, which of its
             words; `None` for a single value.
         kind (str): enforced's `type` for it: `type`, `invalid`, `missing`, and the rest (`e.errors()`).
         text (str | None): What was typed, or `None` when nothing was (a required flag not given).
         expected (str): What enforced expected, as it names it (`int`, `Port`): the help's wording of types (M5)
             turns it into what the user meets.
-        reason (str): enforced's `msg`, kept whole, so that nothing is lost when no rewording fits.
+        reason (str): enforced's reason for an invalid value (`must be between 1 and 65535`, its `ctx["reason"]`),
+            else its `msg` kept whole, so that nothing is lost when no rewording fits.
     """
     name: str
     typed_as: str
@@ -235,17 +236,17 @@ def _validate_record_input(spec: CommandSpec, scanned: ScannedCommand, /, *, has
         name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items()
         }
     args: list[object] = [None] if has_self else []
-    #* Each positional gets its text typed by name, else the next word typed by place (the scanner checked the count).
-    words = iter(scanned.positionals)
+    #* Each positional gets its text typed by name, else the word the scanner filled it with (its record: the hint
+    #* of a value problem reads the same one); *args the words after those.
     by_place = True
     for positional in spec.positionals:
         if positional.variadic:
             #* Words are left only once every positional before was filled by place: Python's own rule for *args.
-            args.extend(words)
+            args.extend(scanned.positionals[len(scanned.placed_positionals):])
             break
         text = scanned.named_positionals.get(positional.name)
         if text is None:
-            text = next(words, None)
+            text = scanned.placed_positionals.get(positional.name)
         if text is None:
             by_place = False            # its default: Python fills it, so every one after is passed by name
             continue
@@ -293,7 +294,9 @@ def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, scanned:
         )
     if parameter is None:
         return None
-    typed_as = parameter.form if isinstance(parameter, Flag) or name in scanned.named_positionals else name.upper()
+    #* As the help names it (2026-12-06): <times> typed by place, --times typed by name.
+    by_name = isinstance(parameter, Flag) or name in scanned.named_positionals
+    typed_as = parameter.form if by_name else f"<{_shown(name)}>"
     item = loc[1] if len(loc) > 1 and isinstance(loc[1], int) else None
     typed = entry.get("input")
     #* A secret is never echoed back, whatever was wrong with it (the help shows no SecretStr default either).
@@ -305,7 +308,8 @@ def _enforced_problem_parsing(entry: dict[str, Any], spec: CommandSpec, scanned:
         kind = str(entry.get("type", "")),
         text = text,
         expected = str((entry.get("ctx") or {}).get("expected", "")),
-        reason = str(entry.get("msg", "")),
+        #* enforced's own reason where it has one (an invalid value: "must be between 1 and 65535"), else its message.
+        reason = str((entry.get("ctx") or {}).get("reason") or entry.get("msg", "")),
         )
 
 

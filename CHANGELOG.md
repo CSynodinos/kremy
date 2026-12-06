@@ -5,6 +5,23 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.1.1] - 2026-12-06
+
+### Added
+
+- **Mixins, in the README** ("Sharing with mixins"): a plain class's methods become commands of each class it is
+  mixed into, and a keyword-only dataclass's flags become flags.
+
+### Fixed
+
+- **A mixin's flags in a mixin that isn't a dataclass are refused with the fix.** The refusal said the attribute had
+  no annotation and printed a `dataclasses.Field`'s repr. Now it names the mixin, points at its line and says what
+  to write: `Ship.retries is a flag of Retries, a mixin that isn't a dataclass, so Ship can't take its flags. Write
+  @dataclass(kw_only = True) above class Retries`. Mixins themselves already worked: a plain class's methods become
+  commands, a keyword-only dataclass's flags become flags (`examples/command_groups/mixins.py`).
+- **The test of an app's traceback no longer fails when the checkout's path holds "kremy"** (as GitHub's does,
+  `.../kremy/kremy/`): it looks for frames of kremy's own files, not for the word.
+
 ## [0.1.0] - 2026-12-06
 
 The first working release: a command-line app from a function or from classes, every value parsed and validated by
@@ -75,5 +92,6 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.1.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.1
 [0.1.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.0
 [0.0.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.0.1

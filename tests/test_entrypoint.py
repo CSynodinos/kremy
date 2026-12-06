@@ -153,14 +153,26 @@ def test_a_wrong_line_gives_2(argv: list[str], capsys: pytest.CaptureFixture[str
     assert calls == []                                  # the command never ran
 
 
-# ── the app's own exception: unchanged ────────────────────────────────────────────────────────
+# ── the app's own exception: its traceback, from its function down (Slice 2) ──────────────────
 
-def test_the_apps_exception_propagates() -> None:
+def test_the_apps_exception_is_its_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    monkeypatch.delenv("KREMY_DEBUG", raising = False)
+
     def broken(n: int, /) -> None:
         raise RuntimeError(f"broke on {n}")
 
-    with pytest.raises(RuntimeError, match = "broke on 5"):
-        Main(broken)(["5"])
+    assert Main(broken)(["5"]) == 1
+    out, err = capsys.readouterr()
+    lines = err.splitlines()
+    assert out == ""
+    assert lines[0] == "Traceback (most recent call last):"
+    #* the first frame is the app's: kremy's above it left out
+    assert lines[1].startswith('  File "') and lines[1].endswith(", in broken")
+    assert lines[-1] == "RuntimeError: broke on 5"
+    assert "kremy" not in err.replace("kremy-cli", "")
 
 
 def test_an_invalid_data_error_from_the_app_is_not_a_usage_error() -> None:
@@ -174,11 +186,12 @@ def test_an_invalid_data_error_from_the_app_is_not_a_usage_error() -> None:
     def command(n: int, /) -> None:
         strict("not an int")  # type: ignore[arg-type]
 
-    with pytest.raises(InvalidDataError):
-        Main(command)(["5"])
+    assert Main(command)(["5"]) == 1                  # the app's: a traceback, never 2 and an ErrorDisplay
 
 
-def test_str_raising_is_the_apps_bug() -> None:
+def test_str_raising_is_the_apps_bug(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.delenv("KREMY_DEBUG", raising = False)
+
     class Unprintable:
         def __str__(self) -> str:
             raise ValueError("no text")
@@ -186,8 +199,11 @@ def test_str_raising_is_the_apps_bug() -> None:
     def command() -> Unprintable:
         return Unprintable()
 
-    with pytest.raises(ValueError, match = "no text"):
-        Main(command)([])
+    assert Main(command)([]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    #* the app's function has no frame here (kremy called __str__ to print): from the first frame that isn't kremy's
+    assert lines[1].endswith(", in __str__")
+    assert lines[-1] == "ValueError: no text"
 
 
 # ── Ctrl-C ────────────────────────────────────────────────────────────────────────────────────
@@ -357,19 +373,26 @@ def test_run_exits_with_2_for_a_wrong_line(monkeypatch: pytest.MonkeyPatch) -> N
     assert caught.value.code == EXIT_USAGE
 
 
-def test_run_prints_a_refusal_without_a_traceback(capsys: pytest.CaptureFixture[str]) -> None:
-    #* The developer's mistake: its name and message alone on stderr, exit 1 (until LibTracebackDisplay, Slice 2).
+def test_run_prints_a_refusal_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    #* The developer's mistake (LibTracebackDisplay): the message and where the function is, no traceback, exit 1.
     from kremy import run
+
+    monkeypatch.delenv("KREMY_DEBUG", raising = False)
 
     def main_app(name: str, cache: bool = True) -> None: ...
 
     with pytest.raises(SystemExit) as caught:
         run(main_app)
     assert caught.value.code == EXIT_DEFINITION
+    here = Path(__file__).resolve().relative_to(Path.cwd().resolve()).as_posix()
+    place = f"{here}:{main_app.__code__.co_firstlineno}"
     assert capsys.readouterr() == (
         "",
         "KremyDefinitionError: main_app: cache is a switch, and a switch's default must be False (typing it always "
-        "sets True): no_cache: bool = False\n",
+        f"sets True): no_cache: bool = False\n  at {place}, in {main_app.__qualname__}\n",
         )
 
 

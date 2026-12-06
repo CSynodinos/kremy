@@ -441,7 +441,8 @@ def test_colour_marks_what_is_typed_and_what_is_replaced() -> None:
 
     first = display(tool).render(width = 80, colour = True).splitlines()[0]
     assert first == (
-        "\x1b[1musage:\x1b[0m mycli \x1b[32m<name: text>\x1b[0m [\x1b[1;36m--verbose\x1b[0m]"
+        #* headings bold magenta, an onion's colour (the owner, 2026-12-06)
+        "\x1b[1;35musage:\x1b[0m mycli \x1b[32m<name: text>\x1b[0m [\x1b[1;36m--verbose\x1b[0m]"
         )
 
 
@@ -632,7 +633,7 @@ def test_not_a_terminal_follows_columns(columns: str, width: int, monkeypatch: p
     assert display(deploy).render() == display(deploy).render(width = width, colour = False)
 
 
-# ── an example's Python: prompts in purple, the code highlighted (2026-11-29) ─────────────────
+# ── an example's Python: prompts dim, the code highlighted (2026-11-29; dim from 2026-12-06) ──
 
 def doctested() -> None:
     """
@@ -654,10 +655,10 @@ def test_an_example_s_python_is_coloured() -> None:
     rendered = display(doctested).render(width = 80, colour = True)
     example = rendered.split("Example\x1b[0m\n")[1].splitlines()
     assert example == [
-        "  \x1b[35m>>>\x1b[0m doctested(\x1b[94m42\x1b[0m, flag=\x1b[94mTrue\x1b[0m)",
+        "  \x1b[2m>>>\x1b[0m doctested(\x1b[94m42\x1b[0m, flag=\x1b[94mTrue\x1b[0m)",
         "  'done'",
-        "  \x1b[35m>>>\x1b[0m \x1b[94mfor\x1b[0m i \x1b[95min\x1b[0m \x1b[96mrange\x1b[0m(\x1b[94m2\x1b[0m):",
-        "  \x1b[35m...\x1b[0m     \x1b[96mprint\x1b[0m(i)",
+        "  \x1b[2m>>>\x1b[0m \x1b[94mfor\x1b[0m i \x1b[95min\x1b[0m \x1b[96mrange\x1b[0m(\x1b[94m2\x1b[0m):",
+        "  \x1b[2m...\x1b[0m     \x1b[96mprint\x1b[0m(i)",
         "  0",
         #* after output, ... is doctest's "anything", not a prompt; >>>x is no prompt either
         "  ...",
@@ -753,3 +754,10 @@ def test_colour_none_boxes_when_stdout_counts_as_a_terminal(monkeypatch: pytest.
     monkeypatch.setenv("COLUMNS", "56")
     monkeypatch.delenv("NO_COLOR", raising = False)
     assert re.sub(r"\x1b\[[0-9;]*m", "", display(_boxed_tool).render()) == _BOXED
+
+
+def test_the_boxes_and_their_titles_are_bold() -> None:
+    #* the owner, 2026-12-06: bold borders, and titles bold magenta, as every heading (a dim border made them dim)
+    top = display(_boxed_tool).render(width = 56, colour = True).splitlines()[4]
+    assert top.startswith("\x1b[1m╭─\x1b[0m\x1b[1;35m Arguments \x1b[0m")
+    assert "\x1b[2m" not in top and "\x1b[1;2m" not in top

@@ -150,7 +150,7 @@ def test_only_typed_flags_are_in_scanned() -> None:
         (["v1", "--region", "eu", "--region", "us"], "given_twice", "--region", "--region"),
         (["v1", "--dry-run", "--dry_run"], "given_twice", "--dry_run", "--dry-run or --dry_run"),
         (["v1", "--from", "a", "--from_", "b"], "given_twice", "--from_", "--from or --from_"),
-        ([], "too_few", "", "TAG"),
+        ([], "too_few", "", "<tag>"),
         (["v1", "staging", "extra"], "too_many", "extra", ""),
         (["--tag", "v1"], "positional_as_flag", "--tag", ""),
         ],
@@ -453,7 +453,7 @@ def test_a_positional_typed_by_name(fn: object, argv: list[str], expected: Scann
     [
         (greet, ["--name", "a", "--name", "b"], "given_twice", "--name", "--name"),
         (greet, ["--name", "a", "1", "2"], "too_many", "2", ""),
-        (greet, ["--times", "3"], "too_few", "", "NAME"),
+        (greet, ["--times", "3"], "too_few", "", "<name>"),
         (greet, ["--name"], "missing_value", "--name", "--name=VALUE"),
         (greet, ["--name", "--loud"], "missing_value", "--name", "--name=VALUE"),
         (greet, ["--nmae", "Ana"], "unknown_flag", "--nmae", "--name"),

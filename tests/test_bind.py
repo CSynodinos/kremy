@@ -235,7 +235,7 @@ def test_a_flag_and_a_positional() -> None:
     def command(n: int, /, *, steps: int = 1) -> None: ...
 
     assert problems(command, ["x", "--steps", "two"]) == [
-        ("N", None, "type", "x", "int"),
+        ("<n>", None, "type", "x", "int"),
         ("--steps", None, "type", "two", "int"),
         ]
 
@@ -289,8 +289,8 @@ def test_items_of_variadic_are_counted_among_its_words() -> None:
     def total(label: str, /, *numbers: int) -> None: ...
 
     assert problems(total, ["sum", "1", "x", "2", "y"]) == [
-        ("NUMBERS", 1, "type", "x", "int"),
-        ("NUMBERS", 3, "type", "y", "int"),
+        ("<numbers>", 1, "type", "x", "int"),
+        ("<numbers>", 3, "type", "y", "int"),
         ]
 
 
@@ -314,9 +314,9 @@ def test_every_problem_at_once_in_parameter_order() -> None:
     def command(a: int, b: int = 0, /, *rest: int, x: int = 0, tags: list[int] = [], token: str) -> None: ...
 
     assert problems(command, ["--tags", "q", "-x", "w", "e", "r", "1", "t", "--tags", "y"]) == [
-        ("A", None, "type", "e", "int"),
-        ("B", None, "type", "r", "int"),
-        ("REST", 1, "type", "t", "int"),
+        ("<a>", None, "type", "e", "int"),
+        ("<b>", None, "type", "r", "int"),
+        ("<rest>", 1, "type", "t", "int"),
         ("-x", None, "type", "w", "int"),
         ("--tags", 0, "type", "q", "int"),
         ("--tags", 1, "type", "y", "int"),
@@ -443,7 +443,7 @@ def test_wrapped_function_binds_through_the_wrapper() -> None:
     bound = bind(greet, ["Ana", "2", "--loud"])
     assert bound == BoundCall(args = ("Ana", 2), kwargs = {"loud": True})
     assert greet(*bound.args, **bound.kwargs) == ("Ana", 2, True)
-    assert problems(greet, ["Ana", "x"]) == [("TIMES", None, "type", "x", "int")]
+    assert problems(greet, ["Ana", "x"]) == [("<times>", None, "type", "x", "int")]
 
 
 def test_async_def_binds_as_a_def() -> None:
@@ -520,7 +520,7 @@ def test_a_required_bool_positional_in_eight_spellings() -> None:
 
     for spelling, value in zip(_EIGHT_SPELLINGS, _THEIR_VALUES):
         assert bind(deploy, [spelling]) == BoundCall(args = (value,), kwargs = {})
-    assert problems(deploy, ["maybe"]) == [("FORCE", None, "type", "maybe", "bool")]
+    assert problems(deploy, ["maybe"]) == [("<force>", None, "type", "maybe", "bool")]
 
 
 # ── a plain bool with a default is a switch: what comes after it is passed by name (2026-11-29) ─
@@ -547,7 +547,7 @@ def test_a_positional_after_a_plain_switch_not_typed_keeps_its_default() -> None
 def test_a_problem_after_a_plain_switch_is_named_as_the_positional() -> None:
     def deploy(tag: str, dry_run: bool = False, replicas: int = 1) -> None: ...
 
-    assert problems(deploy, ["v1", "many"]) == [("REPLICAS", None, "type", "many", "int")]
+    assert problems(deploy, ["v1", "many"]) == [("<replicas>", None, "type", "many", "int")]
 
 
 def test_a_plain_switch_first_is_not_taken_for_self() -> None:
@@ -640,7 +640,7 @@ def test_a_problem_is_named_as_it_was_typed() -> None:
     def greet(name: str, times: int = 1) -> None: ...
 
     assert problems(greet, ["Ana", "--times", "x"]) == [("--times", None, "type", "x", "int")]
-    assert problems(greet, ["Ana", "x"]) == [("TIMES", None, "type", "x", "int")]
+    assert problems(greet, ["Ana", "x"]) == [("<times>", None, "type", "x", "int")]
 
 
 def test_a_required_bool_positional_typed_by_name() -> None:

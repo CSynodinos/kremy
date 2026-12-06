@@ -20,7 +20,7 @@ def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
     return " ".join([f"Hello {name}"] * times)
 
 code = Main(greet)(sys.argv[1:])
-loaded = [module for module in ("rich", "kremy._help") if module in sys.modules]
+loaded = [module for module in ("rich", "kremy._help", "kremy._errors") if module in sys.modules]
 print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
 sys.exit(code)
 '''
@@ -34,7 +34,7 @@ def _run(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
 
 
 def test_import_kremy_loads_no_rich() -> None:
-    code = "import sys, kremy; print([m for m in ('rich', 'kremy._help') if m in sys.modules])"
+    code = "import sys, kremy; print([m for m in ('rich', 'kremy._help', 'kremy._errors') if m in sys.modules])"
     done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
     assert (done.returncode, done.stdout) == (0, "[]\n")
 
@@ -43,10 +43,11 @@ def test_a_command_that_runs_loads_no_rich(tmp_path: Path) -> None:
     assert _run(tmp_path, "Ana", "2") == (0, "Hello Ana Hello Ana\n", "loaded: -")
 
 
-def test_a_usage_problem_loads_no_rich(tmp_path: Path) -> None:
-    #* Until ErrorDisplay (Slice 2) draws it, a wrong line is plain text too.
+def test_a_usage_problem_loads_rich_for_its_display(tmp_path: Path) -> None:
+    #* ErrorDisplay draws it (Slice 2): rich then, and the help's wording, which the errors share.
     code, _, err = _run(tmp_path, "Ana", "--regoin")
-    assert (code, err.splitlines()[-1]) == (2, "loaded: -")
+    assert (code, err.splitlines()[-1]) == (2, "loaded: rich,kremy._help,kremy._errors")
+    assert err.splitlines()[0] == "error: --regoin is not a flag of app.py"
 
 
 @pytest.mark.parametrize("word", ["--help", "-h"])

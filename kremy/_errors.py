@@ -10,6 +10,7 @@ A blueprint for now (`PLAN_errors.md`, E1 to E4).
 """
 from ._bind import ValueProblem, ValueProblems
 from ._help import (
+    _KEEP,
     _drawing_console,
     _drawn,
     _generate_type_repr,
@@ -27,12 +28,13 @@ from ._scan import (
     _shown,
     _word_looks_like_flag,
     )
-from ._spec import CommandSpec, Flag, KremyDefinitionError, Positional, flag_form
+from ._spec import AppSpec, CommandSpec, Flag, GroupSpec, KremyDefinitionError, Node, Positional, flag_form
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Final
 from enforced import dispatch
+import re
 import shlex
 import subprocess
 import sys
@@ -118,10 +120,14 @@ class ErrorDisplay:
             #* A fix line is never wrapped where it can be helped: it is copied whole, by a person or a log tool.
             return Text.assemble(("write:", _WRITE_STYLE), " ", _styled(fix))
 
+        def sentence(text: str, /) -> str:
+            #* A quoted name ("mycli deploy run") is never split by a wrap: it is read, and searched for, whole.
+            return re.sub(r'"[^"]*"', lambda match: match.group().replace(" ", _KEEP), text)
+
         if terminal:
             lines: list[Text] = []
             for problem in self.problems:
-                lines.append(Text(problem.text))
+                lines.append(Text(sentence(problem.text)))
                 if problem.fix:
                     lines.append(written(problem.fix))
             console.print(
@@ -136,7 +142,7 @@ class ErrorDisplay:
                 )
         else:
             for problem in self.problems:
-                console.print(Text.assemble(("error:", _ERROR_STYLE), " ", problem.text))
+                console.print(Text.assemble(("error:", _ERROR_STYLE), " ", sentence(problem.text)))
                 if problem.fix:
                     console.print(written(problem.fix), soft_wrap = True)
         #* The width decides, as in the help: every flag while the line fits, else [flags].
@@ -234,7 +240,8 @@ class RunContext:
         program (str): The program's name, as the user types it (`program_name()`, or the function's name).
         target (Callable[..., object]): The app's function (the traceback starts at it; a refusal's place is
             its definition).
-        spec (CommandSpec | None): The command, once `Main` built it; `None` for a refusal.
+        spec (CommandSpec | None): The command, once the line reached one; `None` for a refusal, or a problem of a
+            class app's path.
         scanned (ScannedCommand | None): What the scanner read, for a value problem (which positionals were named,
             which words filled which positional); `None` before it.
         debug (bool): `KREMY_DEBUG` is on: nothing hidden.
@@ -298,13 +305,14 @@ def _(e: ValueProblems, ctx: RunContext, /) -> KremyIssueDisplay:
         )
 
 
-def _error_display(problems: tuple[ErrorLine, ...], spec: CommandSpec, ctx: RunContext) -> ErrorDisplay:
+def _error_display(problems: tuple[ErrorLine, ...], spec: Node, ctx: RunContext) -> ErrorDisplay:
     """
-    An `ErrorDisplay` of worded problems, with the command's usage lines as the help writes them.
+    An `ErrorDisplay` of worded problems, with the usage lines of what the line reached as the help writes them, and
+    its help to see (`see: mycli deploy --help`).
 
     Args:
         problems (tuple[ErrorLine, ...]): The problems, worded.
-        spec (CommandSpec): The command (its usage line).
+        spec (Node): The command, or for a problem of the path the app or the group reached.
         ctx (RunContext): The run (the program).
     """
     aliases = _named_aliases(spec)
@@ -312,17 +320,20 @@ def _error_display(problems: tuple[ErrorLine, ...], spec: CommandSpec, ctx: RunC
         problems = problems,
         usage = _usage_line(spec, ctx.program, every_flag = True, aliases = aliases),
         usage_short = _usage_line(spec, ctx.program, every_flag = False, aliases = aliases),
-        program = ctx.program,
+        program = " ".join((ctx.program, *spec.command_sequence)),
         )
 
 
 @error_renderer.register
 def _(e: KremyDefinitionError, ctx: RunContext, /) -> KremyIssueDisplay:
-    """kremy refused the app: a `LibTracebackDisplay` with the place of `context.target`'s definition."""
+    """
+    kremy refused the app: a `LibTracebackDisplay` with the place of the definition refused: the class it is about
+    (`about`, `PLAN_classes.md`, question 8), else the app's function or class.
+    """
     import traceback
     return LibTracebackDisplay(
         message = str(e),
-        place = _definition_place(ctx.target),
+        place = _definition_place(e.about if e.about is not None else ctx.target),
         traceback = "".join(traceback.format_exception(e)) if ctx.debug else "",
         )
 
@@ -347,81 +358,118 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext, /) -> ErrorLine:
     Returns:
         ErrorLine: The sentence and its fix.
     """
-    spec, word, fix = problem.spec, problem.word, problem.fix
-    command = _command_name(ctx)
+    spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
+    command = _command_name(ctx, spec)
     form = _extract_flag_info_from_word(word)[0] if word.startswith("-") else word
+    shown = _typed_form(word) if word.startswith("-") else word      # a sentence's: `--_version`, never `---version`
     match problem.kind:
         case "unknown_flag":
             if not fix:
-                return ErrorLine(f"{word} is not a flag of {command}")
+                return ErrorLine(f"{shown} is not a flag of {command}")
             spelling = _first_spelling(fix)
             return ErrorLine(
                 #* No "did you mean": the fix line names the flag, and it is the line that is copied (2026-12-06).
-                f"{form} is not a flag of {command}",
-                _fix_command_line(ctx, word, _keep_value(spec, word, spelling)),
+                f"{shown} is not a flag of {command}",
+                _fix_command_line(ctx, word, _keep_value(spec, word, spelling), start = start),
                 )
         case "dash_count":
             spelling = _first_spelling(fix)
             one_letter = not spelling.startswith("--")
             rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
-            return ErrorLine(f"{form} {rule}", _fix_command_line(ctx, word, spelling))
+            return ErrorLine(f"{shown} {rule}", _fix_command_line(ctx, word, spelling, start = start))
         case "bundled":
             #* -v -q: the scanner's fix is one-letter switches, each a word of its own.
-            return ErrorLine(f"{word}: switches are typed one at a time", _line(ctx, _index_of(ctx, word), fix.split()))
+            fixed = _line(ctx, _index_of(ctx, word, start), fix.split())
+            return ErrorLine(f"{word}: switches are typed one at a time", fixed)
         case "glued_value":
             #* The value as typed, one word, even with spaces in it: never split again.
             flag_word, _, value = fix.partition(" ")
             replacement = [flag_word, value] if value else [flag_word]
-            fixed = _line(ctx, _index_of(ctx, word), replacement)
+            fixed = _line(ctx, _index_of(ctx, word, start), replacement)
             return ErrorLine(f"{word}: a flag's value is a word of its own", fixed)
         case "switch_value":
             return ErrorLine(
-                f"{form} is a switch: typing it sets it, so it takes no value",
-                _fix_command_line(ctx, word, _first_spelling(fix)),
+                f"{shown} is a switch: typing it sets it, so it takes no value",
+                _fix_command_line(ctx, word, _first_spelling(fix), start = start),
                 )
         case "help_value":
-            return ErrorLine(f"{form} takes no value", _fix_command_line(ctx, word, form))
+            return ErrorLine(f"{shown} takes no value", _fix_command_line(ctx, word, form, start = start))
         case "missing_value":
             entry = _create_flag_table(spec).get(form)
             aliases = _named_aliases(spec)
             kind = _generate_type_repr(entry.annotation, short = True, aliases = aliases) if entry else "value"
-            return ErrorLine(f"{form} needs a value", _line(ctx, _index_of(ctx, word), [word, f"<{kind}>"]))
+            fixed = _line(ctx, _index_of(ctx, word, start), [word, f"<{kind}>"])
+            return ErrorLine(f"{shown} needs a value", fixed)
         case "given_twice":
-            return ErrorLine(f"{form} is given twice: type it once")
+            return ErrorLine(f"{shown} is given twice: type it once")
         case "too_few":
             missing = fix.split()
             return ErrorLine(f"{command} needs {_listed(missing)}", _shell_line(ctx, [*ctx.argv, *missing]))
         case "too_many":
-            fixed = [p for p in spec.positionals if not p.variadic]
-            if not fixed:
+            fixed_positionals = [p for p in spec.positionals if not p.variadic]
+            if not fixed_positionals:
                 return ErrorLine(f"{command} takes no positional arguments: {word} is one too many")
-            names = ", ".join(f"<{_shown(p.name)}>" for p in fixed)
-            plural = "argument" if len(fixed) == 1 else "arguments"
-            takes = f"takes at most {len(fixed)} positional {plural} ({names})"
+            names = ", ".join(f"<{_shown(p.name)}>" for p in fixed_positionals)
+            plural = "argument" if len(fixed_positionals) == 1 else "arguments"
+            takes = f"takes at most {len(fixed_positionals)} positional {plural} ({names})"
             return ErrorLine(f"{command} {takes}: {word} is one too many")
         case "positional_as_flag":
             #* As the scanner found it: the name typed, with either number of dashes, is a positional's.
+            assert isinstance(spec, CommandSpec)
             typed_name = form.lstrip("-")
             positional = next(p for p in spec.positionals if flag_form(p.name).lstrip("-") == typed_name)
             return ErrorLine(
                 f"{_shown(positional.name)} is typed by place, never by name",
-                _positional_in_place(ctx, spec, word, positional),
+                _positional_in_place(ctx, spec, word, positional, start = start),
                 )
-        case _:
-            #* The path kinds wait for the class app: never met by a function app.
-            return ErrorLine(str(problem))
+        case "flag_too_early":
+            #* The line with the flag (and its value) moved after the command: the scanner wrote it.
+            return ErrorLine(f"{shown} must come after the command", _shell_line(ctx, list(problem.line)))
+        case "foreign_flag":
+            #* Which command was meant is the user's to say: no fix line (PLAN_classes.md, question 7).
+            owners = _listed([_command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
+            return ErrorLine(f"{shown} is a flag of {owners}, not of {command}")
+        case "unknown_command":
+            fixed = _line(ctx, problem.at, [fix]) if fix else ""
+            return ErrorLine(f'"{word}" is not a command of {command}', fixed)
+        case "missing_command":
+            #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
+            names = ", ".join(spec.commands) if isinstance(spec, AppSpec | GroupSpec) else ""
+            fixed = _shell_line(ctx, [*ctx.argv[:problem.at], fix, *ctx.argv[problem.at:]])
+            return ErrorLine(f"{command} needs a command: {names}", fixed)
+        case "private_command":
+            return ErrorLine(f'"{word}" is a private method of {command}: it can\'t be run from the command line')
 
 
-def _command_name(ctx: RunContext, /) -> str:
+def _typed_form(word: str, /) -> str:
+    """
+    A flag word as a sentence shows it: its form (`--dry_rnu` is `--dry-rnu`, a value after `=` left out); a name
+    that starts with `_` as typed (`--_version`), since its form would add a dash (`---version`).
+
+    Args:
+        word (str): A word that starts with `-`.
+    """
+    dashes = "--" if word.startswith("--") else "-"
+    if word[len(dashes):].startswith("_"):
+        return word.partition("=")[0]
+    return _extract_flag_info_from_word(word)[0]
+
+
+def _command_name(ctx: RunContext, spec: Node | None = None, /, *, path: tuple[str, ...] | None = None) -> str:
     """
     The command as a sentence names it: the program's last word, its file name alone (`greet.py` for `python3
-    examples/greet.py`, `mytool` for `python3 -m mytool`, `mycli`).
+    examples/greet.py`, `mytool` for `python3 -m mytool`, `mycli`); for a class app's group or command, with its
+    path, quoted (`"mycli deploy run"`).
 
     Args:
         ctx (RunContext): The run.
+        spec (Node | None): What the line reached (its path).
+        path (tuple[str, ...] | None): A path given instead of `spec`.
     """
     last = ctx.program.split()[-1] if ctx.program.split() else ctx.program
-    return (PureWindowsPath(last) if sys.platform == "win32" else PurePosixPath(last)).name or last
+    name = (PureWindowsPath(last) if sys.platform == "win32" else PurePosixPath(last)).name or last
+    words = path if path is not None else (spec.command_sequence if spec is not None else ())
+    return f'"{name} {" ".join(words)}"' if words else name
 
 
 def _first_spelling(fix: str, /) -> str:
@@ -429,13 +477,13 @@ def _first_spelling(fix: str, /) -> str:
     return fix.split(" or ")[0]
 
 
-def _keep_value(spec: CommandSpec, word: str, spelling: str, /) -> str:
+def _keep_value(spec: Node, word: str, spelling: str, /) -> str:
     """
     A flag's spelling with the value typed after `=` in `word` kept (`--regoin=eu` -> `--region=eu`), unless the
     flag is a switch, which takes none.
 
     Args:
-        spec (CommandSpec): The command.
+        spec (Node): The command.
         word (str): The word as typed.
         spelling (str): The flag to write instead.
     """
@@ -451,18 +499,20 @@ def _listed(names: list[str], /) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _index_of(ctx: RunContext, word: str, /) -> int:
+def _index_of(ctx: RunContext, word: str, start: int = 0, /) -> int:
     """
-    Where `word` is in argv: its first place before `--` (a flag word never comes after it); the last place when it
-    isn't there (an empty word: `too_few`).
+    Where `word` is in argv: its first place before `--` (a flag word never comes after it), from `start` (where the
+    command's own words start, after a class app's path); the last place when it isn't there (an empty word:
+    `too_few`).
 
     Args:
         ctx (RunContext): The run.
         word (str): The word as typed.
+        start (int): Where to look from.
     """
-    end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
-    for index, typed in enumerate(ctx.argv[:end]):
-        if typed == word:
+    end = ctx.argv.index("--", start) if "--" in ctx.argv[start:] else len(ctx.argv)
+    for index in range(start, end):
+        if ctx.argv[index] == word:
             return index
     return len(ctx.argv)
 
@@ -485,7 +535,15 @@ def _shell_line(ctx: RunContext, words: list[str], /) -> str:
     return f"{ctx.program} {joined}".rstrip() if joined else ctx.program
 
 
-def _positional_in_place(ctx: RunContext, spec: CommandSpec, word: str, positional: Positional, /) -> str:
+def _positional_in_place(
+    ctx: RunContext,
+    spec: CommandSpec,
+    word: str,
+    positional: Positional,
+    /,
+    *,
+    start: int = 0,
+    ) -> str:
     """
     The line with a positional typed by name (where it can only be typed by place) written in its place: the flag
     word gone, its value put among the words typed by place where that positional's slot is (`greet --times 2 Ana`
@@ -496,16 +554,18 @@ def _positional_in_place(ctx: RunContext, spec: CommandSpec, word: str, position
         spec (CommandSpec): The command.
         word (str): The flag word typed (`--times`, `--times=2`).
         positional (Positional): The positional it named.
+        start (int): Where the command's own words start in argv (after a class app's path, kept as it is).
 
     Returns:
         str: The modified command line.
     """
-    index: int = _index_of(ctx, word)
+    head, argv = list(ctx.argv[:start]), ctx.argv[start:]
+    index: int = _index_of(ctx, word, start) - start
     _, equals, value = word.partition("=")
-    takes_next: bool = not equals and index + 1 < len(ctx.argv)
+    takes_next: bool = not equals and index + 1 < len(argv)
     if not equals:
-        value = ctx.argv[index + 1] if takes_next else ""
-    rest: list[str] = [*ctx.argv[:index], *ctx.argv[index + (2 if takes_next else 1):]]
+        value = argv[index + 1] if takes_next else ""
+    rest: list[str] = [*argv[:index], *argv[index + (2 if takes_next else 1):]]
     #* The words typed by place, found as the scanner finds them: what isn't a flag or a flag's value.
     table: dict[str, Flag | Positional] = _create_flag_table(spec)
     placed: list[int] = []
@@ -527,7 +587,7 @@ def _positional_in_place(ctx: RunContext, spec: CommandSpec, word: str, position
     at: int = placed[slot] if not positional.variadic and slot < len(placed) else (placed[-1] + 1 if placed else len(rest))
     if "--" in rest and at > rest.index("--") and not any(i > rest.index("--") for i in placed):
         at = rest.index("--")
-    return _shell_line(ctx, [*rest[:at], value, *rest[at:]])
+    return _shell_line(ctx, [*head, *rest[:at], value, *rest[at:]])
 
 
 def value_problem_line(problem: ValueProblem, ctx: RunContext, /) -> ErrorLine:
@@ -583,7 +643,7 @@ def _as_a(wording: str, /) -> str:
     return f"{'an' if wording[:1].lower() in 'aeiou' else 'a'} {wording}"
 
 
-def _fix_command_line(ctx: RunContext, word: str, replacement: str, /) -> str:
+def _fix_command_line(ctx: RunContext, word: str, replacement: str, /, *, start: int = 0) -> str:
     """
     The whole command line to write: the program, then argv with the first `word` replaced by `replacement`, one
     word (a value after `=` may hold spaces: `--region=two words` stays one), quoted for the shell (`_shell_join`). A
@@ -593,11 +653,12 @@ def _fix_command_line(ctx: RunContext, word: str, replacement: str, /) -> str:
         ctx (RunContext): The run.
         word (str): The word as typed (`UsageProblem.word`).
         replacement (str): What to write instead (`UsageProblem.fix`).
+        start (int): Where the command's own words start in argv.
 
     Returns:
         str: The command line (`python3 greet.py Ana --loud`).
     """
-    return _line(ctx, _index_of(ctx, word), [_first_spelling(replacement)])
+    return _line(ctx, _index_of(ctx, word, start), [_first_spelling(replacement)])
 
 
 def _shell_join(words: list[str], /) -> str:
@@ -692,15 +753,23 @@ def _definition_place(target: Callable[..., object], /) -> str:
     from pathlib import Path
 
     function = inspect.unwrap(target) if callable(target) else target
-    code = getattr(function, "__code__", None)
-    if code is None:
-        return ""
-    file = Path(code.co_filename)
+    if isinstance(function, type):
+        #* A class: its own line (PLAN_classes.md, question 8: the class a refusal is about).
+        try:
+            file, line = Path(inspect.getsourcefile(function) or ""), inspect.getsourcelines(function)[1]
+        except (OSError, TypeError):
+            return ""
+        name = function.__qualname__
+    else:
+        code = getattr(function, "__code__", None)
+        if code is None:
+            return ""
+        file, line, name = Path(code.co_filename), code.co_firstlineno, getattr(function, "__qualname__", code.co_name)
     try:
         shown = file.resolve().relative_to(Path.cwd().resolve()).as_posix()
     except ValueError:
         shown = str(file)
-    return f"{shown}:{code.co_firstlineno}, in {getattr(function, '__qualname__', code.co_name)}"
+    return f"{shown}:{line}, in {name}"
 
 
 def _app_traceback(error: BaseException, target: Callable[..., object], /, *, debug: bool) -> str:

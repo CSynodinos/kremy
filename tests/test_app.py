@@ -1,0 +1,522 @@
+"""
+Putting a class app together (`PLAN_classes.md`, C2 and C3): each kind's rules, `Main`'s list and its factories, the
+parents, the names, every flag unique along every path. Every refusal asserted whole.
+"""
+from collections.abc import Callable
+from typing import Any, Protocol, runtime_checkable
+
+import pytest
+
+from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag
+from kremy._app import build_app_spec
+from kremy._spec import REQUIRED, CommandSpec, GroupSpec
+
+
+class App(BaseApp):
+    """Deploy and watch."""
+    _version: str = "1.0.0"
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+    def version(self) -> str:
+        """Print the version."""
+        return self._version
+
+    def _helper(self) -> None: ...
+
+
+class Deploy(CommandGroup[App]):
+    """Put a release on the servers."""
+    region: str = flag(default = "eu", doc = "Where to.")
+    token: str = flag(doc = "The token.")
+
+    def run(self, tag: str, /, *, dry_run: bool = False) -> None:
+        """Deploy the release."""
+
+    def rollback_(self) -> None: ...
+
+    def _notify(self) -> None: ...
+
+
+class Status(CommandGroup["App"]):                  # the parent as text: resolved when Main builds
+    force: bool = False
+
+    def show(self, *services: str) -> None: ...
+
+
+class Clean(CommandGroup[App]):
+    force: bool = False                             # a sibling's flag of the same name: never typed in one place
+
+    def all(self) -> None: ...
+
+
+class Build(Command[App], name = "make"):
+    """Build the site."""
+    fast: bool = flag(default = False, doc = "Skip the images.")
+
+    def __call__(self, target: str = "site", /) -> None:
+        """
+        Args:
+            target: Where the site is written.
+        """
+
+
+def refused(app: type, items: list[Any] | None = None) -> str:
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(app, items)                                            # type: ignore[arg-type]
+    return str(caught.value)
+
+
+# ── the spec Main builds ─────────────────────────────────────────────────────────────────────
+
+def test_the_tree() -> None:
+    spec = build_app_spec(App, [Deploy, Status, Clean, Build])
+    assert list(spec.commands) == ["version", "deploy", "status", "clean", "make"]
+    assert spec.private == frozenset({"_helper"})
+    assert spec.doc == "Deploy and watch."
+    assert [flag.form for flag in spec.flags] == ["--verbose"]
+    deploy = spec.commands["deploy"]
+    assert isinstance(deploy, GroupSpec)
+    assert (deploy.command_sequence, list(deploy.commands), deploy.private) == (
+        ("deploy",), ["run", "rollback"], frozenset({"_notify"}),
+        )
+    assert [(flag.form, flag.owner, flag.default) for flag in deploy.flags] == [
+        ("--region", "Deploy", "eu"), ("--token", "Deploy", REQUIRED), ("--verbose", "App", False),
+        ]
+
+
+def test_a_command_holds_every_flag_of_its_path_its_own_first() -> None:
+    spec = build_app_spec(App, [Deploy])
+    run = spec.node(("deploy", "run"))
+    assert isinstance(run, CommandSpec)
+    assert run.command_sequence == ("deploy", "run")
+    assert [(flag.form, flag.owner, flag.of_class) for flag in run.flags] == [
+        ("--dry-run", "Deploy.run", None), ("--region", "Deploy", Deploy), ("--token", "Deploy", Deploy),
+        ("--verbose", "App", App),
+        ]
+    assert [layer.cls for layer in run.layers] == [App, Deploy]
+
+
+def test_a_command_class() -> None:
+    make = build_app_spec(App, [Build]).commands["make"]
+    assert isinstance(make, CommandSpec)
+    assert [p.name for p in make.positionals] == ["target"]
+    assert [(flag.form, flag.of_class) for flag in make.flags] == [("--fast", Build), ("--verbose", App)]
+    assert make.positionals[0].doc == "Where the site is written."
+    assert make.doc.startswith("Build the site.")
+
+
+def test_names_by_the_flags_rules() -> None:
+    class Deployall(CommandGroup[App]):
+        def deploy_all(self) -> None: ...
+
+        def import_(self) -> None: ...
+
+    class DeployAll(CommandGroup[App], name = "ship_it"):
+        def x(self) -> None: ...
+
+    spec = build_app_spec(App, [Deployall, DeployAll])
+    assert list(spec.commands) == ["version", "deployall", "ship-it"]
+    group = spec.commands["deployall"]
+    assert isinstance(group, GroupSpec)
+    assert list(group.commands) == ["deploy-all", "import"]
+
+
+def test_the_doc_is_the_class_own_never_dataclass_s() -> None:
+    class Plain(CommandGroup[App]):
+        region: str = "eu"
+
+        def go(self) -> None: ...
+
+    assert build_app_spec(App, [Plain]).commands["plain"].doc == ""
+
+
+def test_main_without_a_list() -> None:
+    assert list(build_app_spec(App).commands) == ["version"]
+
+
+# ── each kind's rules ────────────────────────────────────────────────────────────────────────
+
+def _app_with(**members: object) -> type:
+    def check(self: object) -> None: ...
+
+    return type("A", (BaseApp,), {"check": check, **members})
+
+
+def _group_with(**members: object) -> type:
+    import types
+
+    def run(self: object) -> None: ...
+
+    return types.new_class("G", (CommandGroup[App],), {}, lambda ns: ns.update(run = run, **members))
+
+
+def test_call_on_an_app_or_a_group() -> None:
+    assert refused(_app_with(__call__ = lambda self: None)) == (
+        "A has __call__, and an app is never run itself. Name the command as a method (def run(self, ...)), or "
+        "make A a Command"
+        )
+    assert refused(App, [_group_with(__call__ = lambda self: None)]) == (
+        "G has __call__, and a group is never run itself. Name the command as a method (def run(self, ...)), or "
+        "make G a Command"
+        )
+
+
+def test_a_command_class_is_one_command() -> None:
+    class B(Command[App]):
+        def __call__(self) -> None: ...
+
+        def render(self) -> None: ...
+
+    class NoCall(Command[App]):
+        pass
+
+    class KeywordOnly(Command[App]):
+        def __call__(self, *, fast: bool = False) -> None: ...
+
+    class PlainSwitch(Command[App]):
+        def __call__(self, tag: str, fast: bool = False) -> None: ...
+
+    class Valued(Command[App]):
+        def __call__(self, *, level: int = 3) -> None: ...
+
+    assert refused(App, [B]) == (
+        "B.render is a public method, and a Command is one command: its __call__. Make it private (_render), or "
+        "make B a CommandGroup"
+        )
+    assert refused(App, [NoCall]) == "NoCall has no __call__, and a Command is run by it: def __call__(self, ...)"
+    assert refused(App, [KeywordOnly]) == (
+        "KeywordOnly.__call__: fast is keyword-only; a Command's flags are its attributes: "
+        "fast: bool = flag(default = False, doc = ...)"
+        )
+    assert refused(App, [PlainSwitch]) == (
+        "PlainSwitch.__call__: fast would be a switch; a Command's flags are its attributes: "
+        "fast: bool = flag(default = False, doc = ...)"
+        )
+    assert refused(App, [Valued]) == (
+        "Valued.__call__: level is keyword-only; a Command's flags are its attributes: level: int = flag(default = 3, doc = ...)"
+        )
+
+
+def test_no_commands() -> None:
+    class Empty(CommandGroup[App]):
+        def _private(self) -> None: ...
+
+    class Lonely(BaseApp):
+        verbose: bool = False
+
+    assert refused(App, [Empty]) == "Empty has no commands: a group holds at least one (a public method)"
+    assert refused(Lonely) == (
+        "Lonely has no commands: give it a public method, or put a group or a Command in Main's list"
+        )
+
+
+@pytest.mark.parametrize(("make", "message"), [
+    (lambda: _app_with(kremy = lambda self: None), "A.kremy: kremy is the library's; rename it"),
+    (lambda: _group_with(__annotations__ = {"kremy": str}, kremy = "x"),
+     "G.kremy: kremy is the library's (self.kremy.parent is the app); rename it"),
+    (lambda: _group_with(region = "eu"),
+     "G.region has no annotation, and a flag must say its type: region: str = 'eu' (or _region, if it is no flag)"),
+    (lambda: _group_with(make = staticmethod(lambda: None)),
+     "G.make is a staticmethod, and a command takes self first: def make(self, ...). Or make it private (_make)"),
+    (lambda: _group_with(make = classmethod(lambda cls: None)),
+     "G.make is a classmethod, and a command takes self first: def make(self, ...). Or make it private (_make)"),
+    (lambda: _group_with(url = property(lambda self: "x")),
+     "G.url is a property, which the command line can neither run nor type. Make it private (_url), or a method"),
+    (lambda: _app_with(Inner = Deploy),
+     "A.Inner is a class inside A, and nothing goes below a group. Put Inner in Main's list"),
+    (lambda: _app_with(deploy__all = lambda self: None),
+     "A.deploy__all has a double underscore. Use one: deploy_all"),
+    ], ids = [
+    "kremy-method", "kremy-flag", "unannotated", "staticmethod", "classmethod", "property", "nested", "double-under",
+    ])
+def test_a_member_refused(make: Callable[[], type], message: str) -> None:
+    built = make()
+    app, items = (built, None) if issubclass(built, BaseApp) else (App, [built])
+    assert refused(app, items) == message
+
+
+def test_private_helpers_and_nested_classes_that_are_no_command_are_welcome() -> None:
+    from enum import Enum
+
+    class Helpers(CommandGroup[App]):
+        class Region(Enum):                         # a nested class that is no group: the app's own
+            EU = "eu"
+
+        def go(self) -> None: ...
+
+        @staticmethod
+        def _make() -> None: ...
+
+        @property
+        def _url(self) -> str:
+            return ""
+
+    assert list(build_app_spec(App, [Helpers]).commands["helpers"].commands) == ["go"]     # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(("annotations", "values", "message"), [
+    ({"cache": bool}, {"cache": True},
+     "A: cache is a switch, and a switch's default must be False (typing it always sets True): no_cache: bool = False"),
+    ({"_client": object}, {},
+     "A: _client has no default, and a private name is never read from the command line. Give it one: _client = ..."),
+    ({"dry__run": bool}, {"dry__run": False}, "A: dry__run has a double underscore. Use one: dry_run"),
+    ({"type": str, "type_": str}, {"type": "", "type_": ""}, "A: type and type_ would both be typed --type. Rename one of them"),
+    ({"h": bool}, {"h": False}, "A: h would be typed -h, which kremy keeps for the help. Rename it"),
+    ({"x": "Missing"}, {"x": 1}, "A: an annotation can't be resolved: name 'Missing' is not defined. Import it where A is defined"),
+    ({"port": int}, {"port": "x"},
+     "A: the default of port doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"),
+    ], ids = ["switch-true", "private-required", "double-under", "same-form", "help", "unresolved", "bad-default"])
+def test_a_flag_refused(annotations: dict[str, object], values: dict[str, object], message: str) -> None:
+    assert refused(_app_with(__annotations__ = annotations, **values)) == message
+
+
+def test_a_flag_that_is_also_a_method() -> None:
+    class Twice(CommandGroup[App]):
+        region: str = "eu"                          # pyright: ignore
+
+        def region(self) -> None: ...               # pyright: ignore
+
+    assert refused(App, [Twice]) == "Twice.region is both a flag and a method. Rename one of them"
+
+
+@pytest.mark.parametrize(("name", "message"), [
+    ("x y", 'G: name = "x y" can\'t be typed as one command: use letters, digits, - and _, starting with a letter or a digit'),
+    ("_x", 'G: name = "_x" can\'t be typed as one command: use letters, digits, - and _, starting with a letter or a digit'),
+    ("-x", 'G: name = "-x" can\'t be typed as one command: use letters, digits, - and _, starting with a letter or a digit'),
+    ("a__b", 'G: name = "a__b" has a double underscore. Use one'),
+    ])
+def test_a_name_refused(name: str, message: str) -> None:
+    import types
+
+    def run(self: object) -> None: ...
+
+    group = types.new_class("G", (CommandGroup[App],), {"name": name}, lambda ns: ns.update(run = run))
+    assert refused(App, [group]) == message
+
+
+# ── Main's list: resolved in order, a factory called once ────────────────────────────────────
+
+def test_an_item_refused() -> None:
+    class Other(BaseApp):
+        def check(self) -> None: ...
+
+    class Plain:
+        pass
+
+    def make() -> object:
+        return 3
+
+    def boom() -> type:
+        raise ValueError("no token")
+
+    assert refused(App, [Other]) == (
+        "Main's list, item 1: Other is a BaseApp, and the app is Main's first argument. The list takes groups and "
+        "Command classes"
+        )
+    assert refused(App, [Deploy, Plain]) == "Main's list, item 2: the class Plain is neither a CommandGroup nor a Command"
+    assert refused(App, [3]) == (
+        "Main's list, item 1 is an object of type int: give a CommandGroup or Command class, or a function that "
+        "returns one"
+        )
+    assert refused(App, [make]) == (
+        "Main's list, item 1: make() returned an object of type int, which is neither a CommandGroup nor a Command "
+        "class"
+        )
+    assert refused(App, [boom]) == "Main's list, item 1: boom() raised ValueError: no token"
+
+
+def test_a_factory_is_called_once_with_the_app_class_existing() -> None:
+    calls: list[type] = []
+
+    def make_deploy() -> type:
+        calls.append(App)                           # the app class exists when the factory runs
+        return Deploy
+
+    spec = build_app_spec(App, [make_deploy, Build])
+    assert calls == [App]
+    assert list(spec.commands) == ["version", "deploy", "make"]
+
+
+def test_a_factory_s_class_is_checked_as_any() -> None:
+    class Broken(CommandGroup[App]):
+        def __call__(self) -> None: ...
+
+    assert refused(App, [lambda: Broken]).startswith("Broken has __call__")
+
+
+def test_main_refuses_a_group_or_command_as_the_app() -> None:
+    assert refused(Deploy) == (
+        "Main(Deploy): Deploy is a group, which goes in Main's list, under an app: Main(App, [Deploy])"
+        )
+    assert refused(Build) == (
+        "Main(Build): Build is a Command class, which goes in Main's list, under an app: Main(App, [Build])"
+        )
+
+
+def test_two_apps_in_one_run() -> None:
+    class Other(BaseApp):
+        def hello(self) -> str:
+            return "hi"
+
+    first, second = Main(App, [Deploy]), Main(Other)
+    assert (first(["version"]), second(["hello"])) == (0, 0)
+
+
+# ── names, one set each ──────────────────────────────────────────────────────────────────────
+
+def test_a_name_taken_twice() -> None:
+    class Twin(CommandGroup[App], name = "deploy"):
+        def go(self) -> None: ...
+
+    class VersionGroup(CommandGroup[App], name = "version"):
+        def go(self) -> None: ...
+
+    class Twice(CommandGroup[App]):
+        def go(self) -> None: ...
+
+        def go_(self) -> None: ...
+
+    note = "Rename one of them (a group or a Command class takes name = ...)"
+    assert refused(App, [Deploy, Twin]) == f"App: the command deploy is both the group Deploy and the group Twin. {note}"
+    assert refused(App, [VersionGroup]) == f"App: the command version is both App.version and the group VersionGroup. {note}"
+    assert refused(App, [Twice]) == f"Twice: the command go is both Twice.go and Twice.go_. {note}"
+
+
+# ── the parent ───────────────────────────────────────────────────────────────────────────────
+
+class Like(Protocol):
+    verbose: bool
+
+
+@runtime_checkable
+class RuntimeLike(Protocol):
+    verbose: bool
+
+
+@runtime_checkable
+class Needs(Protocol):
+    verbose: bool
+    config: str
+    token: str
+
+
+def test_the_parent_checked_against_the_app() -> None:
+    class Other(BaseApp):
+        def check(self) -> None: ...
+
+    class Bare(CommandGroup):                       # type: ignore[type-arg]
+        def go(self) -> None: ...
+
+    class Elsewhere(CommandGroup[Other]):
+        def go(self) -> None: ...
+
+    class Lost(CommandGroup["Nope"]):              # type: ignore[name-defined]  # noqa: F821
+        def go(self) -> None: ...
+
+    class Unchecked(CommandGroup[Like]):            # type: ignore[type-var]
+        def go(self) -> None: ...
+
+    class Missing(Command[Needs]):                  # type: ignore[type-var]
+        def __call__(self) -> None: ...
+
+    assert refused(App, [Bare]) == "Bare names no parent: class Bare(CommandGroup[App])"
+    assert refused(App, [Elsewhere]) == (
+        "Elsewhere's parent is Other, and the app is App: class Elsewhere(CommandGroup[App])"
+        )
+    assert refused(App, [Lost]) == "Lost's parent Nope can't be found where Lost is defined. Import it there"
+    assert refused(App, [Unchecked]) == (
+        "Unchecked's parent Like is a Protocol kremy can't check against the app. Mark it @runtime_checkable"
+        )
+    assert refused(App, [Missing]) == "Missing's parent Needs needs config and token, which App doesn't have"
+
+
+def test_a_parent_the_app_fits() -> None:
+    class Sub(App):
+        pass
+
+    class Fits(CommandGroup[RuntimeLike]):          # type: ignore[type-var]
+        def go(self) -> None: ...
+
+    assert list(build_app_spec(App, [Status, Fits]).commands) == ["version", "status", "fits"]
+    assert "deploy" in build_app_spec(Sub, [Deploy]).commands               # an app derived from the parent
+
+
+# ── every flag unique along every path ───────────────────────────────────────────────────────
+
+def test_a_clash_along_a_path_names_both_owners() -> None:
+    class Loud(CommandGroup[App]):
+        verbose: bool = False
+
+        def go(self) -> None: ...
+
+    class Region(CommandGroup[App]):
+        region: str = "eu"
+
+        def go(self, *, region: str = "us") -> None: ...
+
+    class Named(CommandGroup[App]):
+        def go(self, verbose: str) -> None: ...
+
+    class Fast(Command[App]):
+        verbose: bool = False
+
+        def __call__(self) -> None: ...
+
+    assert refused(App, [Loud]) == "--verbose is declared by App and by Loud. Rename one of them"
+    assert refused(App, [Region]) == "--region is declared by Region and by Region.go. Rename one of them"
+    assert refused(App, [Named]) == "--verbose is declared by App and by Named.go. Rename one of them"
+    assert refused(App, [Fast]) == "--verbose is declared by App and by Fast. Rename one of them"
+
+
+def test_siblings_may_share_a_flag() -> None:
+    assert list(build_app_spec(App, [Status, Clean]).commands) == ["version", "status", "clean"]
+
+
+def test_a_flag_spelled_with_a_dash_clashes_too() -> None:
+    class Spelled(CommandGroup[App]):
+        def go(self, *, verbose_: bool = False) -> None: ...
+
+    assert refused(App, [Spelled]) == "--verbose is declared by App and by Spelled.go. Rename one of them"
+
+
+# ── found by the code review (2026-12-06) ────────────────────────────────────────────────────
+
+def test_a_private_factory_never_runs_when_main_builds() -> None:
+    from dataclasses import field
+
+    made: list[str] = []
+
+    class Client:
+        def __init__(self) -> None:
+            made.append("connected")
+
+    class WithClient(BaseApp):
+        _client: Client = field(default_factory = Client)
+
+        def check(self) -> None: ...
+
+    cli = Main(WithClient)
+    assert made == []
+    assert cli(["check"]) == 0
+    assert made == ["connected"]                    # made with the object, when a command runs
+
+
+def test_a_clash_between_two_classes_of_one_name() -> None:
+    class Twin(CommandGroup[App]):
+        verbose: bool = False
+
+        def go(self) -> None: ...
+
+    Twin.__name__ = "App"
+    assert refused(App, [Twin]) == "--verbose is declared by App and by App. Rename one of them"
+
+
+def test_a_bad_default_points_at_its_class() -> None:
+    class Bad(CommandGroup[App]):
+        port: int = "x"                             # type: ignore[assignment]
+
+        def go(self) -> None: ...
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(App, [Bad])
+    assert caught.value.about is Bad

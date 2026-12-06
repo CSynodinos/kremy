@@ -55,3 +55,36 @@ def test_the_help_loads_rich(tmp_path: Path, word: str) -> None:
     code, out, err = _run(tmp_path, word)
     assert (code, err) == (0, "loaded: rich,kremy._help")
     assert out.startswith("usage: ")
+
+
+_CLASS_APP = '''
+import sys
+from kremy import BaseApp, CommandGroup, Main, flag
+
+class App(BaseApp):
+    verbose: bool = flag(default = False)
+
+class Deploy(CommandGroup[App]):
+    def run(self, tag: str, /) -> str:
+        return f"run {tag}"
+
+code = Main(App, [Deploy])(sys.argv[1:])
+loaded = [module for module in ("rich", "kremy._help", "kremy._errors", "kremy._plugins") if module in sys.modules]
+print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
+sys.exit(code)
+'''
+
+
+def test_a_function_app_never_loads_the_class_app_s_builder(tmp_path: Path) -> None:
+    script = tmp_path / "app.py"
+    script.write_text(_APP.replace('loaded = [module for module in ("rich", "kremy._help", "kremy._errors")',
+                                   'loaded = [module for module in ("rich", "kremy._help", "kremy._errors", "kremy._app")'))
+    done = subprocess.run([sys.executable, str(script), "Ana"], capture_output = True, text = True, timeout = 60)
+    assert (done.returncode, done.stderr.strip()) == (0, "loaded: -")
+
+
+def test_a_class_app_that_runs_loads_no_rich(tmp_path: Path) -> None:
+    script = tmp_path / "app.py"
+    script.write_text(_CLASS_APP)
+    done = subprocess.run([sys.executable, str(script), "deploy", "run", "v1"], capture_output = True, text = True, timeout = 60)
+    assert (done.returncode, done.stdout, done.stderr.strip()) == (0, "run v1\n", "loaded: -")

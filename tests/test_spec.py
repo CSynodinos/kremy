@@ -268,7 +268,7 @@ def test_method_whole_spec() -> None:
                 annotation = bool,
                 kind = "switch",
                 default = False,
-                owner = "run",
+                owner = "Deploy.run",                   # the label a message names it by (2026-12-06; was "run")
                 doc = "Simulate it.",
                 ),
             ),
@@ -923,7 +923,7 @@ def test_a_plain_switch_in_a_method() -> None:
 
     spec = get_method_spec(Deploy.run, command_sequence = ("deploy", "run"))
     assert [p.name for p in spec.positionals] == ["tag"]
-    assert [(f.form, f.kind, f.owner) for f in spec.flags] == [("--dry-run", "switch", "run")]
+    assert [(f.form, f.kind, f.owner) for f in spec.flags] == [("--dry-run", "switch", "Deploy.run")]
 
 
 def test_unannotated_plain_with_false_is_still_an_optional_positional() -> None:

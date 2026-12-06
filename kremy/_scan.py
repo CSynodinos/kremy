@@ -6,8 +6,8 @@ problem (after a word it can't place, the rest would be guesswork), and leaves e
 `PLAN_function_app.md`, M2 (the grammar is `PLAN_cli.md`, "The scanner"): the simplest version that follows the
 grammar, for a command with no path.
 """
-from ._spec import REQUIRED, CommandSpec, Flag, Positional, flag_form
-from dataclasses import dataclass, field
+from ._spec import REQUIRED, AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, command_key, flag_form
+from dataclasses import dataclass, field, replace
 from typing import Final, Literal
 import difflib
 import re
@@ -16,6 +16,7 @@ __all__ = [
     "ProblemKind",
     "ScannedCommand",
     "UsageProblem",
+    "scan_app",
     "scan_commandspec",
     ]
 
@@ -31,7 +32,7 @@ type ProblemKind = Literal[
     "bundled",                  # -vq: write -v -q
     "glued_value",              # -n5: write -n 5
     "switch_value",             # --verbose=yes: a switch is typed alone
-    "help_value",               # --help=x, -h=x: help is typed alone
+    "help_value",               # --help=x, -h=x (and --version=x, when the app has a version): typed alone
     "missing_value",            # --region at the end, or followed by a word that looks like a flag
     "given_twice",              # --region eu --region us, or --dry-run --dry_run (one flag, two spellings); a positional
                                 # named twice (--name a --name b)
@@ -85,17 +86,38 @@ class UsageProblem(Exception):
     Args:
         kind (ProblemKind): Which rule the line broke.
         word (str): The word it broke it at, as typed (`--regoin`, `-vq`), or empty when nothing was typed (too few).
-        spec (CommandSpec): The command it was read against, for the usage line and the names a fix can offer.
+        spec (Node): The command it was read against, for the usage line and the names a fix can offer; for a
+            problem of the path, the app or the group the line had reached.
         fix (str): The command line or word to write instead, or empty when there is none to offer.
+        at (int): Where the word is in argv, when the scanner knows it (the path's problems); else -1.
+        start (int): Where the command's own words start in argv (after the path; 0 for a function app): a fix
+            line looks for the word from there.
+        line (tuple[str, ...]): The whole line to write, as words, when the fix moves a word (`flag_too_early`).
+        owners (tuple[str, ...]): For `foreign_flag`, the commands or groups whose flag it is (`deploy`,
+            `deploy run`).
     """
-    def __init__(self, kind: ProblemKind, word: str, spec: CommandSpec, fix: str = "") -> None:
+    def __init__(
+        self,
+        kind: ProblemKind,
+        word: str,
+        spec: Node,
+        fix: str = "",
+        *,
+        at: int = -1,
+        line: tuple[str, ...] = (),
+        owners: tuple[str, ...] = (),
+        ) -> None:
         super().__init__(
             f"{kind}: {word}" + (f" (write {fix})" if fix else "")
             )
         self.kind: ProblemKind = kind
         self.word: str = word
-        self.spec: CommandSpec = spec
+        self.spec: Node = spec
         self.fix: str = fix
+        self.at: int = at
+        self.line: tuple[str, ...] = line
+        self.owners: tuple[str, ...] = owners
+        self.start: int = 0
         return
 
 
@@ -204,13 +226,13 @@ _HELP: Final = ("--help", "-h")
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
 
 
-def _create_flag_table(spec: CommandSpec, /) -> dict[str, Flag | Positional]:
+def _create_flag_table(spec: Node, /) -> dict[str, Flag | Positional]:
     """
     Everything typed by name, by its form (`--dry-run`, `-n`, `--name`), the table the scanner looks a typed name up
     in: every flag, and every positional that can be typed by name (the spec refuses two with one form).
 
     Args:
-        spec (CommandSpec): The command.
+        spec (Node): The command (or the app, or a group: their flags).
 
     Returns:
         dict[str, Flag | Positional]: Keyed by `form`; a typed name is read through `_extract_flag_info_from_word`
@@ -311,7 +333,7 @@ def _dash_count_fix(f: Flag | Positional, word: str, /) -> str:
 
 
 def _word_is_not_a_flag_usage_error(
-    spec: CommandSpec,
+    spec: Node,
     word: str,
     form: str,
     table: dict[str, Flag | Positional],
@@ -322,7 +344,7 @@ def _word_is_not_a_flag_usage_error(
     positional typed by place only typed as a flag, or a name that isn't there at all (with the closest one offered).
 
     Args:
-        spec (CommandSpec): The command.
+        spec (Node): The command (or the app, or a group, before the command).
         word (str): The word as typed.
         form (str): Its name in flag form, from `_extract_flag_info_from_word`.
         table (dict[str, Flag | Positional]): What can be typed by name, by form.
@@ -395,3 +417,264 @@ def _validate_positionals_count(
     if not variadic and len(positionals) > len(open_slots):
         raise UsageProblem("too_many", positionals[len(open_slots)], spec)
     return
+
+
+def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
+    """
+    Read a class app's command line: the app's flags before the path, the path to a command, then the command's own
+    words (`scan_commandspec`, with every flag of its path).
+
+    The grammar (`PLAN_cli.md`, "Flags after the command"): the path first, nothing between its words; every flag
+    after the command, in any order; the app's flags may also come before the path (a global given before and after
+    is given twice, a list's gathered in order); `--help` anywhere before `--` is the help of the path typed so far.
+    A command's name is typed as a flag's is: `_` or `-`, one trailing `_` dropped.
+
+    Args:
+        app (AppSpec): The app, as `Main` put it together.
+        argv (list[str]): The words after the program's name.
+
+    Returns:
+        ScannedCommand: Its `command_sequence` the path read (to a command, or as far as it went for help).
+
+    Raises:
+        UsageProblem: The first problem: one of the path (`flag_too_early`, `unknown_command`, `missing_command`,
+            `private_command`), a flag before the path, or one of the command's words (`foreign_flag` for a flag of
+            another branch).
+    """
+    words = list(argv)
+    end = words.index("--") if "--" in words else len(words)
+    if any(word in _HELP for word in words[:end]):
+        return ScannedCommand(command_sequence = _help_path(app, words[:end]), help = True)
+
+    #* 1. The app's flags before the path: only they can be there, since only they mean one thing everywhere.
+    before: dict[str, FlagText] = {}
+    table = _create_flag_table(app)
+    index = 0
+    while index < len(words) and words[index] != "--" and _word_looks_like_flag(words[index]):
+        word = words[index]
+        form, value = _extract_flag_info_from_word(word)
+        if form in _HELP:
+            raise UsageProblem("help_value", word, app, fix = form)  # help typed alone was found above
+        entry = table.get(form)
+        if not isinstance(entry, Flag):
+            raise _misplaced_flag(app, app, words, index)
+        index = _read_global(app, entry, word, value, words, index + 1, before)
+
+    #* 2. The path, a word at a time, to a command.
+    node: AppSpec | GroupSpec = app
+    while True:
+        if index == len(words) or words[index] == "--":
+            raise UsageProblem("missing_command", "", node, fix = f"<{'|'.join(node.commands)}>", at = index)
+        word = words[index]
+        if _word_looks_like_flag(word):
+            raise _misplaced_flag(app, node, words, index)
+        found = node.commands.get(command_key(word))
+        if found is None:
+            if word in node.private:
+                raise UsageProblem("private_command", word, node, at = index)
+            close = difflib.get_close_matches(command_key(word), list(node.commands), n = 1)
+            raise UsageProblem("unknown_command", word, node, fix = close[0] if close else "", at = index)
+        index += 1
+        if isinstance(found, CommandSpec):
+            command = found
+            break
+        node = found
+
+    #* 3. The command's own words, every flag of its path among them.
+    try:
+        scanned = scan_commandspec(command, words[index:])
+    except UsageProblem as problem:
+        if problem.kind == "unknown_flag" and (owners := _owners_of(app, command, problem.word)):
+            problem = UsageProblem("foreign_flag", problem.word, command, owners = owners)
+        problem.start = index
+        raise problem from None
+    flags = dict(scanned.flags)
+    for name, text in before.items():
+        after = flags.get(name)
+        if after is None:
+            flags[name] = text
+        elif isinstance(text, list) and isinstance(after, list):
+            flags[name] = [*text, *after]                   # a list gathers in the order typed
+        else:
+            flag = next(entry for entry in app.flags if entry.name == name)
+            again = next(
+                word for word in words[index:end]
+                if _word_looks_like_flag(word) and _extract_flag_info_from_word(word)[0] == flag.form
+                )
+            twice = UsageProblem("given_twice", again, command, fix = _generate_fixed_spellings_for_bad_flag(flag))
+            twice.start = index
+            raise twice
+    return replace(scanned, flags = flags)
+
+
+def _read_global(
+    app: AppSpec,
+    flag: Flag,
+    word: str,
+    value: str | None,
+    words: list[str],
+    index: int,
+    flags: dict[str, FlagText],
+    /,
+    ) -> int:
+    """
+    One of the app's flags typed before the path, read as `scan_commandspec` reads a flag: a switch alone, a value
+    after `=` or in the next word (which may not look like a flag), a list gathered.
+
+    Args:
+        app (AppSpec): The app (a problem is read against it).
+        flag (Flag): The flag the word named.
+        word (str): The word as typed.
+        value (str | None): What followed `=`, if anything.
+        words (list[str]): The command line.
+        index (int): The place after the word.
+        flags (dict[str, FlagText]): What was read so far, added to.
+
+    Returns:
+        int: The place after the flag (and its value).
+
+    Raises:
+        UsageProblem: `switch_value`, `missing_value`, `given_twice`.
+    """
+    if flag.kind == "switch":
+        if value is not None:
+            raise UsageProblem("switch_value", word, app, fix = _generate_fixed_spellings_for_bad_flag(flag))
+        if flag.name in flags:
+            raise UsageProblem("given_twice", word, app, fix = _generate_fixed_spellings_for_bad_flag(flag))
+        flags[flag.name] = True
+        return index
+    if value is None:
+        if index == len(words) or _word_looks_like_flag(words[index]):
+            raise UsageProblem("missing_value", word, app, fix = f"{flag.form}=VALUE")
+        value = words[index]
+        index += 1
+    if flag.kind == "list":
+        gathered = flags.setdefault(flag.name, [])
+        assert isinstance(gathered, list)
+        gathered.append(value)
+    elif flag.name in flags:
+        raise UsageProblem("given_twice", word, app, fix = _generate_fixed_spellings_for_bad_flag(flag))
+    else:
+        flags[flag.name] = value
+    return index
+
+
+def _misplaced_flag(app: AppSpec, node: AppSpec | GroupSpec, words: list[str], index: int, /) -> UsageProblem:
+    """
+    The problem with a flag word before the command: one the app declares nowhere in reach (worded as at a command:
+    unknown, the wrong dashes, bundled, glued), or one it does, too early (`flag_too_early`), with the line that
+    moves it, and its value, to the end.
+
+    Args:
+        app (AppSpec): The app.
+        node (AppSpec | GroupSpec): Where the path had got to.
+        words (list[str]): The command line.
+        index (int): Where the flag word is.
+    """
+    word = words[index]
+    form, value = _extract_flag_info_from_word(word)
+    anywhere = _every_entry(app).get(form)
+    if anywhere is None:
+        return _word_is_not_a_flag_usage_error(node, word, form, _create_flag_table(node))
+    count = 1
+    takes_value = value is None and not _is_switch(anywhere)
+    if takes_value and index + 1 < len(words) and words[index + 1] != "--" and not _word_looks_like_flag(words[index + 1]):
+        count = 2
+    moved = [*words[:index], *words[index + count:]]
+    at = moved.index("--") if "--" in moved else len(moved)
+    line = (*moved[:at], *words[index:index + count], *moved[at:])
+    return UsageProblem("flag_too_early", word, node, at = index, line = line)
+
+
+def _every_entry(app: AppSpec, /) -> dict[str, Flag | Positional]:
+    """Everything the app lets be typed by name anywhere, by form: the app's, every group's and every command's."""
+    entries: dict[str, Flag | Positional] = {}
+    for node in _every_node(app):
+        for form, entry in _create_flag_table(node).items():
+            entries.setdefault(form, entry)
+    return entries
+
+
+def _every_node(app: AppSpec, /) -> list[Node]:
+    """The app, then each group and each command, in the order declared."""
+    nodes: list[Node] = [app]
+    for entry in app.commands.values():
+        nodes.append(entry)
+        if isinstance(entry, GroupSpec):
+            nodes.extend(entry.commands.values())
+    return nodes
+
+
+def _owners_of(app: AppSpec, command: CommandSpec, word: str, /) -> tuple[str, ...]:
+    """
+    The groups and commands whose own flag a word names, when the command it was typed after has none of that name:
+    `("deploy",)` for a group's flag, `("deploy run",)` for a command's own (a flag, a positional typed by name, a
+    command class's attribute). The app's are every command's, so never another's.
+
+    Args:
+        app (AppSpec): The app.
+        command (CommandSpec): The command typed.
+        word (str): The flag word.
+    """
+    form = _extract_flag_info_from_word(word)[0]
+    owners: list[str] = []
+    for node in _every_node(app):
+        if node is command or isinstance(node, AppSpec):
+            continue
+        if any(entry.form == form for entry in _own_entries(node)):
+            owners.append(" ".join(node.command_sequence))
+    return tuple(dict.fromkeys(owners))
+
+
+def _own_entries(node: CommandSpec | GroupSpec, /) -> list[Flag | Positional]:
+    """
+    What a group or a command declares itself, typed by name: a group's attributes; a command's keyword-only
+    parameters and positionals typed by name, and a command class's attributes.
+
+    Args:
+        node (CommandSpec | GroupSpec): A group or a command.
+    """
+    from ._classes import Command
+
+    if isinstance(node, GroupSpec):
+        return [flag for flag in node.flags if flag.of_class is node.target]
+    inner = node.layers[-1].cls if node.layers else None
+    own_class = inner if inner is not None and issubclass(inner, Command) else None
+    return [
+        *(positional for positional in node.positionals if positional.form),
+        *(flag for flag in node.flags if flag.of_class is None or flag.of_class is own_class),
+        ]
+
+
+def _help_path(app: AppSpec, words: list[str], /) -> tuple[str, ...]:
+    """
+    How far the path goes on a line asking for help: every word that names the next group or command, flags (and
+    the values they take) skipped, until a command is reached or a word names nothing (`mycli deploy -h` is
+    deploy's help; `mycli deploy run v1 --help` run's; `mycli deplo -h` the app's).
+
+    Args:
+        app (AppSpec): The app.
+        words (list[str]): The words before `--`.
+    """
+    entries = _every_entry(app)
+    node: Node = app
+    path: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        index += 1
+        if _word_looks_like_flag(word):
+            form, value = _extract_flag_info_from_word(word)
+            entry = entries.get(form)
+            if value is None and entry is not None and not _is_switch(entry) and index < len(words) \
+                    and not _word_looks_like_flag(words[index]):
+                index += 1                                  # its value
+            continue
+        if isinstance(node, CommandSpec):
+            break
+        found = node.commands.get(command_key(word))
+        if found is None:
+            break
+        path.append(command_key(word))
+        node = found
+    return tuple(path)

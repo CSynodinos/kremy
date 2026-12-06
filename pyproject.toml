@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kremy-cli"
 dynamic = ["version"]
-description = "A class-based command-line framework, validated by enforced. In development: this release reserves the name."
+description = "A class-based command-line framework, validated by enforced."
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
@@ -14,7 +14,7 @@ authors = [{ name = "Christos Synodinos" }]
 dependencies = ["enforced>=0.2.3", "rich>=15.0.0"]
 keywords = ["cli", "command-line", "argparse", "validation"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -23,6 +23,16 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Typing :: Typed",
 ]
+
+[project.urls]
+Homepage = "https://github.com/CSynodinos/kremy"
+Issues = "https://github.com/CSynodinos/kremy/issues"
+Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+# pip install -e ".[dev]": what the tests need (pyright too: tests/test_classes.py runs it on tests/typing_check.py,
+# and is skipped without it), and the build and twine check publish.sh and the CI run.
+dev = ["pytest", "pyright", "build", "twine"]
 
 [tool.setuptools.dynamic]
 version = { attr = "kremy.__version__" }

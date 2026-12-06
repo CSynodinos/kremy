@@ -79,7 +79,7 @@ see: greet --help
 - 📦 **Two dependencies and a fast start-up:** enforced and rich, and rich is only loaded when something is shown.
 
 **Contents:** [Install](#install) · [A function app](#a-function-app) · [A class app](#a-class-app) ·
-[Flags](#flags) · [Values](#values) · [When it goes wrong](#when-it-goes-wrong) · [`--version`](#--version) ·
+[Flags](#flags) · [Values](#values) · [When it goes wrong](#when-it-goes-wrong) · [Version](#version) ·
 [Plugins](#plugins) · [Testing an app](#testing-an-app) · [Compared](#compared-with-typer-click-and-fire)
 
 ## Install
@@ -435,7 +435,7 @@ Traceback (most recent call last):
 ConnectionError: example.org didn't answer
 ```
 
-## `--version`
+## Version
 
 Give `Main` or `run` the version, and `--version` prints it, anywhere on the command line, as `--help` does:
 
@@ -583,6 +583,7 @@ app with validated values and a help that says exactly what can be typed.
 
 ## More
 
+- [The documentation site](https://csynodinos.github.io/kremy/): this page and the changelog.
 - [CHANGELOG](https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md): what changed in each release.
 - [enforced](https://pypi.org/project/enforced/): the validation underneath, usable on its own.
 - MIT license.

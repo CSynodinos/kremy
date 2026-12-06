@@ -62,9 +62,10 @@ class Main:
                 `sys.exit` of the code.
 
         Returns:
-            int: 0 when the command ran (its result printed), 2 for a wrong command line (until Slice 2, its plain
-                text on stderr), 130 for Ctrl-C (a newline on stderr, no traceback). The app's own exception
-                propagates unchanged (`TracebackDisplay` is Slice 2).
+            int: 0 when the command ran (its result printed), 2 for a wrong command line (`ErrorDisplay` on
+                stderr), 1 for the app's own exception (`TracebackDisplay` on stderr, from the app's function down;
+                whole with `KREMY_DEBUG`), 130 for Ctrl-C (a newline on stderr, no traceback). `sys.exit` in the app
+                exits as it does anywhere.
         """
         words = sys.argv[1:] if argv is None else list(argv)
         try:
@@ -87,8 +88,9 @@ class Main:
             argv (list[str]): The words after the program's name.
         """
         #* Only kremy's own steps are inside the try: an exception from the app's code is never taken for a usage one.
+        scanned: ScannedCommand | None = None
         try:
-            scanned: ScannedCommand = scan_commandspec(self._spec, argv)
+            scanned = scan_commandspec(self._spec, argv)
             if scanned.help:
                 from ._help import get_help_display     # only for the help: a command that runs never loads it
                 display = get_help_display(self._spec, program = program_name() or _get_function_label(self._spec.target))
@@ -96,10 +98,36 @@ class Main:
                 return display.exit_code
             bound = bind_parameters(self._spec, scanned)
         except (UsageProblem, ValueProblems) as problem:
-            #* Until ErrorDisplay (Slice 2): the plain text on stderr; the code is final.
-            print(problem, file = sys.stderr)
-            return EXIT_USAGE
-        _print_result(_call(self._spec, bound))
+            #* Only when something went wrong: a command that runs never loads the error displays (nor rich).
+            from ._errors import RunContext, error_renderer
+            context = RunContext(
+                argv = tuple(argv),
+                program = program_name() or _get_function_label(self._spec.target),
+                target = self._spec.target,
+                spec = self._spec,
+                scanned = scanned,
+                )
+            display = error_renderer(problem, context)
+            print(display.render(), end = "", file = sys.stderr)
+            return display.exit_code
+        try:
+            _print_result(_call(self._spec, bound))
+        except Exception as error:
+            #* The app's own exception (an InvalidDataError from its code too): its traceback from its function
+            #* down, exit 1. KeyboardInterrupt and SystemExit are no Exception: Ctrl-C gives 130, sys.exit its code.
+            from ._errors import RunContext, traceback_display
+            from ._kremy_env import KremyEnv, env_flag
+            context = RunContext(
+                argv = tuple(argv),
+                program = program_name() or _get_function_label(self._spec.target),
+                target = self._spec.target,
+                spec = self._spec,
+                scanned = scanned,
+                debug = env_flag(KremyEnv.DEBUG),
+                )
+            display = traceback_display(error, context)
+            print(display.render(), end = "", file = sys.stderr)
+            return display.exit_code
         return EXIT_OK
 
 
@@ -116,15 +144,25 @@ def run(app: Callable[..., object], commands: list[object] | None = None, /) -> 
         commands (list | None): Groups and command classes, for a class app only (refused with a function).
 
     Raises:
-        SystemExit: Always: with the exit code of the run, or 1 when the app is refused. A refusal is printed on
-            stderr as `KremyDefinitionError: <message>`, with no traceback (its message names the function and the
-            fix; until `LibTracebackDisplay`, Slice 2).
+        SystemExit: Always: with the exit code of the run, or 1 when the app is refused. A refusal is shown on
+            stderr by `LibTracebackDisplay`: `KremyDefinitionError: <message>` and where the function is defined, no
+            traceback unless `KREMY_DEBUG` is set.
     """
     try:
         cli = Main(app, commands)
     except KremyDefinitionError as error:
-        print(f"{type(error).__name__}: {error}", file = sys.stderr)
-        sys.exit(EXIT_DEFINITION)
+        #* The developer's mistake, shown for the developer: the message, where the definition is (LibTracebackDisplay).
+        from ._errors import RunContext, error_renderer
+        from ._kremy_env import KremyEnv, env_flag
+        context = RunContext(
+            argv = tuple(sys.argv[1:]),
+            program = program_name(),
+            target = app,
+            debug = env_flag(KremyEnv.DEBUG),
+            )
+        display = error_renderer(error, context)
+        print(display.render(), end = "", file = sys.stderr)
+        sys.exit(display.exit_code)
     cli()   # call cli app
     raise AssertionError("unreachable: Main()() exits")    # for a type checker: Main.__call__ returns when given argv
 
@@ -199,7 +237,7 @@ def _call(spec: CommandSpec, bound: BoundCall, /) -> object:
 def _print_result(result: object, /) -> None:
     """
     Print what a command returned, Fire's way but never formatted: `print(str(result))`, nothing for `None`. If
-    `str()` raises, that is the app's bug and propagates.
+    `str()` raises, that is the app's bug: `Main` shows its traceback (`TracebackDisplay`), exit 1.
 
     Args:
         result (object): What the command returned.

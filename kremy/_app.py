@@ -324,6 +324,16 @@ def _collect_cls_members(cls: type, kind: str, /) -> tuple[list[tuple[str, Funct
                         f"{label}.{name} is a class inside {label}, and nothing goes below a group. Put {name} in "
                         "Main's list"
                         )
+            case Field():
+                #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass
+                #* bases, so it never became one of this class's flags.
+                owner = next(klass for klass in cls.__mro__ if name in vars(klass))
+                refusal = KremyDefinitionError(
+                    f"{label}.{name} is a flag of {owner.__name__}, a mixin that isn't a dataclass, so {label} can't "
+                    f"take its flags. Write @dataclass(kw_only = True) above class {owner.__name__}"
+                    )
+                refusal.about = owner                   # its line: where the fix goes
+                raise refusal
             case _:
                 raise KremyDefinitionError(
                     f"{label}.{name} has no annotation, and a flag must say its type: "

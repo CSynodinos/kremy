@@ -2,18 +2,45 @@
 The help of a command: what can be typed, and nothing about how the app is written.
 
 `get_help_display` reads a `CommandSpec` into a `HelpDisplay`, every part already worded as the user meets it (the
-usage line, the description, a row per positional and per flag). The display holds text, not the spec: tests assert
-on its fields without rendering it, and `render()` only lays it out. rich is imported in `render()`, never before, so
-a command that runs never loads it (`PLAN_cli.md`, "Dependencies").
-A blueprint for now (`PLAN_function_app.md`, M5; `PLAN_cli.md`, "The help message", "Displays").
+usage line, the description, a row per positional and per flag, the docstring's sections). The display holds text,
+not the spec: tests assert on its fields without rendering it, and `render()` only lays it out. rich is imported in
+`render()`, never before, so a command that runs never loads it (`PLAN_cli.md`, "Dependencies").
+`PLAN_function_app.md`, M5; `PLAN_cli.md`, "The help message", "Displays".
 """
-from ._spec import CommandSpec, Flag, Positional
+from ._bind import _is_secret
+from ._spec import ARG_HEADINGS, REQUIRED, UNANNOTATED, CommandSpec, Flag, Positional, _indent
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+    )
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+from datetime import date, datetime, timedelta
+from enum import Enum
+from pathlib import Path
+from types import UnionType
+from enforced import Transform, TypeModel, dispatch
+from enforced.data_types import Port, SecretStr
+import enforced.data_types
+import inspect
+import re
+import textwrap
+
+if TYPE_CHECKING:
+    from rich.text import Text                          # for the annotations only: rich is imported when drawing
 
 
 __all__ = [
     "HelpDisplay",
     "HelpRow",
+    "HelpSection",
     "get_help_display",
     ]
 
@@ -24,12 +51,12 @@ class HelpRow:
     One positional or flag of the help, worded as the user meets it.
 
     Args:
-        name (str): As it is typed: `NAME` for a positional (`EXTRA...` for a variadic one), the flag's form for a
-            flag (`--times`, `-v`).
+        name (str): As it is typed: `<name>, --name` for a positional that can be typed by name, `<name>` for one
+            by place only (`<extra>...` for `*args`), the flag's form for a flag (`--times`, `-v`).
         wording (str): Its type as the user meets it (`int`, `text`, `a port (1-65535)`, `json | toml | yaml`,
             `repeatable int`); empty for a switch, which takes no value.
         default (str): Its default as it would be typed (`1`, `5m`); empty when there is nothing to show: a required
-            one, a switch (always off until typed), a list flag not typed, a variadic positional, a `SecretStr`.
+            one, `None`, a switch (always off until typed), an empty text or list, a `SecretStr`.
         required (bool): It must be typed: a positional with no default, a keyword-only parameter with no default.
         doc (str): Its entry in the docstring's `Args:` section, or empty.
     """
@@ -41,6 +68,23 @@ class HelpRow:
 
 
 @dataclass(frozen = True, slots = True)
+class HelpSection:
+    """
+    A section of the docstring other than `Args:` (whose entries are the rows' docs), shown under its heading.
+
+    Args:
+        title (str): The heading as written, without its `:` (`Examples`, `Note`); empty for text at the margin
+            after a section, shown in its place with no heading.
+        text (str): Its text, its own indent removed.
+        verbatim (bool): Shown exactly as written, never rewrapped: an example (`Example:`, `Examples:`), so a
+            command line in it stays copyable.
+    """
+    title: str
+    text: str
+    verbatim: bool
+
+
+@dataclass(frozen = True, slots = True)
 class HelpDisplay:
     """
     The help of a command, shown on `--help` or `-h` anywhere before `--`, to stdout, exit 0.
@@ -49,36 +93,144 @@ class HelpDisplay:
     (a `repr`, a class path, a module, a file name; `PLAN_cli.md`, "What the help never shows").
 
     Args:
-        usage (str): The usage line after `usage: `: the program, the positionals in order (`NAME [TIMES]
-            [EXTRA...]`), each required flag by name, then `[flags]` when any flag is left.
+        usage (str): The usage line after `usage: `, every flag in it: `mycli <name: text> [<times: int>] [--loud]`.
+        usage_short (str): The same with the optional flags as `[flags]`, for a terminal too narrow for `usage`
+            (the owner, 2026-11-29: the width decides). The same as `usage` when there is no optional flag.
         summary (str): The docstring's first paragraph, or empty.
-        description (str): The docstring's other paragraphs before its first section (`Args:`, `Returns:`, ...), or
-            empty. Nothing after the sections is help: a developer's note there stays in the code.
+        description (str): The docstring's other paragraphs before its first section, or empty.
         positionals (tuple[HelpRow, ...]): In the order they are typed.
         flags (tuple[HelpRow, ...]): In the order they are declared (a class app groups them by owner, later).
+        sections (tuple[HelpSection, ...]): Every other part of the docstring, in its order, `Args:` left out.
         exit_code (int): 0, the run asked for help and got it.
     """
     usage: str
+    usage_short: str
     summary: str
     description: str
     positionals: tuple[HelpRow, ...]
     flags: tuple[HelpRow, ...]
+    sections: tuple[HelpSection, ...] = ()
     exit_code: int = field(default = 0, init = False)
 
     def render(self, /, *, width: int | None = None, colour: bool | None = None) -> str:
         """
-        The help as text to print, laid out by rich: the usage line, the summary and description, then a table of
-        the positionals and one of the flags (name, wording, default or `required`, doc). rich is imported here.
+        The help as text to print, laid out by rich: the usage line (`usage` if it fits the width, else
+        `usage_short`), the summary and description, a table of the positionals (`Arguments`) and one of the flags
+        (name, wording, doc, then the default or `required`), each in a box on a terminal and under a plain heading
+        anywhere else, then the sections. rich is imported here.
 
         Args:
-            width (int | None): The width to wrap at; `None` for the terminal's (rich's own reading of it).
+            width (int | None): The width to lay out at; `None` for the terminal's when stdout is one, else `COLUMNS`
+                if it is set, else 80 (the owner, 2026-11-29: a log is the same whatever window it was started
+                from; rich would read the width from stdin or stderr too).
             colour (bool | None): `None` for rich's choice for stdout (a terminal or not, `NO_COLOR`,
-                `FORCE_COLOR`); `False` for plain text (the tests); `True` to force it.
+                `FORCE_COLOR`); `False` for plain text (the tests); `True` to force it. The boxes go with it: drawn
+                for a terminal (`True`, or `None` on one), never for plain text.
 
         Returns:
             str: The help, ending in a newline, ready for `print(..., end = "")`.
         """
-        raise NotImplementedError("PLAN_function_app.md, M5")
+        #* rich only here: a command that runs never pays for it (PLAN_cli.md, "Dependencies").
+        from io import StringIO
+        import os
+        from rich.console import Console
+        from rich.box import ROUNDED
+        from rich.padding import Padding
+        from rich.panel import Panel
+        from rich.table import Table
+        from rich.text import Text
+
+        #* What stdout is (a terminal, its width, NO_COLOR) is rich's reading of it; the help is drawn into a buffer.
+        probe = Console() if width is None or colour is None else None
+        system: Any                                         # rich's names: "standard", "truecolor", ... or None
+        if colour is None and probe is not None:
+            terminal, system, no_colour = probe.is_terminal, probe.color_system, probe.no_color
+        else:
+            terminal, system, no_colour = bool(colour), "standard" if colour else None, not colour
+        if width is None and probe is not None:
+            columns = os.environ.get("COLUMNS", "")
+            width = probe.width if probe.is_terminal else int(columns) if columns.isdigit() and int(columns) > 0 else 80
+        buffer = StringIO()
+        console = Console(
+            file = buffer,
+            width = width if width is not None else 80,
+            force_terminal = terminal,
+            color_system = system,
+            no_color = no_colour,
+            highlight = False,
+            markup = False,
+            emoji = False,
+            soft_wrap = False,
+            legacy_windows = False,
+            )
+
+        def styled(text: str, /) -> Text:
+            #* Typed as shown (a flag) in one style, a value to put in its place (<...>) in another. A <...> is
+            #* never split by a wrap.
+            result = Text(re.sub(r"<[^>]*>", lambda match: match.group().replace(" ", _KEEP), text))
+            result.highlight_regex(r"<[^>]*>", _STYLE_VALUE)
+            result.highlight_regex(r"(?<![\w<-])--?[A-Za-z][\w-]*", _STYLE_TYPED)
+            return result
+
+        def rows(entries: tuple[HelpRow, ...], /) -> Table:
+            table = Table.grid(padding = (0, 2))
+            table.add_column(no_wrap = True)
+            table.add_column(no_wrap = True)
+            table.add_column(ratio = 1)
+            for row in entries:
+                about = Text(row.doc)
+                if row.required:
+                    about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
+                elif row.default:
+                    about.append((" " if row.doc else "") + f"(default:{_KEEP}{row.default})", style = _STYLE_NOTE)
+                table.add_row(styled(row.name), Text(row.wording, style = _STYLE_WORDING), about)
+            return table
+
+        #* The width decides (the owner, 2026-11-29): every flag on the line while it fits, else [flags].
+        usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
+        #* Two columns: a usage line too long even so wraps under itself, not under "usage:".
+        line = Table.grid(padding = (0, 1))
+        line.add_column(no_wrap = True)
+        line.add_column(ratio = 1)
+        line.add_row(Text("usage:", style = _STYLE_HEADING), styled(usage))
+        console.print(line)
+        for paragraph in (self.summary, self.description):
+            if paragraph:
+                console.print()
+                console.print(Text(paragraph))
+        for heading, entries in (("Arguments", self.positionals), ("Flags", self.flags)):
+            if not entries:
+                continue
+            console.print()
+            if terminal:
+                #* Boxed on a terminal only (the owner, 2026-11-29): in a log, a pipe or a pasted help, the box's
+                #* characters are noise, so there the heading stands alone, as colour is off there too.
+                console.print(
+                    Panel(
+                        rows(entries),
+                        title = Text(heading, style = _STYLE_HEADING),
+                        title_align = "left",
+                        box = ROUNDED,
+                        border_style = _STYLE_BORDER,
+                        padding = (0, 1),
+                        )
+                    )
+            else:
+                console.print(Text(heading, style = _STYLE_HEADING))
+                console.print(Padding(rows(entries), (0, 0, 0, 2)))
+        for section in self.sections:
+            console.print()
+            if section.title:
+                console.print(Text(section.title, style = _STYLE_HEADING))
+            indent = "  " if section.title else ""
+            if section.verbatim:
+                #* Never wrapped nor cut, however narrow: a command line in an example stays copyable.
+                for text_line in _example_lines(section.text, coloured = console.color_system is not None):
+                    console.print(Text(indent) + text_line, soft_wrap = True)
+            else:
+                console.print(Padding(Text(section.text), (0, 0, 0, len(indent))))
+        #* A table pads its cells with spaces: none is left at the end of a line. The kept spaces are spaces again.
+        return "".join(line.rstrip(" ").replace(_KEEP, " ") + "\n" for line in buffer.getvalue().splitlines())
 
 
 def get_help_display(spec: CommandSpec, /, *, program: str) -> HelpDisplay:
@@ -93,98 +245,517 @@ def get_help_display(spec: CommandSpec, /, *, program: str) -> HelpDisplay:
     Returns:
         HelpDisplay: The help, every part worded.
     """
-    raise NotImplementedError("PLAN_function_app.md, M5")
+    summary, description, sections = _docstring_parts(spec.doc)
+    aliases = _named_aliases(spec)
+    return HelpDisplay(
+        usage = _usage_line(spec, program, every_flag = True, aliases = aliases),
+        usage_short = _usage_line(spec, program, every_flag = False, aliases = aliases),
+        summary = summary,
+        description = description,
+        positionals = tuple(_positional_row(positional, aliases = aliases) for positional in spec.positionals),
+        flags = tuple(_flag_row(flag, aliases = aliases) for flag in spec.flags),
+        sections = sections,
+        )
 
 
-def _usage_line(spec: CommandSpec, program: str, /) -> str:
+#* Named Annotated types the help can call by their name, as (name, the Annotated object), in the order looked up.
+type Aliases = tuple[tuple[str, object], ...]
+
+
+def _named_aliases(spec: CommandSpec, /) -> Aliases:
     """
-    The usage line after `usage: `: `mycli NAME [TIMES] [EXTRA...] --token TOKEN [flags]`.
+    The names an `Annotated` type of the command may go by (`PositiveInt`, an app's own `Count = Annotated[int,
+    Check(...)]`): an `Annotated` object doesn't hold the name it was given, so it is looked up where it can be
+    named, the command's own module first (an alias it defines or imports, under the name it uses), then
+    `enforced.data_types`. A private name is never one.
 
-    Outside brackets is what must be typed, inside what can be left out: a required positional by name in capitals,
-    an optional one in brackets, a variadic one as `[EXTRA...]`, each required flag by its form and its value's name,
-    then `[flags]` for the flags left, if any.
+    Args:
+        spec (CommandSpec): The command.
+
+    Returns:
+        Aliases: Every public name bound to an `Annotated` object there.
+    """
+    scopes = [getattr(inspect.unwrap(spec.target), "__globals__", {}), vars(enforced.data_types)]
+    return tuple(
+        (name, value)
+        for scope in scopes
+        for name, value in scope.items()
+        if not name.startswith("_") and get_origin(value) is Annotated
+        )
+
+
+def _usage_line(spec: CommandSpec, program: str, /, *, every_flag: bool, aliases: Aliases = ()) -> str:
+    """
+    The usage line after `usage: `, in kremy's own form (the owner, 2026-11-29): no dash means a value goes there,
+    a dash is typed as shown, brackets are what can be left out.
+
+    A positional keeps its place: `<name: text>`, `[<times: int>]`, `[<extra: text>...]`. A flag as typed:
+    `--token <text>`, `[--times <int>]`, `[--loud]`, `[--tag <text>]...`. With `every_flag` False, only the
+    required flags are listed, and `[flags]` stands for the others.
 
     Args:
         spec (CommandSpec): The command.
         program (str): The program's name.
+        every_flag (bool): List every flag, or the required ones and `[flags]`.
+        aliases (Aliases): The names its `Annotated` types go by (`_named_aliases`).
 
     Returns:
         str: The usage line.
     """
-    raise NotImplementedError("PLAN_function_app.md, M5")
+    words = [program]
+    for positional in spec.positionals:
+        wording = _generate_type_repr(positional.annotation, short = True, aliases = aliases)
+        token = f"<{_shown_name(positional.name)}: {wording}>"
+        if positional.variadic:
+            words.append(f"[{token}...]")
+        elif positional.default is REQUIRED:
+            words.append(token)
+        else:
+            words.append(f"[{token}]")
+    left_out = False
+    for flag in spec.flags:
+        if flag.default is not REQUIRED and not every_flag:
+            left_out = True
+            continue
+        words.append(_flag_usage(flag, aliases = aliases))
+    if left_out:
+        words.append("[flags]")
+    return " ".join(words)
 
 
-def _description_parts(doc: str, /) -> tuple[str, str]:
+def _flag_usage(flag: Flag, /, *, aliases: Aliases = ()) -> str:
     """
-    The help's part of a docstring: its first paragraph (the summary) and the paragraphs after it, up to the first
-    section header (`Args:`, `Returns:`, `Raises:`, `Example:`, ... : a line ending in `:` at the docstring's own
-    indent). Nothing after the first section is help.
+    A flag in the usage line, as typed: `[--loud]`, `--token <text>`, `[--times <int>]`, `[--tag <text>]...` (a list
+    is repeated), `--tag <text>...` for a required list.
+
+    Args:
+        flag (Flag): From the spec.
+        aliases (Aliases): The names its `Annotated` types go by.
+    """
+    if flag.kind == "switch":
+        return f"[{flag.form}]"
+    typed = f"{flag.form} <{_generate_type_repr(flag.annotation, short = True, aliases = aliases)}>"
+    repeated = "..." if flag.kind == "list" else ""
+    return f"{typed}{repeated}" if flag.default is REQUIRED else f"[{typed}]{repeated}"
+
+
+def _shown_name(name: str, /) -> str:
+    """A parameter's name as the help shows it: one trailing `_` dropped, as in its form (`from_` is `from`)."""
+    return name[:-1] if name.endswith("_") and len(name) > 1 else name
+
+
+def _docstring_parts(doc: str, /) -> tuple[str, str, tuple[HelpSection, ...]]:
+    """
+    The help's parts of a docstring: all of it but `Args:` (the owner, 2026-11-29).
+
+    The first paragraph is the summary; the paragraphs after it, up to the first section, the description. A section
+    starts at a known Google heading at the margin (`Returns:`, `Example:`, ...: "Run it like this:" stays text) and
+    runs to the next line at the margin; text at the margin after a section is a section with no title. A paragraph
+    at the margin is joined into one line (rich wraps it to the width); one with indented lines is kept as written.
 
     Args:
         doc (str): A cleaned docstring (`CommandSpec.doc`), or empty.
 
     Returns:
-        tuple[str, str]: The summary and the description, each empty when there is none.
+        tuple[str, str, tuple[HelpSection, ...]]: The summary, the description, the sections; each empty when
+            there is none.
     """
-    raise NotImplementedError("PLAN_function_app.md, M5")
+    head: list[str] = []
+    parts: list[tuple[str, list[str]]] = []
+    for line in doc.splitlines():
+        heading = line.rstrip()[:-1] if line.rstrip().endswith(":") and _indent(line) == 0 else ""
+        if heading in _SECTION_HEADINGS:
+            parts.append((heading, []))
+        elif not parts:
+            head.append(line)
+        else:
+            #* Back at the margin after a section: text of its own, shown in its place with no heading.
+            if line.strip() and _indent(line) == 0 and parts[-1][0]:
+                parts.append(("", []))
+            parts[-1][1].append(line)
+    paragraphs = _paragraphs(head)
+    sections: list[HelpSection] = []
+    for title, lines in parts:
+        if title in ARG_HEADINGS:
+            continue                                        # its entries are the rows' docs
+        verbatim = title in _VERBATIM_HEADINGS
+        body = textwrap.dedent("\n".join(lines)).strip("\n")
+        text = body.rstrip() if verbatim else "\n\n".join(_paragraphs(body.splitlines()))
+        if text:
+            sections.append(HelpSection(title = title, text = text, verbatim = verbatim))
+    return (
+        paragraphs[0] if paragraphs else "",
+        "\n\n".join(paragraphs[1:]),
+        tuple(sections),
+        )
 
 
-def _positional_row(positional: Positional, /) -> HelpRow:
+#* A space rich never wraps at, turned back into a space once the help is drawn: a character of one cell that isn't
+#* whitespace (rich wraps at a no-break space too), from Unicode's private use, never in a help's own text.
+_KEEP: Final = "\ue000"
+_STYLE_HEADING: Final = "bold"
+_STYLE_TYPED: Final = "bold cyan"
+_STYLE_VALUE: Final = "green"
+_STYLE_WORDING: Final = "yellow"
+_STYLE_NOTE: Final = "dim"
+_STYLE_BORDER: Final = "dim"
+_STYLE_PROMPT: Final = "magenta"
+#* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).
+_PROMPT: Final = re.compile(r"(\s*)(>>>|\.\.\.)(?: (.*))?")
+
+
+def _example_lines(text: str, /, *, coloured: bool) -> "list[Text]":     # quoted: 3.13 reads it at once, and rich waits
     """
-    A positional's row: its name in capitals (`EXTRA...` for a variadic one), its wording, its default, its doc.
+    An example's lines, as written, with Python's prompts in purple and the code after them highlighted as Python
+    (the owner, 2026-11-29); any other line as it is. Only the colour changes: the text is the same, so it stays
+    copyable. `...` is a prompt only after a prompt (`>>>` or `...`): in a doctest's output it stands for "anything".
+
+    Args:
+        text (str): The example section's text.
+        coloured (bool): Colour is on; off, no line is highlighted (nor is pygments imported).
+
+    Returns:
+        list[Text]: One rich `Text` per line.
+    """
+    from rich.text import Text
+
+    if not coloured:
+        return [Text(line) for line in text.splitlines()]
+    from rich.syntax import Syntax
+    python = Syntax("", "python", theme = "ansi_dark")
+    lines: list[Text] = []
+    prompted = False
+    for line in text.splitlines():
+        match = _PROMPT.fullmatch(line)
+        if match is None or (match.group(2) == "..." and not prompted):
+            lines.append(Text(line))
+            prompted = False
+            continue
+        margin, prompt, code = match.groups()
+        highlighted = python.highlight(code or "")
+        highlighted.style = ""                                  # no background of its own
+        highlighted.rstrip()
+        space = Text(" " if code is not None else "")
+        lines.append(Text(margin) + Text(prompt, style = _STYLE_PROMPT) + space + highlighted)
+        prompted = True
+    return lines
+
+
+#* Google style's section headings (a line at the margin ending in `:`); any other such line is text.
+_SECTION_HEADINGS: Final = frozenset({
+    *ARG_HEADINGS, "Attributes", "Example", "Examples", "Keyword Args", "Keyword Arguments", "Methods", "Note",
+    "Notes", "Other Parameters", "Raises", "References", "Return", "Returns", "See Also", "Todo", "Warning",
+    "Warnings", "Warns", "Yield", "Yields",
+    })
+#* Shown as written: a command line in an example must stay copyable.
+_VERBATIM_HEADINGS: Final = frozenset({"Example", "Examples"})
+
+
+def _paragraphs(lines: Iterable[str], /) -> list[str]:
+    """
+    Lines split at blank ones into paragraphs: one whose lines are all at the margin joined into one line (rich
+    wraps it), one with an indented line kept as written (a list, a code block).
+
+    Args:
+        lines (Iterable[str]): Lines at their own margin.
+    """
+    paragraphs: list[list[str]] = [[]]
+    for line in lines:
+        if line.strip():
+            paragraphs[-1].append(line.rstrip())
+        elif paragraphs[-1]:
+            paragraphs.append([])
+    return [
+        " ".join(part.strip() for part in paragraph) if all(_indent(part) == 0 for part in paragraph)
+        else "\n".join(paragraph)
+        for paragraph in paragraphs if paragraph
+        ]
+
+
+def _positional_row(positional: Positional, /, *, aliases: Aliases = ()) -> HelpRow:
+    """
+    A positional's row: `<name>, --name` (or `<name>` by place only, `<extra>...` for `*args`), its wording, its
+    default, its doc.
 
     Args:
         positional (Positional): From the spec.
+        aliases (Aliases): The names its `Annotated` types go by.
 
     Returns:
         HelpRow: The row.
     """
-    raise NotImplementedError("PLAN_function_app.md, M5")
+    shown = f"<{_shown_name(positional.name)}>" + ("..." if positional.variadic else "")
+    return HelpRow(
+        name = f"{shown}, {positional.form}" if positional.form else shown,
+        wording = _generate_type_repr(positional.annotation, aliases = aliases),
+        default = _default_type_repr(positional.annotation, positional.default),
+        required = positional.default is REQUIRED and not positional.variadic,
+        doc = positional.doc,
+        )
 
 
-def _flag_row(flag: Flag, /) -> HelpRow:
+def _flag_row(flag: Flag, /, *, aliases: Aliases = ()) -> HelpRow:
     """
     A flag's row: its form (`--dry-run`; the `--dry_run` spelling is accepted, not shown), its wording (empty for a
     switch, `repeatable ...` for a list), its default, its doc.
 
     Args:
         flag (Flag): From the spec.
+        aliases (Aliases): The names its `Annotated` types go by.
 
     Returns:
         HelpRow: The row.
     """
-    raise NotImplementedError("PLAN_function_app.md, M5")
+    wording = "" if flag.kind == "switch" else _generate_type_repr(flag.annotation, aliases = aliases)
+    return HelpRow(
+        name = flag.form,
+        wording = f"repeatable {wording}" if flag.kind == "list" else wording,
+        #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
+        default = "" if flag.kind == "switch" else _default_type_repr(flag.annotation, flag.default),
+        required = flag.default is REQUIRED,
+        doc = flag.doc,
+        )
 
 
-def _type_wording(annotation: object, /) -> str:
+def _generate_type_repr(annotation: object, /, *, short: bool = False, aliases: Aliases = ()) -> str:
     """
-    A type as the user meets it, from kremy's one table (`PLAN_cli.md`, "The help message"): `str` and no
-    annotation -> `text`, `int` -> `int`, `float` -> `number`, `bool` -> `yes | no`, `Path` -> `a path`, `Port` ->
-    `a port (1-65535)`, `timedelta` -> `a duration (30s, 5m, 1h30m)`, `date` -> `a date (2026-10-17)`, a `Literal`'s or
-    an `Enum`'s values listed (`json | toml | yaml`), `X | None` as `X`, `Annotated[X, ...]` as `X`, a list, set or
-    tuple of `X` as `X` (the row adds `repeatable`), a bare `list` as `text`. A class it doesn't know: its name, never
-    its module.
+    The wording for a type, as the user sees it.
+
+    Type Table:
+        * `str` and no annotation -> `text`
+        * `int` -> `int`
+        * `float` -> `any number`
+        * `bool` -> `True | False | yes | no`
+        * `Path` -> `a path`
+        * `timedelta` -> `a duration (30s, 5m, 1h30m)`,
+        * `date` -> `a date (2026-10-17)`,
+        * `enforced.data_types.SecretStr` -> `any text`
+        * `enforced.data_types.Port` -> `a port (1-65535)`
+        * `Literal`'s or an `Enum`'s values listed (`json | toml | yaml`)
+
+    **The real type is shown**: a type with a check, by its name and what it is typed as. A
+    named `Annotated` (`PositiveInt`, an app's `type Count = Annotated[int, ...]` or `Count = Annotated[...]`) is
+    `PositiveInt[int]`; an `Annotated` with no name is its type (`Annotated[str, "a note"]` is `text`). A `TypeModel`
+    the table doesn't word, enforced's or the app's own, is `Email[text]`, by the builtin it is made from; a
+    `Transform` is `Seconds[int]`, by what it takes. Any other class: its name, never its module.
 
     Args:
         annotation (object): The parameter's annotation, or `UNANNOTATED`.
+        short (bool): The usage line's form: one word where the table's is long (`port`, `duration`), values
+            joined with `|` alone (`json|toml`).
+        aliases (Aliases): The names an `Annotated` type may go by (`_named_aliases`).
 
     Returns:
-        str: The wording.
+        str: The human-readable representation of the type.
+            Will return `value` for any type kremy doesn't have a specific wording for that is not a class.
     """
-    raise NotImplementedError("PLAN_function_app.md, M5")
+
+    def format_annotation(inner: object, /) -> str:
+        return _generate_type_repr(inner, short = short, aliases = aliases)
+
+    #* Handle unannotated and Any types first. Handle aliases as well.
+    join = "|" if short else " | "
+    if annotation is UNANNOTATED or annotation is Any:
+        return "text"
+    if isinstance(annotation, TypeAliasType):
+        value = annotation.__value__
+        if get_origin(value) is Annotated:
+            return f"{annotation.__name__}[{format_annotation(get_args(value)[0])}]"
+        return format_annotation(value)
+
+    #* Handle generic aliases and special typing constructs.
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        #* By identity first: the alias the app wrote; an equal one (the same type and checks) after.
+        name = next((name for name, value in aliases if value is annotation), None)
+        name = name or next((name for name, value in aliases if value == annotation), None)
+        inner = format_annotation(get_args(annotation)[0])
+        return f"{name}[{inner}]" if name else inner
+    if origin in (Union, UnionType):
+        words = [format_annotation(member) for member in get_args(annotation) if member is not type(None)]
+        return join.join(dict.fromkeys(words))                   # once each, in order
+    if origin is Literal:
+        return join.join(str(value) for value in get_args(annotation))
+    if origin in (list, set, frozenset, tuple):
+        items = get_args(annotation)
+        return format_annotation(items[0] if items else str)
+    if annotation in (list, set, frozenset, tuple):
+        return "text"
+    if annotation in _TYPE_WORDS:
+        return _TYPE_WORDS[annotation][0 if short else 1]
+    if isinstance(annotation, type):
+        if issubclass(annotation, Enum):
+            return join.join(str(member.value) for member in annotation)
+        if issubclass(annotation, SecretStr):
+            return _TYPE_WORDS[SecretStr][0 if short else 1]
+        if issubclass(annotation, _TYPE_MODEL):
+            base = _typemodel_base(annotation)
+            return f"{annotation.__name__}[{format_annotation(base)}]" if base is not None else annotation.__name__
+        if issubclass(annotation, Transform):
+            taken = _transform_input(annotation)
+            return f"{annotation.__name__}[{format_annotation(taken)}]" if taken is not None else annotation.__name__
+        return annotation.__name__
+
+    #* Something that is no class (a generic alias kremy doesn't know): never its repr.
+    return "value"
 
 
-def _default_wording(annotation: object, default: object, /) -> str:
+#* TypeModel as a class to test against: a type checker reads enforced's name as the model's type variable.
+_TYPE_MODEL: Final[type] = TypeModel  # type: ignore[assignment]
+
+
+def _typemodel_base(model: type, /) -> type | None:
     """
-    A default as it would be typed: `str()` for the common types (`1`, `0.5`, `eu`), an `Enum` member's value, a
-    duration or a date in the form the parser takes (`5m`, not `datetime.timedelta(seconds=300)`); empty for
-    `REQUIRED`, `None`, a switch's `False`, and anything holding a `SecretStr` (its value is never shown).
+    The builtin a `TypeModel` is made from, what the user types (`str` for `Email` and for a subclass of it, `int`
+    for `Port`): the first class of its MRO that is no `TypeModel` and no part of `typing`'s machinery.
 
     Args:
-        annotation (object): The parameter's annotation (what decides how the default is written).
+        model (type): A `TypeModel` subclass.
+    """
+    return next(
+        (
+            base for base in model.__mro__
+            if not issubclass(base, _TYPE_MODEL) and base.__module__ != "typing" and base is not object
+            ),
+        None,
+        )
+
+
+def _transform_input(transform: type, /) -> object | None:
+    """
+    What a `Transform[In, Out]` takes, what the user types (`int` for `Seconds(Transform[int, int])`), from the first
+    class of its MRO that names `Transform[...]` as a base.
+
+    Args:
+        transform (type): A `Transform` subclass.
+    """
+    for klass in transform.__mro__:
+        for base in getattr(klass, "__orig_bases__", ()):
+            if get_origin(base) is Transform and get_args(base):
+                return get_args(base)[0]
+    return None
+
+
+#* kremy's table of types as the user meets them (the owner, 2026-11-29): (the usage line's, the rows').
+_TYPE_WORDS: Final[dict[object, tuple[str, str]]] = {
+    str: ("text", "text"),
+    int: ("int", "int"),
+    float: ("number", "number"),
+    bool: ("True|False|yes|no", "True | False | yes | no"),       # the owner, 2026-11-29: both ways it is typed
+    Path: ("path", "a path"),
+    Port: ("port", "a port (1-65535)"),
+    timedelta: ("duration", "a duration (30s, 5m, 1h30m)"),
+    date: ("date", "a date (2026-10-17)"),
+    datetime: ("datetime", "a date and time (2026-10-17T09:30)"),
+    SecretStr: ("secret", "secret text"),
+    }
+
+
+def _default_type_repr(annotation: object, default: object, /) -> str:
+    """
+    A default as it would be typed: `str()` for the common types (`1`, `0.5`, `eu`), an `Enum` member's value, a
+    duration in the form the parser takes (`5m`, `1h30m`, never `datetime.timedelta(seconds=300)`), a date in ISO
+    form, a list's items joined with `, `; empty for `REQUIRED`, `None`, the empty text or list, anything
+    holding a `SecretStr`, and an object with no `__str__` of its own (its `repr` would leak).
+
+    Args:
+        annotation (object): The parameter's annotation (a secret's default is never shown).
         default (object): Its default, or `REQUIRED`.
 
     Returns:
         str: The default as typed, or empty.
     """
-    raise NotImplementedError("PLAN_function_app.md, M5")
+    if _is_secret(annotation) or isinstance(default, SecretStr):  # secrets are never shown
+        return ""
+    else:
+        return _default_wording_strategy(default)
+
+
+@dispatch
+def _default_wording_strategy(default: Any) -> str:     # Base case
+    """
+    A default as it would be typed, by its type: one version per type, chosen by `enforced.dispatch`.
+
+    The versions registered below write a default by its base type's own writer, since a subclass's `str()` may be
+    its repr (a `TypeModel`'s: `Port(8080)`): `str` and `int` and `float` as their builtins do, a `bool` as
+    `True` / `False`, an `Enum` by its value (what enforced reads), a duration as enforced reads one (`1m30s`), a
+    date or a datetime in ISO form, a `Path` with `/`, a list, tuple or set by its items joined with `, ` (a set's
+    sorted). dispatch matches strictly, by enforced's rules: a `bool` is no `int` and a `datetime` no `date`, so
+    each is named where it is meant.
+
+    This one, the base, takes whatever no version above fits: its `str()`, or nothing for an object with no
+    `__str__` of its own, whose `str()` would be its repr (a dataclass's too): nothing is better than a Python object
+    in the help. `REQUIRED`, `None`, the empty text and secrets never reach here (`_default_wording`).
+
+    Args:
+        default (Any): The parameter's default.
+
+    Returns:
+        str: The default as typed, or empty.
+    """
+    if type(default).__str__ is object.__str__ \
+        or default is REQUIRED \
+        or default is None \
+        or default == "":
+        return ""
+    else:
+        return str(default)
+
+@_default_wording_strategy.register
+def _(default: str) -> str:
+    return str.__str__(default)
+
+@_default_wording_strategy.register
+def _(default: int) -> str:
+    return int.__repr__(default)
+
+@_default_wording_strategy.register
+def _(default: float) -> str:
+    return float.__repr__(default)
+
+@_default_wording_strategy.register
+def _(default: bool) -> str:
+    return str(default)
+
+@_default_wording_strategy.register
+def _(default: Enum) -> str:
+    return str(default.value)
+
+@_default_wording_strategy.register
+def _(default: timedelta) -> str:
+    return _duration_wording(default)
+
+@_default_wording_strategy.register
+def _(default: date | datetime) -> str:
+    #* Both named: to enforced a datetime is no date (strict, as a bool is no int), so date alone would miss it.
+    return default.isoformat()
+
+@_default_wording_strategy.register
+def _(default: Path) -> str:
+    return default.as_posix()
+
+@_default_wording_strategy.register
+def _(default: list | tuple | set | frozenset) -> str:
+    items = sorted(default, key = str) if isinstance(default, (set, frozenset)) else list(default)
+    return ", ".join(word for item in items if (word := _default_type_repr(Any, item)))
+
+
+def _duration_wording(duration: timedelta, /) -> str:
+    """
+    A duration as enforced reads one: `1d2h30m`, `90s` is `1m30s`, `1.5s`, `0s`; a negative one with its `-`.
+
+    Args:
+        duration (timedelta): The default.
+    """
+    sign = "-" if duration < timedelta(0) else ""
+    duration = abs(duration)
+    hours, rest = divmod(duration.seconds, 3600)
+    minutes, seconds = divmod(rest, 60)
+    second_text = f"{seconds}.{duration.microseconds:06d}".rstrip("0") if duration.microseconds else str(seconds)
+    parts = [
+        f"{duration.days}d" if duration.days else "",
+        f"{hours}h" if hours else "",
+        f"{minutes}m" if minutes else "",
+        f"{second_text}s" if seconds or duration.microseconds else "",
+        ]
+    return sign + ("".join(parts) or "0s")

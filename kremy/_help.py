@@ -8,7 +8,7 @@ not the spec: tests assert on its fields without rendering it, and `render()` on
 `PLAN_function_app.md`, M5; `PLAN_cli.md`, "The help message", "Displays".
 """
 from ._bind import _is_secret
-from ._spec import ARG_HEADINGS, REQUIRED, UNANNOTATED, CommandSpec, Flag, Positional, _indent
+from ._spec import ARG_HEADINGS, REQUIRED, UNANNOTATED, AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, _indent
 from typing import (
     Annotated,
     Any,
@@ -31,6 +31,7 @@ from enforced.data_types import Port, SecretStr
 import enforced.data_types
 import inspect
 import re
+import sys
 import textwrap
 
 if TYPE_CHECKING:
@@ -62,12 +63,15 @@ class HelpRow:
             one, `None`, a switch (always off until typed), an empty text or list, a `SecretStr`.
         required (bool): It must be typed: a positional with no default, a keyword-only parameter with no default.
         doc (str): Its entry in the docstring's `Args:` section, or empty.
+        plugin (str): For a command or group that is a plugin, its distribution, shown after the doc in brackets,
+            underlined (`(mycli_cache)`); empty otherwise.
     """
     name: str
     wording: str
     default: str
     required: bool
     doc: str
+    plugin: str = ""
 
 
 @dataclass(frozen = True, slots = True)
@@ -102,8 +106,13 @@ class HelpDisplay:
         summary (str): The docstring's first paragraph, or empty.
         description (str): The docstring's other paragraphs before its first section, or empty.
         positionals (tuple[HelpRow, ...]): In the order they are typed.
-        flags (tuple[HelpRow, ...]): In the order they are declared (a class app groups them by owner, later).
+        flags (tuple[HelpRow, ...]): The command's own flags (or a group's), in the order they are declared.
         sections (tuple[HelpSection, ...]): Every other part of the docstring, in its order, `Args:` left out.
+        commands (tuple[HelpRow, ...]): For the app or a group, what can be typed next: each command and group, its
+            name and its summary (`Commands`).
+        flag_groups (tuple[tuple[str, tuple[HelpRow, ...]], ...]): For a class app, the flags of the classes along the
+            path after the command's own, the innermost first, each under its heading (`deploy flags`, `Global
+            flags`; PLAN_classes.md, question 6).
         exit_code (int): 0, the run asked for help and got it.
     """
     usage: str
@@ -113,6 +122,8 @@ class HelpDisplay:
     positionals: tuple[HelpRow, ...]
     flags: tuple[HelpRow, ...]
     sections: tuple[HelpSection, ...] = ()
+    commands: tuple[HelpRow, ...] = ()
+    flag_groups: tuple[tuple[str, tuple[HelpRow, ...]], ...] = ()
     exit_code: int = field(default = 0, init = False)
 
     def render(self, /, *, width: int | None = None, colour: bool | None = None) -> str:
@@ -150,6 +161,10 @@ class HelpDisplay:
             table.add_column(ratio = 1)
             for row in entries:
                 about = Text(row.doc)
+                if row.plugin:
+                    about.append(" (" if row.doc else "(")
+                    about.append(row.plugin, style = _STYLE_PLUGIN)
+                    about.append(")")
                 if row.required:
                     about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
                 elif row.default:
@@ -164,7 +179,13 @@ class HelpDisplay:
             if paragraph:
                 console.print()
                 console.print(Text(paragraph))
-        for heading, entries in (("Arguments", self.positionals), ("Flags", self.flags)):
+        tables = (
+            ("Arguments", self.positionals),
+            ("Commands", self.commands),
+            ("Flags", self.flags),
+            *self.flag_groups,
+            )
+        for heading, entries in tables:
             if not entries:
                 continue
             console.print()
@@ -287,36 +308,118 @@ def _drawn(buffer: "StringIO", /) -> str:
     return "".join(line.rstrip(" ").replace(_KEEP, " ") + "\n" for line in buffer.getvalue().splitlines())
 
 
-def get_help_display(spec: CommandSpec, /, *, program: str) -> HelpDisplay:
+def get_help_display(spec: Node, /, *, program: str, version: bool = False) -> HelpDisplay:
     """
-    Word a command's help from its spec.
+    Word the help of what a line reached: a command, or for a class app the app or a group.
+
+    A command's flags are grouped by owner, its own first (`Flags`), then each class's along its path, the innermost
+    first (`deploy flags`, `Global flags`); the app's and a group's help list what can be typed next (`Commands`).
 
     Args:
-        spec (CommandSpec): The command, as `Main` built it.
+        spec (Node): The command, the group or the app, as `Main` built it.
         program (str): The program's name as the user types it (`program_name()`, or the function's name when `sys`
             can't tell).
+        version (bool): The app has a version: `--version` is listed with the flags typed anywhere (a function
+            app's `Flags`, a class app's `Global flags`).
 
     Returns:
         HelpDisplay: The help, every part worded.
     """
     summary, description, sections = _docstring_parts(spec.doc)
     aliases = _named_aliases(spec)
+    own, groups = _flags_by_owner(spec)
+
+    def rows(flags: Iterable[Flag], /) -> tuple[HelpRow, ...]:
+        return tuple(_flag_row(flag, aliases = aliases) for flag in flags)
+
+    own_rows = rows(own)
+    group_rows = [(heading, rows(flags)) for heading, flags in groups]
+    if version:
+        if spec.layers or isinstance(spec, AppSpec):
+            found = next((index for index, (heading, _) in enumerate(group_rows) if heading == "Global flags"), None)
+            if found is None:
+                group_rows.append(("Global flags", (_VERSION_ROW,)))
+            else:
+                group_rows[found] = ("Global flags", (*group_rows[found][1], _VERSION_ROW))
+        else:
+            own_rows = (*own_rows, _VERSION_ROW)
     return HelpDisplay(
         usage = _usage_line(spec, program, every_flag = True, aliases = aliases),
         usage_short = _usage_line(spec, program, every_flag = False, aliases = aliases),
         summary = summary,
         description = description,
         positionals = tuple(_positional_row(positional, aliases = aliases) for positional in spec.positionals),
-        flags = tuple(_flag_row(flag, aliases = aliases) for flag in spec.flags),
+        flags = own_rows,
         sections = sections,
+        commands = _command_rows(spec),
+        flag_groups = tuple((heading, entries) for heading, entries in group_rows if entries),
         )
+
+
+#* `--version`, when the app has one (`Main(..., version = ...)`): kremy's, typed alone, anywhere.
+_VERSION_ROW: Final = HelpRow(name = "--version", wording = "", default = "", required = False, doc = "Print the version.")
+
+
+def _flags_by_owner(spec: Node, /) -> tuple[tuple[Flag, ...], list[tuple[str, tuple[Flag, ...]]]]:
+    """
+    A path's flags split by owner (`PLAN_classes.md`, question 6): the command's own (its parameters, a command
+    class's attributes; a group's own for a group), then each class's along the path, the innermost first, under its
+    heading: `Global flags` for the app's, `deploy flags` for a group's (its name as typed).
+
+    Args:
+        spec (Node): The command, the group or the app.
+
+    Returns:
+        tuple: The own flags, and the other groups as (heading, flags).
+    """
+    if isinstance(spec, AppSpec):
+        return (), [("Global flags", spec.flags)]
+    if not spec.layers:
+        return spec.flags, []                           # a function app: every flag is its own
+    from ._classes import Command
+    app_class, inner = spec.layers[0].cls, spec.layers[-1].cls
+    own_class = inner if isinstance(spec, GroupSpec) or issubclass(inner, Command) else None
+    own = tuple(flag for flag in spec.flags if flag.of_class is None or flag.of_class is own_class)
+    groups: list[tuple[str, tuple[Flag, ...]]] = []
+    for layer in reversed(spec.layers):
+        if layer.cls is own_class:
+            continue
+        #* By the name the user types (`deploy flags`, `ship flags` for name = "ship"), never a Python name: the group
+        #* is the first word of the path.
+        heading = "Global flags" if layer.cls is app_class else f"{spec.command_sequence[0]} flags"
+        groups.append((heading, layer.flags))
+    return own, groups
+
+
+def _command_rows(spec: Node, /) -> tuple[HelpRow, ...]:
+    """
+    What can be typed after the app or a group: each command and group by name, with its docstring's summary; a
+    plugin's marked with its distribution (`HelpRow.plugin`: `(mycli_cache)`, the name underlined). None for a command.
+
+    Args:
+        spec (Node): The app, a group, or a command.
+    """
+    if isinstance(spec, CommandSpec):
+        return ()
+    plugins = spec.plugins if isinstance(spec, AppSpec) else {}
+    found: list[HelpRow] = []
+    for name, entry in spec.commands.items():
+        found.append(HelpRow(
+            name = name,
+            wording = "",
+            default = "",
+            required = False,
+            doc = _docstring_parts(entry.doc)[0],
+            plugin = plugins.get(name, ""),
+            ))
+    return tuple(found)
 
 
 #* Named Annotated types the help can call by their name, as (name, the Annotated object), in the order looked up.
 type Aliases = tuple[tuple[str, object], ...]
 
 
-def _named_aliases(spec: CommandSpec, /) -> Aliases:
+def _named_aliases(spec: Node, /) -> Aliases:
     """
     The names an `Annotated` type of the command may go by (`PositiveInt`, an app's own `Count = Annotated[int,
     Check(...)]`): an `Annotated` object doesn't hold the name it was given, so it is looked up where it can be
@@ -324,12 +427,18 @@ def _named_aliases(spec: CommandSpec, /) -> Aliases:
     `enforced.data_types`. A private name is never one.
 
     Args:
-        spec (CommandSpec): The command.
+        spec (Node): The command (for a class app, the modules of the classes along its path too), the group or the
+            app.
 
     Returns:
         Aliases: Every public name bound to an `Annotated` object there.
     """
-    scopes = [getattr(inspect.unwrap(spec.target), "__globals__", {}), vars(enforced.data_types)]
+    target = spec.target
+    scopes = [
+        _module_names(target) if isinstance(target, type) else getattr(inspect.unwrap(target), "__globals__", {}),
+        *(_module_names(layer.cls) for layer in spec.layers),
+        vars(enforced.data_types),
+        ]
     return tuple(
         (name, value)
         for scope in scopes
@@ -338,17 +447,24 @@ def _named_aliases(spec: CommandSpec, /) -> Aliases:
         )
 
 
-def _usage_line(spec: CommandSpec, program: str, /, *, every_flag: bool, aliases: Aliases = ()) -> str:
+def _module_names(cls: type, /) -> dict[str, Any]:
+    """The names of the module a class is defined in; none when it isn't in `sys.modules` (run by `runpy`, say)."""
+    module = sys.modules.get(cls.__module__)
+    return vars(module) if module is not None else {}
+
+
+def _usage_line(spec: Node, program: str, /, *, every_flag: bool, aliases: Aliases = ()) -> str:
     """
     The usage line after `usage: `, in kremy's own form (the owner, 2026-11-29): no dash means a value goes there,
     a dash is typed as shown, brackets are what can be left out.
 
     A positional keeps its place: `<name: text>`, `[<times: int>]`, `[<extra: text>...]`. A flag as typed:
     `--token <text>`, `[--times <int>]`, `[--loud]`, `[--tag <text>]...`. With `every_flag` False, only the
-    required flags are listed, and `[flags]` stands for the others.
+    required flags are listed, and `[flags]` stands for the others. For a class app, the path follows the program
+    (`mycli deploy run <tag: text> ...`); the app or a group is followed by `<command>`, then the flags of its path.
 
     Args:
-        spec (CommandSpec): The command.
+        spec (Node): The command, the group or the app.
         program (str): The program's name.
         every_flag (bool): List every flag, or the required ones and `[flags]`.
         aliases (Aliases): The names its `Annotated` types go by (`_named_aliases`).
@@ -356,7 +472,9 @@ def _usage_line(spec: CommandSpec, program: str, /, *, every_flag: bool, aliases
     Returns:
         str: The usage line.
     """
-    words = [program]
+    words = [program, *spec.command_sequence]
+    if not isinstance(spec, CommandSpec):
+        words.append("<command>")
     for positional in spec.positionals:
         wording = _generate_type_repr(positional.annotation, short = True, aliases = aliases)
         token = f"<{_shown_name(positional.name)}: {wording}>"
@@ -453,6 +571,8 @@ _STYLE_VALUE: Final = "green"
 _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"
+#* A plugin's distribution after its command's doc: underlined (the owner, 2026-12-06), in brackets.
+_STYLE_PLUGIN: Final = "underline"
 #* A doctest's prompt: dim, quieter than what follows it; magenta is the headings' (the owner, 2026-12-06).
 _STYLE_PROMPT: Final = "dim"
 #* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).

@@ -15,6 +15,7 @@ from ._spec import (
     Positional,
     command_key,
     flag_form,
+    forms_of,
     without_trailing_underscore,
     )
 from dataclasses import dataclass, field, replace
@@ -292,6 +293,9 @@ def _read_named(
         int: The place after the flag (and its value).
     """
     at = index - 1
+    #* A fix keeps the form typed: -v stays -v, never --verbose.
+    typed = split_flag_word(word)[0]
+    spellings = typed if typed != entry.form else _flag_spellings(entry)
 
     def problem(kind: ProblemKind, fix: str, /) -> UsageProblem:
         return UsageProblem(
@@ -304,28 +308,28 @@ def _read_named(
 
     if is_switch(entry):
         if value is not None:
-            problems.append(problem("switch_value", _flag_spellings(entry)))
+            problems.append(problem("switch_value", spellings))
         elif entry.name in flags:
-            problems.append(problem("given_twice", _flag_spellings(entry)))
+            problems.append(problem("given_twice", spellings))
         flags[entry.name] = True
         return index
     if value is None:
         #* The next word is the value unless it looks like a flag: --region --verbose is never region "--verbose".
         if index == len(words) or looks_like_flag(words[index]):
-            problems.append(problem("missing_value", f"{entry.form}=VALUE"))
+            problems.append(problem("missing_value", f"{typed}=VALUE"))
             return index
         value = words[index]
         index += 1
     if isinstance(entry, Positional):
         if entry.name in named_positionals:
-            problems.append(problem("given_twice", _flag_spellings(entry)))
+            problems.append(problem("given_twice", spellings))
         named_positionals[entry.name] = value
     elif entry.kind == "list":
         gathered = flags.setdefault(entry.name, [])
         assert isinstance(gathered, list)
         gathered.append(value)
     elif entry.name in flags:
-        problems.append(problem("given_twice", _flag_spellings(entry)))
+        problems.append(problem("given_twice", spellings))
     else:
         flags[entry.name] = value
     return index
@@ -407,7 +411,7 @@ def flag_table(spec: Node, /) -> dict[str, Flag | Positional]:
     can be typed by name.
     """
     named: list[Flag | Positional] = [positional for positional in spec.positionals if positional.form]
-    return {entry.form: entry for entry in (*named, *spec.flags)}
+    return {typed: entry for entry in (*named, *spec.flags) for typed in forms_of(entry)}
 
 
 def split_flag_word(word: str, /) -> tuple[str, str | None]:
@@ -436,6 +440,12 @@ def _flag_spellings(entry: Flag | Positional, /) -> str:
     if len(entry.form) > 2 and as_written != entry.form:
         return f"{entry.form} or {as_written}"
     return entry.form
+
+
+def _with_value(spelling: str, entry: Flag | Positional, word: str, /) -> str:
+    """A spelling with the value typed after `=` in `word` kept, unless the flag is a switch, which takes none."""
+    _, equals, value = word.partition("=")
+    return f"{spelling}={value}" if equals and not is_switch(entry) else spelling
 
 
 def _dash_count_fix(entry: Flag | Positional, word: str, /) -> str:
@@ -477,7 +487,10 @@ def _unknown_flag_problem(
     """
     dashes, name = ("--", form[2:]) if form.startswith("--") else ("-", form[1:])
     if dashes == "--" and len(name) == 1 and f"-{name}" in table:
+        #* --v for -v (a one-letter name, or a short one): the fix is -v, as typed with one dash.
         entry = table[f"-{name}"]
+        if entry.form != f"-{name}":
+            return _Misread(UsageProblem("dash_count", word, spec, fix = _with_value(f"-{name}", entry, word)), entry)
         return _Misread(UsageProblem("dash_count", word, spec, fix = _dash_count_fix(entry, word)), entry)
     if dashes == "-" and len(name) > 1:
         if f"--{name}" in table:
@@ -791,7 +804,7 @@ def _with_flags_before_path(
             flag = next(entry for entry in app.flags if entry.name == name)
             again = next(
                 position for position in range(index, end)
-                if looks_like_flag(words[position]) and split_flag_word(words[position])[0] == flag.form
+                if looks_like_flag(words[position]) and split_flag_word(words[position])[0] in forms_of(flag)
                 )
             problems.append(UsageProblem(
                 kind = "given_twice",
@@ -926,7 +939,7 @@ def _owners_of(app: AppSpec, command: CommandSpec, word: str, /) -> tuple[str, .
     for node in _every_node(app):
         if node is command or isinstance(node, AppSpec):
             continue
-        if any(entry.form == form for entry in _own_entries(node)):
+        if any(form in forms_of(entry) for entry in _own_entries(node)):
             owners.append(" ".join(node.command_sequence))
     return tuple(dict.fromkeys(owners))
 

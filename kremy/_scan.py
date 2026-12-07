@@ -1,13 +1,16 @@
 """
 The scanner: from the words of a command line to what was typed, as text, before any value is read.
 
-A pure function of the spec and argv: no printing, no exit, no enforced, no environment. It stops at the first usage
-problem (after a word it can't place, the rest would be guesswork), and leaves every value as text for enforced.
+A pure function of the spec and argv: no printing, no exit, no enforced, no environment. It reads on past a usage
+problem wherever it knows how many words the problem took, so every problem of a line is reported at once (kremy
+0.1.2, A2); it stops where reading on would be guesswork (a flag it can't place, a word that names no command). It
+leaves every value as text for enforced.
 `PLAN_function_app.md`, M2 (the grammar is `PLAN_cli.md`, "The scanner"): the simplest version that follows the
 grammar, for a command with no path.
 """
 from ._spec import REQUIRED, AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, command_key, flag_form
 from dataclasses import dataclass, field, replace
+from collections.abc import Iterable
 from typing import Final, Literal
 import difflib
 import re
@@ -28,6 +31,7 @@ type FlagText = bool | str | list[str]
 #* only once a class app has words before the command.
 type ProblemKind = Literal[
     "unknown_flag",             # --regoin: not a flag of this command (closest names offered, never a private one)
+    "negated_switch",           # --no-verbose, for the switch --verbose: off unless typed, so the word is left out
     "dash_count",               # --x (one letter takes one dash), -verbose (a word takes two)
     "bundled",                  # -vq: write -v -q
     "glued_value",              # -n5: write -n 5
@@ -95,6 +99,10 @@ class UsageProblem(Exception):
         line (tuple[str, ...]): The whole line to write, as words, when the fix moves a word (`flag_too_early`).
         owners (tuple[str, ...]): For `foreign_flag`, the commands or groups whose flag it is (`deploy`,
             `deploy run`).
+
+    Two more are set by the scanner: `moved`, how many words `flag_too_early` moves (the flag, and its value); and
+    `also`, on the first problem of a line, every problem found after it, in the order typed (kremy 0.1.2, A2): the
+    line raises its first problem, which carries the rest.
     """
     def __init__(
         self,
@@ -118,10 +126,18 @@ class UsageProblem(Exception):
         self.line: tuple[str, ...] = line
         self.owners: tuple[str, ...] = owners
         self.start: int = 0
+        self.moved: int = 0
+        self.also: tuple[UsageProblem, ...] = ()
         return
 
 
-def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
+def scan_commandspec(
+    spec: CommandSpec,
+    argv: list[str],
+    /,
+    *,
+    elsewhere: dict[str, Flag | Positional] | None = None,
+    ) -> ScannedCommand:
     """
     Read a command line against a command's spec.
 
@@ -141,12 +157,15 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
     Args:
         spec (CommandSpec): The command, from `get_function_spec` (later, the one the path reaches).
         argv (list[str]): The words after the program's name.
+        elsewhere (dict[str, Flag | Positional] | None): For a class app's command, every flag the app declares
+            anywhere (`_every_entry`): a flag of another branch is then read past by its own kind, not given up on.
 
     Returns:
         ScannedCommand: The positionals and flags as text, or `help = True`.
 
     Raises:
-        UsageProblem: At the first word the line can't be read past, or when the positionals are too few or too many.
+        UsageProblem: The line's first problem, every other one in its `also`: each word that can't be read, and
+            too few or too many positionals (unless the line was given up on at a flag that is nobody's).
     """
     all_words = list(argv)
     #* Help anywhere before `--` wins: nothing else on the line is read.
@@ -159,9 +178,13 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
     flags: dict[str, FlagText] = {}
     named_positionals: dict[str, str] = {}
     flags_table: dict[str, Flag | Positional] = _create_flag_table(spec)
+    #* Every problem of the line, in the order typed (A2); `stopped` once reading on would be guesswork.
+    problems: list[UsageProblem] = []
+    stopped = False
     only_positionals = False
     index = 0
     while index < len(all_words):
+        at = index
         word: str = all_words[index]
         index += 1
         if word == "--" and not only_positionals:
@@ -176,38 +199,59 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
             #* it has a value, which help never takes.
             if value is None:
                 return ScannedCommand(command_sequence = spec.command_sequence, help = True)
-            raise UsageProblem("help_value", word, spec, fix = form)
+            problems.append(_placed(UsageProblem("help_value", word, spec, fix = form), at))
+            continue
         flag: Flag | Positional | None = flags_table.get(form)
         if flag is None:
-            raise _word_is_not_a_flag_usage_error(spec, word, form, flags_table)
+            problem, meant = _word_is_not_a_flag_usage_error(spec, word, form, flags_table, elsewhere = elsewhere)
+            problems.append(_placed(problem, at))
+            if problem.kind in _ONE_WORD:
+                continue
+            if meant is None or _guessing(problem, meant, form, value, all_words, index, elsewhere):
+                #* Whether the next word is its value can't be known: stop here, never guess.
+                stopped = True
+                break
+            taken = _value_words(meant, value, all_words, index)
+            if isinstance(meant, Positional) and meant in spec.positionals:
+                #* Counted as filled: its fix types it (by name, or in its place), so it is no "too few" as well.
+                named_positionals[meant.name] = all_words[index] if taken else (value or "")
+            index += taken
+            continue
         if isinstance(flag, Flag) and flag.kind == "switch":
             if value is not None:
-                raise UsageProblem("switch_value", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag))
-            if flag.name in flags:
-                raise UsageProblem("given_twice", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag))
+                problems.append(_placed(UsageProblem("switch_value", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag)), at))
+            elif flag.name in flags:
+                problems.append(_placed(UsageProblem("given_twice", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag)), at))
             flags[flag.name] = True
             continue
         if value is None:
             #* The next word is the value unless it looks like a flag: --region --verbose is never region "--verbose".
             if index == len(all_words) or _word_looks_like_flag(all_words[index]):
-                raise UsageProblem("missing_value", word, spec, fix = f"{form}=VALUE")
+                problems.append(_placed(UsageProblem("missing_value", word, spec, fix = f"{form}=VALUE"), at))
+                continue
             value = all_words[index]
             index += 1
         if isinstance(flag, Positional):
             if flag.name in named_positionals:
-                raise UsageProblem("given_twice", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag))
+                problems.append(_placed(UsageProblem("given_twice", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag)), at))
             named_positionals[flag.name] = value
         elif flag.kind == "list":
             gathered = flags.setdefault(flag.name, [])
             assert isinstance(gathered, list)
             gathered.append(value)
         elif flag.name in flags:
-            raise UsageProblem("given_twice", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag))
+            problems.append(_placed(UsageProblem("given_twice", word, spec, fix = _generate_fixed_spellings_for_bad_flag(flag)), at))
         else:
             flags[flag.name] = value
 
-    #* Check the number of positionals against the command's spec, then return what was typed.
-    _validate_positionals_count(spec, positionals, named_positionals)
+    #* Check the number of positionals against the command's spec (unless the line was given up on), then return
+    #* what was typed, or raise every problem found.
+    if not stopped:
+        try:
+            _validate_positionals_count(spec, positionals, named_positionals)
+        except UsageProblem as problem:
+            problems.append(problem)
+    _raise_every(problems)
     #* The record of which positional each word by place filled, kept here, where they are filled: the binder and the
     #* trap's hint read it, never working it out again (PLAN_errors.md, "Decided", 3).
     open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in named_positionals]
@@ -218,6 +262,91 @@ def scan_commandspec(spec: CommandSpec, argv: list[str], /) -> ScannedCommand:
         named_positionals = named_positionals,
         placed_positionals = dict(zip(open_slots, positionals)),
         )
+
+
+def _placed(problem: UsageProblem, at: int, /) -> UsageProblem:
+    """A problem with the place of its word in the words scanned (made absolute by `scan_app` for a path's)."""
+    problem.at = at
+    return problem
+
+
+def _raise_every(problems: list[UsageProblem], /) -> None:
+    """
+    Raise a line's problems, if there are any: the first, carrying every one after it (`also`).
+
+    Raises:
+        UsageProblem: The first problem.
+    """
+    if problems:
+        first = problems[0]
+        first.also = tuple(problems[1:])
+        raise first
+
+
+def _guessing(
+    problem: UsageProblem,
+    meant: Flag | Positional,
+    form: str,
+    value: str | None,
+    words: list[str],
+    index: int,
+    elsewhere: dict[str, Flag | Positional] | None,
+    /,
+    ) -> bool:
+    """
+    Whether reading past a misspelled flag would be a guess: its closest flag is a switch, but a word that isn't a
+    flag follows it (`--lod yes`, `--verbos eu`), which may well be the value the user meant it to take. A flag that
+    is another branch's by its exact name, or one typed with the wrong dashes, is known; so is a value after `=`.
+
+    Args:
+        problem (UsageProblem): The word's problem.
+        meant (Flag | Positional): What the scanner would read it as.
+        form (str): The word's name in flag form.
+        value (str | None): What followed `=`, if anything.
+        words (list[str]): The command line.
+        index (int): The place after the word.
+        elsewhere (dict[str, Flag | Positional] | None): Every flag of a class app.
+    """
+    if problem.kind != "unknown_flag" or form in (elsewhere or {}) or value is not None:
+        return False
+    return _is_switch(meant) and index < len(words) and words[index] != "--" and not _word_looks_like_flag(words[index])
+
+
+def _value_words(entry: Flag | Positional, value: str | None, words: list[str], index: int, /) -> int:
+    """
+    How many words after a flag word are its value, as the scanner reads one: none for a switch or a value given
+    after `=`, else the next word unless there is none or it looks like a flag.
+
+    Args:
+        entry (Flag | Positional): What the word was read as.
+        value (str | None): What followed `=`, if anything.
+        words (list[str]): The command line.
+        index (int): The place after the flag word.
+    """
+    if _is_switch(entry) or value is not None:
+        return 0
+    return 1 if index < len(words) and not _word_looks_like_flag(words[index]) else 0
+
+
+def _closest(word: str, candidates: Iterable[str], /) -> str:
+    """
+    The candidate closest to a word typed, ignoring case (kremy 0.1.2, A8: `CONFIG` finds `config`, `--VERBOSE`
+    finds `--verbose`; the names themselves stay case-sensitive, so it is the fix, never a second spelling), or empty.
+
+    Args:
+        word (str): As typed, in the form the candidates are in (a command's key, a flag's form).
+        candidates (Iterable[str]): The names it may have meant.
+    """
+    lowered: dict[str, str] = {}
+    for candidate in candidates:
+        lowered.setdefault(candidate.lower(), candidate)
+    match = difflib.get_close_matches(word.lower(), list(lowered), n = 1)
+    return lowered[match[0]] if match else ""
+
+
+#* The problems whose word is one word, with no value after it to read past: bundled switches, a value glued to its
+#* flag, a negated switch.
+_ONE_WORD: Final = frozenset({"bundled", "glued_value", "negated_switch"})
 
 
 _HELP: Final = ("--help", "-h")
@@ -338,7 +467,9 @@ def _word_is_not_a_flag_usage_error(
     form: str,
     table: dict[str, Flag | Positional],
     /,
-    ) -> UsageProblem:
+    *,
+    elsewhere: dict[str, Flag | Positional] | None = None,
+    ) -> tuple[UsageProblem, Flag | Positional | None]:
     """
     The problem with a flag word that names no flag: the wrong number of dashes, bundled or glued short flags, a
     positional typed by place only typed as a flag, or a name that isn't there at all (with the closest one offered).
@@ -348,35 +479,49 @@ def _word_is_not_a_flag_usage_error(
         word (str): The word as typed.
         form (str): Its name in flag form, from `_extract_flag_info_from_word`.
         table (dict[str, Flag | Positional]): What can be typed by name, by form.
+        elsewhere (dict[str, Flag | Positional] | None): Every flag of a class app, for a name that is another
+            branch's (read past by its kind).
 
     Returns:
-        UsageProblem: The usage problem for the bad flag.
+        tuple[UsageProblem, Flag | Positional | None]: The problem, and what the word was read as, so the scanner can
+            read past it (its value with it); `None` when nobody's (the scanner stops there).
     """
     dashes, name = ("--", form[2:]) if form.startswith("--") else ("-", form[1:])
     if dashes == "--" and len(name) == 1 and f"-{name}" in table:
-        return UsageProblem("dash_count", word, spec, fix = _dash_count_fix(table[f"-{name}"], word))
+        entry = table[f"-{name}"]
+        return UsageProblem("dash_count", word, spec, fix = _dash_count_fix(entry, word)), entry
     if dashes == "-" and len(name) > 1:
         if f"--{name}" in table:
-            return UsageProblem("dash_count", word, spec, fix = _dash_count_fix(table[f"--{name}"], word))
+            entry = table[f"--{name}"]
+            return UsageProblem("dash_count", word, spec, fix = _dash_count_fix(entry, word)), entry
         first = table.get(f"-{name[0]}")
         if first is not None and _is_switch(first) and all(f"-{letter}" in table for letter in name):
-            return UsageProblem("bundled", word, spec, fix = " ".join(f"-{letter}" for letter in name))
+            return UsageProblem("bundled", word, spec, fix = " ".join(f"-{letter}" for letter in name)), None
         if first is not None and not _is_switch(first):
             #* The value as typed, not as the name was read (`_` kept): -nmy_file is -n my_file, never -n my-file.
             glued = word[2:]
             fixed = f"-{name[0]}={glued}" if _word_looks_like_flag(glued) else f"-{name[0]} {glued}"
-            return UsageProblem("glued_value", word, spec, fix = fixed)
+            return UsageProblem("glued_value", word, spec, fix = fixed), None
+    #* --no-verbose for the switch --verbose (A3): a switch is off unless typed, so the word is left out; never
+    #* "write --verbose", which turns on what was meant off.
+    switch = table.get(f"--{name[3:]}") if dashes == "--" and name.startswith("no-") else None
+    if switch is not None and _is_switch(switch):
+        return UsageProblem("negated_switch", word, spec, fix = switch.form), None
     #* Only one typed by place only can be here: one that can be typed by name is in the table.
-    positional_forms = {flag_form(positional.name) for positional in spec.positionals if not positional.form}
-    if f"--{name}" in positional_forms or f"-{name}" in positional_forms:
-        return UsageProblem("positional_as_flag", word, spec)
-    closest_match = difflib.get_close_matches(form, list(table), n = 1)
-    return UsageProblem(
+    by_place = {flag_form(positional.name): positional for positional in spec.positionals if not positional.form}
+    positional = by_place.get(f"--{name}") or by_place.get(f"-{name}")
+    if positional is not None:
+        return UsageProblem("positional_as_flag", word, spec), positional
+    closest_match = _closest(form, table)
+    #* Read past by what it names elsewhere in the app, else by the flag offered: either way its value goes with it.
+    meant = (elsewhere or {}).get(form) or (table[closest_match] if closest_match else None)
+    problem = UsageProblem(
         kind = "unknown_flag",
         word = word,
         spec = spec,
-        fix = _generate_fixed_spellings_for_bad_flag(table[closest_match[0]]) if closest_match else ""
+        fix = _generate_fixed_spellings_for_bad_flag(table[closest_match]) if closest_match else ""
         )
+    return problem, meant
 
 
 def _shown(name: str, /) -> str:
@@ -446,6 +591,10 @@ def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
     if any(word in _HELP for word in words[:end]):
         return ScannedCommand(command_sequence = _help_path(app, words[:end]), help = True)
 
+    #* Every problem of the line, in the order typed (A2): before the path, the path, the command's own words.
+    problems: list[UsageProblem] = []
+    entries = _every_entry(app)
+
     #* 1. The app's flags before the path: only they can be there, since only they mean one thing everywhere.
     before: dict[str, FlagText] = {}
     table = _create_flag_table(app)
@@ -454,26 +603,61 @@ def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
         word = words[index]
         form, value = _extract_flag_info_from_word(word)
         if form in _HELP:
-            raise UsageProblem("help_value", word, app, fix = form)  # help typed alone was found above
+            problems.append(UsageProblem(
+                kind = "help_value",
+                word = word,
+                spec = app,
+                fix = form,
+                at = index,
+                ))   # help alone was found above
+            index += 1
+            continue
         entry = table.get(form)
         if not isinstance(entry, Flag):
-            raise _misplaced_flag(app, app, words, index)
-        index = _read_global(app, entry, word, value, words, index + 1, before)
+            problem, taken = _misplaced_flag(app, app, words, index, entries)
+            problems.append(problem)
+            if taken is None:
+                _raise_every(problems)
+            index += taken or 0
+            continue
+        index = _read_global(app, entry, word, value, words, index + 1, before, problems)
 
-    #* 2. The path, a word at a time, to a command.
+    #* 2. The path, a word at a time, to a command. A misspelled command with a close one is read on as that one.
     node: AppSpec | GroupSpec = app
     while True:
         if index == len(words) or words[index] == "--":
-            raise UsageProblem("missing_command", "", node, fix = f"<{'|'.join(node.commands)}>", at = index)
+            problems.append(UsageProblem(
+                kind = "missing_command",
+                word = "",
+                spec = node,
+                fix = f"<{'|'.join(node.commands)}>",
+                at = index,
+                ))
+            _raise_every(problems)
         word = words[index]
         if _word_looks_like_flag(word):
-            raise _misplaced_flag(app, node, words, index)
+            problem, taken = _misplaced_flag(app, node, words, index, entries)
+            problems.append(problem)
+            if taken is None:
+                _raise_every(problems)
+            index += taken or 0
+            continue
         found = node.commands.get(command_key(word))
         if found is None:
             if word in node.private:
-                raise UsageProblem("private_command", word, node, at = index)
-            close = difflib.get_close_matches(command_key(word), list(node.commands), n = 1)
-            raise UsageProblem("unknown_command", word, node, fix = close[0] if close else "", at = index)
+                problems.append(UsageProblem("private_command", word, node, at = index))
+                _raise_every(problems)
+            close = _closest(command_key(word), node.commands)
+            problems.append(UsageProblem(
+                kind = "unknown_command",
+                word = word,
+                spec = node,
+                fix = close,
+                at = index,
+                ))
+            if not close:
+                _raise_every(problems)
+            found = node.commands[close]
         index += 1
         if isinstance(found, CommandSpec):
             command = found
@@ -482,12 +666,23 @@ def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
 
     #* 3. The command's own words, every flag of its path among them.
     try:
-        scanned = scan_commandspec(command, words[index:])
-    except UsageProblem as problem:
-        if problem.kind == "unknown_flag" and (owners := _owners_of(app, command, problem.word)):
-            problem = UsageProblem("foreign_flag", problem.word, command, owners = owners)
-        problem.start = index
-        raise problem from None
+        scanned = scan_commandspec(command, words[index:], elsewhere = entries)
+    except UsageProblem as first:
+        for problem in (first, *first.also):
+            if problem.kind == "unknown_flag" and (owners := _owners_of(app, command, problem.word)):
+                problem = UsageProblem(
+                    kind = "foreign_flag",
+                    word = problem.word,
+                    spec = command,
+                    owners = owners,
+                    at = problem.at,
+                    )
+            problem.start = index
+            if problem.at >= 0:
+                problem.at += index                         # from the command's words to the whole line's
+            problems.append(problem)
+        _raise_every(problems)
+        raise                                               # never reached: there was a problem
     flags = dict(scanned.flags)
     for name, text in before.items():
         after = flags.get(name)
@@ -498,12 +693,19 @@ def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
         else:
             flag = next(entry for entry in app.flags if entry.name == name)
             again = next(
-                word for word in words[index:end]
-                if _word_looks_like_flag(word) and _extract_flag_info_from_word(word)[0] == flag.form
+                position for position in range(index, end)
+                if _word_looks_like_flag(words[position]) and _extract_flag_info_from_word(words[position])[0] == flag.form
                 )
-            twice = UsageProblem("given_twice", again, command, fix = _generate_fixed_spellings_for_bad_flag(flag))
+            twice = UsageProblem(
+                kind = "given_twice",
+                word = words[again],
+                spec = command,
+                fix = _generate_fixed_spellings_for_bad_flag(flag),
+                at = again,
+                )
             twice.start = index
-            raise twice
+            problems.append(twice)
+    _raise_every(problems)
     return replace(scanned, flags = flags)
 
 
@@ -515,11 +717,13 @@ def _read_global(
     words: list[str],
     index: int,
     flags: dict[str, FlagText],
+    problems: list[UsageProblem],
     /,
     ) -> int:
     """
     One of the app's flags typed before the path, read as `scan_commandspec` reads a flag: a switch alone, a value
-    after `=` or in the next word (which may not look like a flag), a list gathered.
+    after `=` or in the next word (which may not look like a flag), a list gathered. A problem is added to
+    `problems`, and reading goes on after it (A2).
 
     Args:
         app (AppSpec): The app (a problem is read against it).
@@ -529,23 +733,42 @@ def _read_global(
         words (list[str]): The command line.
         index (int): The place after the word.
         flags (dict[str, FlagText]): What was read so far, added to.
+        problems (list[UsageProblem]): The line's problems, added to: `switch_value`, `missing_value`, `given_twice`.
 
     Returns:
         int: The place after the flag (and its value).
-
-    Raises:
-        UsageProblem: `switch_value`, `missing_value`, `given_twice`.
     """
+    at = index - 1
+    spellings = _generate_fixed_spellings_for_bad_flag(flag)
     if flag.kind == "switch":
         if value is not None:
-            raise UsageProblem("switch_value", word, app, fix = _generate_fixed_spellings_for_bad_flag(flag))
-        if flag.name in flags:
-            raise UsageProblem("given_twice", word, app, fix = _generate_fixed_spellings_for_bad_flag(flag))
+            problems.append(UsageProblem(
+                kind = "switch_value",
+                word = word,
+                spec = app,
+                fix = spellings,
+                at = at,
+                ))
+        elif flag.name in flags:
+            problems.append(UsageProblem(
+                kind = "given_twice",
+                word = word,
+                spec = app,
+                fix = spellings,
+                at = at,
+                ))
         flags[flag.name] = True
         return index
     if value is None:
         if index == len(words) or _word_looks_like_flag(words[index]):
-            raise UsageProblem("missing_value", word, app, fix = f"{flag.form}=VALUE")
+            problems.append(UsageProblem(
+                kind = "missing_value",
+                word = word,
+                spec = app,
+                fix = f"{flag.form}=VALUE",
+                at = at,
+                ))
+            return index
         value = words[index]
         index += 1
     if flag.kind == "list":
@@ -553,13 +776,26 @@ def _read_global(
         assert isinstance(gathered, list)
         gathered.append(value)
     elif flag.name in flags:
-        raise UsageProblem("given_twice", word, app, fix = _generate_fixed_spellings_for_bad_flag(flag))
+        problems.append(UsageProblem(
+            kind = "given_twice",
+            word = word,
+            spec = app,
+            fix = spellings,
+            at = at,
+            ))
     else:
         flags[flag.name] = value
     return index
 
 
-def _misplaced_flag(app: AppSpec, node: AppSpec | GroupSpec, words: list[str], index: int, /) -> UsageProblem:
+def _misplaced_flag(
+    app: AppSpec,
+    node: AppSpec | GroupSpec,
+    words: list[str],
+    index: int,
+    entries: dict[str, Flag | Positional],
+    /,
+    ) -> tuple[UsageProblem, int | None]:
     """
     The problem with a flag word before the command: one the app declares nowhere in reach (worded as at a command:
     unknown, the wrong dashes, bundled, glued), or one it does, too early (`flag_too_early`), with the line that
@@ -570,12 +806,23 @@ def _misplaced_flag(app: AppSpec, node: AppSpec | GroupSpec, words: list[str], i
         node (AppSpec | GroupSpec): Where the path had got to.
         words (list[str]): The command line.
         index (int): Where the flag word is.
+        entries (dict[str, Flag | Positional]): Every flag of the app (`_every_entry`).
+
+    Returns:
+        tuple[UsageProblem, int | None]: The problem, and how many words it took (the flag, and its value), so the
+            scanner reads on after them; `None` for a flag that is nobody's (the scanner stops there).
     """
     word = words[index]
     form, value = _extract_flag_info_from_word(word)
-    anywhere = _every_entry(app).get(form)
+    anywhere = entries.get(form)
     if anywhere is None:
-        return _word_is_not_a_flag_usage_error(node, word, form, _create_flag_table(node))
+        problem, meant = _word_is_not_a_flag_usage_error(node, word, form, _create_flag_table(node))
+        problem.at = index
+        if problem.kind in _ONE_WORD:
+            return problem, 1
+        if meant is None or _guessing(problem, meant, form, value, words, index + 1, entries):
+            return problem, None
+        return problem, 1 + _value_words(meant, value, words, index + 1)
     count = 1
     takes_value = value is None and not _is_switch(anywhere)
     if takes_value and index + 1 < len(words) and words[index + 1] != "--" and not _word_looks_like_flag(words[index + 1]):
@@ -583,7 +830,15 @@ def _misplaced_flag(app: AppSpec, node: AppSpec | GroupSpec, words: list[str], i
     moved = [*words[:index], *words[index + count:]]
     at = moved.index("--") if "--" in moved else len(moved)
     line = (*moved[:at], *words[index:index + count], *moved[at:])
-    return UsageProblem("flag_too_early", word, node, at = index, line = line)
+    problem = UsageProblem(
+        kind = "flag_too_early",
+        word = word,
+        spec = node,
+        at = index,
+        line = line,
+        )
+    problem.moved = count
+    return problem, count
 
 
 def _every_entry(app: AppSpec, /) -> dict[str, Flag | Positional]:
@@ -649,12 +904,18 @@ def _own_entries(node: CommandSpec | GroupSpec, /) -> list[Flag | Positional]:
 def _help_path(app: AppSpec, words: list[str], /) -> tuple[str, ...]:
     """
     How far the path goes on a line asking for help: every word that names the next group or command, flags (and
-    the values they take) skipped, until a command is reached or a word names nothing (`mycli deploy -h` is
-    deploy's help; `mycli deploy run v1 --help` run's; `mycli deplo -h` the app's).
+    the values they take) skipped, until a command is reached (`mycli deploy -h` is deploy's help; `mycli deploy run
+    v1 --help` run's: words after a command are its own, and don't matter to the help).
+
+    A word before the command that names nothing is refused as it is without `--help` (kremy 0.1.2, A7; it replaces
+    "`mycli deplo -h` is the app's help", `PLAN_classes.md`, C4): the help of something else is never shown for it.
 
     Args:
         app (AppSpec): The app.
         words (list[str]): The words before `--`.
+
+    Raises:
+        UsageProblem: `unknown_command` (its fix the closest, the line keeping `--help`) or `private_command`.
     """
     entries = _every_entry(app)
     node: Node = app
@@ -665,16 +926,30 @@ def _help_path(app: AppSpec, words: list[str], /) -> tuple[str, ...]:
         index += 1
         if _word_looks_like_flag(word):
             form, value = _extract_flag_info_from_word(word)
-            entry = entries.get(form)
-            if value is None and entry is not None and not _is_switch(entry) and index < len(words) \
-                    and not _word_looks_like_flag(words[index]):
+            if form in _HELP:
+                continue                                    # the help asked for: no flag to read past
+            entry = entries.get(form) or (entries.get(close) if (close := _closest(form, entries)) else None)
+            follows = value is None and index < len(words) and not _word_looks_like_flag(words[index])
+            if follows and (entry is None or (form not in entries and _is_switch(entry))):
+                #* A flag that is nobody's, or misspelled near a switch, before a word: that word may be its value
+                #* or the path; which can't be known, so the help is of as far as the path is known (never a guess).
+                break
+            if follows and entry is not None and not _is_switch(entry):
                 index += 1                                  # its value
             continue
         if isinstance(node, CommandSpec):
             break
         found = node.commands.get(command_key(word))
         if found is None:
-            break
+            if word in node.private:
+                raise UsageProblem("private_command", word, node, at = index - 1)
+            raise UsageProblem(
+                kind = "unknown_command",
+                word = word,
+                spec = node,
+                fix = _closest(command_key(word), node.commands),
+                at = index - 1,
+                )
         path.append(command_key(word))
         node = found
     return tuple(path)

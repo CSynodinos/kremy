@@ -9,6 +9,7 @@ words before the command, and the flags come from several owners (the app, the g
 from typing import (
     Annotated,
     Any,
+    cast,
     Final,
     Literal,
     TypeAliasType,
@@ -23,7 +24,7 @@ from types import (
     MethodType,
     UnionType,
     )
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field   # we don't use enforced.dataclass here since we want a lightweight solution that we can have full control over.
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -546,6 +547,17 @@ def _validate_parameter(label: str, parameter: inspect.Parameter, annotation: ob
             f"{label}: {name} is a {enum_name}, whose member {member} has the value {value!r}, which no command line "
             "can type. Give it a value of text or a number"
             )
+    if (unreadable_type := _unreadable_type(annotation)) is not None:
+        #* No text makes one (kremy 0.1.2, A5): it would build, then refuse every value typed. The app's mistake,
+        #* refused where it is written.
+        shown_type = _annotation_name(unreadable_type)
+        whole = "" if unreadable_type is annotation else f" (in {_annotation_name(annotation)})"
+        article = "an" if shown_type[:1].lower() in "aeiou" else "a"
+        raise KremyDefinitionError(
+            f"{label}: {name} is {article} {shown_type}{whole}, which no command line can type: no text is read as one. Make "
+            f"it a Transform[str, {shown_type}] that builds one from the text, or give it a type read from text (text, "
+            "a number, a path, a date, a duration, an Enum, a Literal)"
+            )
     boolean_annotation = _bool_annotation_detector(annotation)
     #* A plain parameter with bool and a default can only be a switch (the owner, 2026-11-29): it is checked as one.
     if kind is not parameter.KEYWORD_ONLY and not _is_plain_switch(parameter, annotation):
@@ -620,6 +632,76 @@ def _unreadable_enum_member(annotation: object, /) -> tuple[str, str, object] | 
             if not isinstance(member.value, _READABLE_FROM_TEXT):
                 return annotation.__name__, member.name, member.value
     return None
+
+
+def _unreadable_type(annotation: object, /) -> object | None:
+    """
+    The part of an annotation no text can be read as (kremy 0.1.2, A5), or `None` when a command line can type it.
+    Read from text: `_READABLE_FROM_TEXT` (text, numbers, bool, bytes, `Decimal`, `Fraction`, `UUID`, paths, dates,
+    times, durations), an `Enum` (its members' values: `_unreadable_enum_member` checks those), a `Literal`, a
+    `TypeModel` by what it is made from (`Port` from `int`), a `Transform` by what it takes, no annotation or `Any`
+    (the text as it is). Through `Annotated` and a type alias; a list, set, frozenset or `tuple[T, ...]` by its item
+    (each item one word); a union when any member other than `None` is. Refused: any other class (a plain class of
+    the app's, `dict`, `object`'s other children).
+
+    Args:
+        annotation (object): A parameter's annotation, or `UNANNOTATED`.
+    """
+    from enforced import Transform, TypeModel
+
+    if annotation is UNANNOTATED or annotation is Any or annotation is object or annotation is type(None):
+        return None                                     # object takes any value, text included, as Any does
+    if isinstance(annotation, TypeAliasType):
+        return _unreadable_type(annotation.__value__)
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _unreadable_type(get_args(annotation)[0])
+    if origin is Literal:
+        return None
+    if origin in (Union, UnionType):
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        found = [_unreadable_type(member) for member in members]
+        return None if any(item is None for item in found) else (found[0] if found else None)
+    if origin in (list, set, frozenset, tuple) or (isinstance(origin, type) and issubclass(origin, Iterable) and origin.__module__ == "collections.abc"):
+        #* A list or a set, or an abstract one (Sequence[str], Iterable[Path]): read by its items, each one word.
+        items = [item for item in get_args(annotation) if item is not Ellipsis]
+        return next((found for item in items if (found := _unreadable_type(item)) is not None), None)
+    if origin is not None:
+        #* Another generic (dict[str, str], a class's own generic): read as its class.
+        return _unreadable_type(origin) and annotation
+    if not isinstance(annotation, type):
+        return None                                     # something kremy doesn't know: left to enforced, as before
+    if annotation in (list, set, frozenset, tuple) or issubclass(annotation, (*_READABLE_FROM_TEXT, Enum)):
+        return None
+    if annotation.__module__ == "collections.abc" and issubclass(annotation, Iterable):
+        return None                                     # an abstract collection, its items text
+    if issubclass(annotation, Transform):
+        taken = next(
+            (
+                get_args(base)[0] for klass in annotation.__mro__ for base in getattr(klass, "__orig_bases__", ())
+                if get_origin(base) is Transform and get_args(base)
+                ),
+            None,
+            )
+        return None if taken is None or _unreadable_type(taken) is None else annotation
+    model = cast(type, TypeModel)                       # typed by enforced as a type variable; a class at run time
+    if issubclass(annotation, model):
+        made_from = next(
+            (
+                base for base in annotation.__mro__
+                if not issubclass(base, model) and base.__module__ != "typing" and base is not object
+                ),
+            None,
+            )
+        return None if made_from is None or _unreadable_type(made_from) is None else annotation
+    return annotation
+
+
+def _annotation_name(annotation: object, /) -> str:
+    """An annotation as a refusal names it, as it is written: `Pos`, `dict[str, str]`, never with `typing.`."""
+    if isinstance(annotation, type) and get_origin(annotation) is None:
+        return annotation.__name__
+    return str(annotation).replace("typing.", "")
 
 
 #* What enforced reads from text (its coercions from str, and the Enum change of 0.2.2 reads a member's value by them).

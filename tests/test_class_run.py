@@ -195,12 +195,28 @@ def test_a_line_scanned(argv: list[str], path: tuple[str, ...], positionals: tup
     (["deploy", "run", "v1", "--help"], ("deploy", "run")),
     (["deploy", "--region", "eu", "run", "-h"], ("deploy", "run")),            # a flag's value skipped
     (["--retries", "deploy", "deploy", "-h"], ("deploy",)),                     # --retries takes "deploy"
-    (["deplo", "run", "-h"], ()),                                               # as far as the path is known
-    (["make", "out", "--fast", "-h"], ("make",)),
-    (["_notify", "-h"], ()),
+    (["make", "out", "--fast", "-h"], ("make",)),                               # a command's own words don't matter
+    (["--retires", "2", "deploy", "-h"], ("deploy",)),                          # misspelled: read as --retries, its value
+    (["--qqqqqq", "x", "deploy", "-h"], ()),                                    # nobody's: x may be its value, so stop
     ])
 def test_help_is_for_the_path_typed_so_far(argv: list[str], path: tuple[str, ...]) -> None:
     assert scan_app(SPEC, argv) == ScannedCommand(command_sequence = path, help = True)
+
+
+@pytest.mark.parametrize(("argv", "kind", "word", "at", "fix"), [
+    #* A7 (kremy 0.1.2): a word before the command that names nothing is refused, help or not (it was the help of as
+    #* far as the path was known: "deplo -h" was the app's help).
+    (["deplo", "run", "-h"], "unknown_command", "deplo", 0, "deploy"),
+    (["zzz", "--help"], "unknown_command", "zzz", 0, ""),
+    (["deploy", "rnu", "--help"], "unknown_command", "rnu", 1, "run"),
+    (["--retries", "2", "DEPLOY", "-h"], "unknown_command", "DEPLOY", 2, "deploy"),   # A8: found whatever the case
+    (["_notify", "-h"], "unknown_command", "_notify", 0, ""),
+    (["deploy", "_notify", "--help"], "private_command", "_notify", 1, ""),
+    ])
+def test_help_for_a_word_that_names_nothing_is_refused(argv: list[str], kind: str, word: str, at: int, fix: str) -> None:
+    with pytest.raises(UsageProblem) as caught:
+        scan_app(SPEC, argv)
+    assert (caught.value.kind, caught.value.word, caught.value.at, caught.value.fix) == (kind, word, at, fix)
 
 
 def test_help_after_dashes_is_a_positional() -> None:
@@ -331,6 +347,36 @@ def test_the_error_display_of_a_path(capsys: pytest.CaptureFixture[str]) -> None
         "usage: python3 app.py deploy <command> --token <text> [flags]\n"
         "see: python3 app.py deploy --help\n"
         )
+
+
+@pytest.mark.parametrize(("argv", "expected"), [
+    #* A2 (kremy 0.1.2): a misspelled command with a close one is read on as that one, so what follows is read too.
+    (["deplyo", "rnu", "v1", "--tokn", "T"],
+     ['error: "deplyo" is not a command of app.py', 'error: "rnu" is not a command of "app.py deploy"',
+      'error: --tokn is not a flag of "app.py deploy run"', "write: python3 app.py deploy run v1 --token T"]),
+    #* A flag too early and a misspelled one after the command: the first moved, the second fixed, in one line.
+    (["deploy", "--region", "us", "run", "v1", "--tokn", "T"],
+     ["error: --region must come after the command", 'error: --tokn is not a flag of "app.py deploy run"',
+      "write: python3 app.py deploy run v1 --token T --region us"]),
+    #* A flag of another branch: said, with no line (which command was meant is the user's to say).
+    (["status", "show", "--region", "eu", "--prot", "1"],
+     ['error: --region is a flag of "app.py deploy", not of "app.py status show"',
+      'error: --prot is not a flag of "app.py status show"']),
+    #* A flag moved to the end goes after the command written there (found by the 0.1.2 review).
+    (["--region", "eu", "deploy"], ["error: --region must come after the command",
+                                    'error: "app.py deploy" needs a command: run, rollback, fail, assign',
+                                    "write: python3 app.py deploy <run|rollback|fail|assign> --region eu"]),
+    #* A7: an unknown command before --help is refused, its line keeping --help.
+    (["deplyo", "--help"], ['error: "deplyo" is not a command of app.py', "write: python3 app.py deploy --help"]),
+    (["zzz", "-h"], ['error: "zzz" is not a command of app.py']),
+    #* A8: a command typed in another case is refused, and found.
+    (["DEPLOY", "run", "v1", "--token", "T"], ['error: "DEPLOY" is not a command of app.py',
+                                              "write: python3 app.py deploy run v1 --token T"]),
+    ])
+def test_every_problem_of_a_path_at_once(argv: list[str], expected: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, err = run(argv, capsys)
+    assert (code, out) == (2, "")
+    assert [line for line in err.splitlines() if not line.startswith(("usage:", "see:"))] == expected
 
 
 def test_a_quoted_name_is_never_split_by_a_wrap(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

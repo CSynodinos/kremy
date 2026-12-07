@@ -63,8 +63,8 @@ class HelpRow:
             one, `None`, a switch (always off until typed), an empty text or list, a `SecretStr`.
         required (bool): It must be typed: a positional with no default, a keyword-only parameter with no default.
         doc (str): Its entry in the docstring's `Args:` section, or empty.
-        plugin (str): For a command or group that is a plugin, its distribution, shown after the doc in brackets,
-            underlined (`(mycli_cache)`); empty otherwise.
+        plugin (str): For a command or group that is a plugin, its distribution (`mycli_cache`; such a row is in
+            the `Plugins` table, `HelpDisplay.plugins`); empty otherwise. Not shown for now.
     """
     name: str
     wording: str
@@ -109,7 +109,9 @@ class HelpDisplay:
         flags (tuple[HelpRow, ...]): The command's own flags (or a group's), in the order they are declared.
         sections (tuple[HelpSection, ...]): Every other part of the docstring, in its order, `Args:` left out.
         commands (tuple[HelpRow, ...]): For the app or a group, what can be typed next: each command and group, its
-            name and its summary (`Commands`).
+            name and its summary (`Commands`), the plugins' left out.
+        plugins (tuple[HelpRow, ...]): For the app, the commands and groups its plugins add, in a table of their own
+            after `Commands` (`Plugins`; the owner, 2026-12-07: it replaces a `{plugin}` mark on each row).
         flag_groups (tuple[tuple[str, tuple[HelpRow, ...]], ...]): For a class app, the flags of the classes along the
             path after the command's own, the innermost first, each under its heading (`deploy flags`, `Global
             flags`; PLAN_classes.md, question 6).
@@ -123,6 +125,7 @@ class HelpDisplay:
     flags: tuple[HelpRow, ...]
     sections: tuple[HelpSection, ...] = ()
     commands: tuple[HelpRow, ...] = ()
+    plugins: tuple[HelpRow, ...] = ()
     flag_groups: tuple[tuple[str, tuple[HelpRow, ...]], ...] = ()
     exit_code: int = field(default = 0, init = False)
 
@@ -161,16 +164,13 @@ class HelpDisplay:
             table.add_column(ratio = 1)
             for row in entries:
                 about = Text(row.doc)
-                if row.plugin:
-                    about.append(" (" if row.doc else "(")
-                    about.append(row.plugin, style = _STYLE_PLUGIN)
-                    about.append(")")
                 if row.required:
                     about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
                 elif row.default:
                     about.append((" " if row.doc else "") + f"(default:{_KEEP}{row.default})", style = _STYLE_NOTE)
                 #* A command's name bold (the owner, 2026-12-06); a flag's or an argument's as typed.
-                name = Text(row.name, style = _STYLE_COMMAND) if entries is self.commands else styled(row.name)
+                commands = entries is self.commands or entries is self.plugins
+                name = Text(row.name, style = _STYLE_COMMAND) if commands else styled(row.name)
                 table.add_row(name, Text(row.wording, style = _STYLE_WORDING), about)
             return table
 
@@ -184,6 +184,7 @@ class HelpDisplay:
         tables = (
             ("Arguments", self.positionals),
             ("Commands", self.commands),
+            ("Plugins", self.plugins),
             ("Flags", self.flags),
             *self.flag_groups,
             )
@@ -345,6 +346,7 @@ def get_help_display(spec: Node, /, *, program: str, version: bool = False) -> H
                 group_rows[found] = ("Global flags", (*group_rows[found][1], _VERSION_ROW))
         else:
             own_rows = (*own_rows, _VERSION_ROW)
+    next_rows = _command_rows(spec)
     return HelpDisplay(
         usage = _usage_line(spec, program, every_flag = True, aliases = aliases),
         usage_short = _usage_line(spec, program, every_flag = False, aliases = aliases),
@@ -353,7 +355,8 @@ def get_help_display(spec: Node, /, *, program: str, version: bool = False) -> H
         positionals = tuple(_positional_row(positional, aliases = aliases) for positional in spec.positionals),
         flags = own_rows,
         sections = sections,
-        commands = _command_rows(spec),
+        commands = tuple(row for row in next_rows if not row.plugin),
+        plugins = tuple(row for row in next_rows if row.plugin),
         flag_groups = tuple((heading, entries) for heading, entries in group_rows if entries),
         )
 
@@ -396,7 +399,7 @@ def _flags_by_owner(spec: Node, /) -> tuple[tuple[Flag, ...], list[tuple[str, tu
 def _command_rows(spec: Node, /) -> tuple[HelpRow, ...]:
     """
     What can be typed after the app or a group: each command and group by name, with its docstring's summary; a
-    plugin's marked with its distribution (`HelpRow.plugin`: `(mycli_cache)`, the name underlined). None for a command.
+    plugin's with its distribution (`HelpRow.plugin`), which puts it in the `Plugins` table. None for a command.
 
     Args:
         spec (Node): The app, a group, or a command.
@@ -574,8 +577,6 @@ _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"
 _STYLE_COMMAND: Final = "bold"
-#* A plugin's distribution after its command's doc: underlined (the owner, 2026-12-06), in brackets.
-_STYLE_PLUGIN: Final = "underline"
 #* A doctest's prompt: dim, quieter than what follows it; magenta is the headings' (the owner, 2026-12-06).
 _STYLE_PROMPT: Final = "dim"
 #* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).

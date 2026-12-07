@@ -82,19 +82,40 @@ def test_a_factory_plugin_is_called_once() -> None:
     assert calls == [1]
 
 
-def test_the_help_marks_a_plugin_by_its_distribution() -> None:
-    spec = build_app_spec(App, [Deploy], plugins = [plugin(Cache)])
+def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
+    #* The owner, 2026-12-07: a Plugins table after Commands, in place of a mark on each row.
+    spec = build_app_spec(App, [Deploy], plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
     shown = get_help_display(spec, program = "mycli")
-    assert [(row.name, row.doc, row.plugin) for row in shown.commands] == [
-        ("version", "Print the version.", ""),
-        ("deploy", "Put a release on the servers.", ""),
-        ("cache", "Manage the cache.", "mycli_cache"),
+    assert [(row.name, row.doc) for row in shown.commands] == [
+        ("version", "Print the version."), ("deploy", "Put a release on the servers."),
         ]
-    assert "  cache      Manage the cache. (mycli_cache)\n" in shown.render(width = 100, colour = False)
-    #* The distribution alone underlined (4 is underline), the brackets not.
-    assert "Manage the cache. (\x1b[4mmycli_cache\x1b[0m)" in shown.render(width = 100, colour = True)
-    #* A command's name bold (1 is bold), the owner, 2026-12-06.
-    assert "\x1b[1mcache  \x1b[0m" in shown.render(width = 100, colour = True)
+    assert [(row.name, row.doc, row.plugin) for row in shown.plugins] == [
+        ("cache", "Manage the cache.", "mycli_cache"), ("notify", "Send a message.", "mycli_notify"),
+        ]
+    assert shown.render(width = 80, colour = False) == (
+        "usage: mycli <command> [--verbose]\n"
+        "\n"
+        "The app.\n"
+        "\n"
+        "Commands\n"
+        "  version    Print the version.\n"
+        "  deploy     Put a release on the servers.\n"
+        "\n"
+        "Plugins\n"
+        "  cache     Manage the cache.\n"
+        "  notify    Send a message.\n"
+        "\n"
+        "Global flags\n"
+        "  --verbose    Print every step.\n"
+        )
+    #* On a terminal, a box titled Plugins, its names bold as the commands' are.
+    coloured = shown.render(width = 80, colour = True)
+    assert "Plugins" in coloured and "\x1b[1mcache \x1b[0m" in coloured
+
+
+def test_an_app_without_plugins_has_no_plugins_box() -> None:
+    shown = get_help_display(build_app_spec(App, [Deploy]), program = "mycli")
+    assert shown.plugins == () and "Plugins" not in shown.render(width = 80, colour = False)
 
 
 # ── refused, naming the plugin and its distribution ──────────────────────────────────────────

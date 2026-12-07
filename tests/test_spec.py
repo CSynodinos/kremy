@@ -3,10 +3,19 @@
 
 Every refusal's message is asserted whole.
 """
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from enum import Enum
-from typing import Annotated, Literal, Optional
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from fractions import Fraction
+from ipaddress import IPv4Network
+from pathlib import Path
+from typing import Annotated, Any, Literal, Optional
+from uuid import UUID
 import functools
+
+from enforced import Transform
+from enforced.data_types import Port, SecretStr
 
 import pytest
 
@@ -686,8 +695,7 @@ def test_wrapped_function_owner_is_the_original_name() -> None:
         (tuple, "list"),
         (tuple[str, ...] | None, "list"),
         (Annotated[set[int], "a note"], "list"),
-        (dict[str, int], "value"),
-        ],
+        ],                                          # dict[str, int]: refused since kremy 0.1.2 (A5), no text makes one
     )
 def test_list_kinds(annotation: object, kind: str) -> None:
     def command(*, flag = None) -> None: ...
@@ -1108,3 +1116,78 @@ def test_a_positional_by_place_only_shares_no_name_with_flags() -> None:
 
     spec = get_function_spec(command)
     assert ([p.form for p in spec.positionals], [f.form for f in spec.flags]) == ([""], ["--type"])
+
+
+
+# ── kremy 0.1.2, A5: a type no text can make is refused when the app is built ────────────────────
+
+class Level(Enum):
+    LOW = 1
+    HIGH = 2
+
+
+class Pos:
+    def __init__(self, s: str) -> None:
+        self.s = s
+
+
+class Words(Transform[str, list[str]]):
+    """Words split on commas."""
+
+    @classmethod
+    def transform(cls, raw: str) -> list[str]:
+        return raw.split(",")
+
+
+_FIX = (
+    "which no command line can type: no text is read as one. Make it a Transform[str, {0}] that builds one from the "
+    "text, or give it a type read from text (text, a number, a path, a date, a duration, an Enum, a Literal)"
+    )
+
+
+@pytest.mark.parametrize(("annotation", "said"), [
+    (Pos, "p is a Pos, " + _FIX.format("Pos")),
+    (dict[str, str], "p is a dict[str, str], " + _FIX.format("dict[str, str]")),
+    (dict, "p is a dict, " + _FIX.format("dict")),
+    (IPv4Network, "p is an IPv4Network, " + _FIX.format("IPv4Network")),    # "an" before a vowel
+    (list[Pos], "p is a Pos (in list[test_spec.Pos]), " + _FIX.format("Pos")),
+    (Pos | None, "p is a Pos (in test_spec.Pos | None), " + _FIX.format("Pos")),
+    (Annotated[Pos, "a note"], "p is a Pos (in Annotated[test_spec.Pos, 'a note']), " + _FIX.format("Pos")),
+    ])
+def test_a_type_no_text_makes_is_refused(annotation: object, said: str) -> None:
+    namespace: dict[str, object] = {"annotation": annotation}
+    exec("def f(p: annotation, /) -> None: ...", namespace)
+    with pytest.raises(KremyDefinitionError) as caught:
+        get_function_spec(namespace["f"])               # type: ignore[arg-type]
+    assert str(caught.value) == f"f: {said}"
+
+
+@pytest.mark.parametrize("annotation", [
+    str, int, float, bytes, Path, timedelta, date, datetime, time, Decimal, Fraction, UUID,
+    Literal["a", "b"], Level, Port, SecretStr, Words, Any, object, Sequence[str], Iterable[Path], Sequence,
+    list[int], set[str], frozenset[int], tuple[str, ...], list, int | None, int | Pos, Annotated[int, "a note"],
+    ])
+def test_a_type_read_from_text_is_accepted(annotation: object) -> None:
+    namespace: dict[str, object] = {"annotation": annotation}
+    exec("def f(*, x: annotation = None) -> None: ...", namespace)
+    get_function_spec(namespace["f"])                   # type: ignore[arg-type]
+
+
+def test_a_class_s_flag_of_no_text_is_refused_and_its_private_state_is_not() -> None:
+    from kremy import BaseApp, flag
+    from kremy._app import build_app_spec
+
+    class Ok(BaseApp):
+        _client: Pos = Pos("x")                     # the app's own state: never typed, never checked
+
+        def go(self) -> None: ...
+
+    class Bad(BaseApp):
+        env: dict[str, str] = flag(default_factory = dict)
+
+        def go(self) -> None: ...
+
+    build_app_spec(Ok)
+    with pytest.raises(KremyDefinitionError) as caught:
+        build_app_spec(Bad)
+    assert str(caught.value) == "Bad: env is a dict[str, str], " + _FIX.format("dict[str, str]")

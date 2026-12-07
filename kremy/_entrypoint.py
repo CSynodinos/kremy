@@ -1,17 +1,26 @@
 """
 `Main`: puts an app together, then runs it from a command line.
 
-Building is separate from running: `Main(greet)` describes and checks the app (nothing reads argv), and calling the
-result runs one command line: scan, bind, call, print. `PLAN_function_app.md`, M4: the minimum, for a function app.
+Building is separate from running: `Main(greet)` or `Main(App, [Deploy])` describes and checks the app (nothing
+reads argv), and calling the result runs one command line: scan, bind, call, print.
 """
 from ._bind import BoundCall, ValueProblems, bind_parameters, check_layer_defaults
 from ._classes import BaseApp, Command, CommandGroup, attach
 from ._scan import ScannedCommand, UsageProblem, scan_app, scan_commandspec
-from ._spec import AppSpec, CommandSpec, Flag, GroupSpec, KremyDefinitionError, every_command, _get_function_label, get_function_spec
+from ._spec import (
+    AppSpec,
+    CommandSpec,
+    Flag,
+    KremyDefinitionError,
+    describe_object,
+    every_command,
+    function_label,
+    get_function_spec,
+    )
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Final, NoReturn
+from typing import Final, NoReturn, cast
 import inspect
 import sys
 
@@ -19,8 +28,7 @@ import sys
 __all__ = ["FromDistribution", "Main", "from_distribution", "run"]
 
 
-#* The exit codes (`PLAN_cli.md`, "Displays"): what ran, the app refused (the developer's mistake), a wrong command
-#* line, the shell's code for Ctrl-C.
+#* The exit codes: what ran, the app refused (the developer's mistake), a wrong command line, the shell's for Ctrl-C.
 EXIT_OK: Final[int] = 0
 EXIT_DEFINITION: Final[int] = 1
 EXIT_USAGE: Final[int] = 2
@@ -30,8 +38,8 @@ EXIT_INTERRUPTED: Final[int] = 130
 @dataclass(frozen = True, slots = True)
 class FromDistribution:
     """
-    A version read from an installed distribution's metadata (`importlib.metadata.version`), only when `--version`
-    is typed: a run never pays for reading it. Made by `from_distribution`.
+    A version read from an installed distribution's metadata, only when `--version` is typed: a run never pays for
+    reading it. Made by `from_distribution`.
 
     Args:
         name (str): The distribution's name, as `pip` knows it (`mycli`).
@@ -53,7 +61,7 @@ def from_distribution(name: str, /) -> FromDistribution:
     return FromDistribution(name)
 
 
-#* `--version` is kremy's when an app gives a version (the owner, 2026-12-06): typed alone, anywhere before `--`.
+#* `--version` is kremy's when an app gives a version: typed alone, anywhere before `--`.
 _VERSION: Final = "--version"
 
 
@@ -61,25 +69,21 @@ class Main:
     """
     An app put together, ready to run: a function, or a `BaseApp` class with its groups and command classes.
 
-    `cli = Main(greet)` or `cli = Main(App, [Deploy, Status, Build])` builds: everything is described and checked
-    (`get_function_spec`; `build_app_spec`, in its documented order), and every default is checked once against its
-    annotation, so a mistake is found here, not when a user runs a command. Nothing reads argv while building.
-    `cli()` reads `sys.argv[1:]` and exits with the code; `cli([...])` returns the code (tests).
+    `cli = Main(greet)` or `cli = Main(App, [Deploy, Status, Build])` describes and checks everything, every default
+    against its annotation included, so a mistake is found here, not when a user runs a command. Nothing reads argv
+    while building. `cli()` reads `sys.argv[1:]` and exits with the code; `cli([...])` returns the code (tests).
 
     Args:
-        app (Callable | type): A `def` or `async def` function (decision 7), or a `BaseApp` subclass.
+        app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
         commands (list | None): For a class app, its `CommandGroup` and `Command` classes, or factories (callables
-            with no arguments) returning one, each called once. Given with a function, refused (an app with
-            subcommands is a class).
-        version (str | FromDistribution | None): The app's version (`"1.4.0"`, or `from_distribution("mycli")`);
-            given, `--version` typed anywhere before `--` prints `mycli 1.4.0` and exits 0, as `--help` does, and no
-            flag may be typed `--version` (the owner, 2026-12-06; it replaces "no built-in version"). `None`: no
-            `--version`, the name the app's own.
+            with no arguments) returning one, each called once. Refused with a function.
+        version (str | FromDistribution | None): The app's version (`"1.4.0"`, or `from_distribution("mycli")`):
+            `--version` typed anywhere before `--` prints `mycli 1.4.0` and exits 0, and no flag may be typed
+            `--version`. `None`: no `--version`.
 
     Raises:
-        KremyDefinitionError: The app is refused (`get_function_spec`, `build_app_spec`), a list is given with a
-            function, a default doesn't fit its annotation, the version is neither text nor `from_distribution`,
-            or a flag would be typed `--version` while the app has a version.
+        KremyDefinitionError: The app is refused, a list is given with a function, a default doesn't fit its
+            annotation, the version is neither text nor `from_distribution`, or a flag would be typed `--version`.
     """
 
     def __init__(
@@ -112,12 +116,13 @@ class Main:
                 f"Main({app.__name__}): {app.__name__} is a {kind}, which goes in Main's list, under an app: "
                 f"Main(App, [{app.__name__}])"
                 )
+        function = cast(Callable[..., object], app)
         if commands is not None:
             raise KremyDefinitionError(
-                f"Main({_get_function_label(app)}, [...]): a list of groups and commands is for a class app; a "
+                f"Main({function_label(function)}, [...]): a list of groups and commands is for a class app; a "
                 "function is a single command. Remove the list, or make the app a class"
                 )
-        self._spec: CommandSpec = get_function_spec(app)
+        self._spec: CommandSpec = get_function_spec(function)
         _check_defaults(self._spec)
         if self._version is not None:
             _check_version_free(self._spec)
@@ -132,16 +137,14 @@ class Main:
                 `sys.exit` of the code.
 
         Returns:
-            int: 0 when the command ran (its result printed), 2 for a wrong command line (`ErrorDisplay` on
-                stderr), 1 for the app's own exception (`TracebackDisplay` on stderr, from the app's function down;
-                whole with `KREMY_DEBUG`), 130 for Ctrl-C (a newline on stderr, no traceback). `sys.exit` in the app
-                exits as it does anywhere.
+            int: 0 when the command ran (its result printed), 2 for a wrong command line, 1 for the app's own
+                exception (its traceback on stderr), 130 for Ctrl-C. `sys.exit` in the app exits as anywhere.
         """
         words = sys.argv[1:] if argv is None else list(argv)
         try:
             code = self._run(words)
         except KeyboardInterrupt:
-            #* Ctrl-C: no traceback, the shell's code (decision 8).
+            #* Ctrl-C: no traceback, the shell's code.
             sys.stderr.write("\n")
             code = EXIT_INTERRUPTED
         if argv is None:
@@ -149,14 +152,7 @@ class Main:
         return code
 
     def _run(self, argv: list[str], /) -> int:
-        """
-        Scan, bind, call and print for one command line, and the exit code: the part of `__call__` that never exits.
-
-        `--help` shows the help on stdout (`HelpDisplay`) and gives its code, 0.
-
-        Args:
-            argv (list[str]): The words after the program's name.
-        """
+        """Scan, bind, call and print for one command line, and the exit code: the part of `__call__` that never exits."""
         #* Only kremy's own steps are inside the try: an exception from the app's code is never taken for a usage one.
         scanned: ScannedCommand | None = None
         spec: CommandSpec | None = None if self._app is not None else self._spec
@@ -184,15 +180,13 @@ class Main:
         except (UsageProblem, ValueProblems) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich).
             from ._errors import RunContext, error_renderer
-            #* A fix line is shown only if it reads clean, as this line was read (A2).
-            rescan = self._rescan()
             context = RunContext(
                 argv = tuple(argv),
                 program = program,
                 target = spec.target if spec is not None else self._target(),
                 spec = spec,
                 scanned = scanned,
-                rescan = rescan,
+                rescan = self._rescan(),
                 )
             display = error_renderer(problem, context)
             print(display.render(), end = "", file = sys.stderr)
@@ -218,7 +212,7 @@ class Main:
         return EXIT_OK
 
     def _rescan(self, /) -> Callable[[list[str]], object]:
-        """How a fix line is read again before it is shown: as this app reads a line (`RunContext.rescan`)."""
+        """How a fix line is read again before it is shown: as this app reads a line, `--version` first."""
         app, has_version = self._app, self._version is not None
         scan: Callable[[list[str]], object]
         if app is not None:
@@ -228,19 +222,14 @@ class Main:
             scan = lambda words: scan_commandspec(spec, words)
 
         def rescan(words: list[str], /) -> object:
-            #* As __call__ reads a line: --version (when the app has one) before any scan.
             return None if has_version and _asks_for_version(words) else scan(words)
 
         return rescan
 
     def _show_version(self, argv: list[str], program: str, /) -> int:
         """
-        Print the version (`mycli 1.4.0`, the program named as a sentence names it) and give 0; a distribution that
-        isn't installed is the developer's to fix: `LibTracebackDisplay`, 1.
-
-        Args:
-            argv (list[str]): The words typed.
-            program (str): The program's name.
+        Print the version (`mycli 1.4.0`) and give 0; a distribution that isn't installed is the developer's to fix:
+        a refusal, 1.
         """
         version = self._version
         if isinstance(version, FromDistribution):
@@ -259,18 +248,18 @@ class Main:
         else:
             assert version is not None
             text = version
-        print(f"{_program_word(program)} {text}")
+        print(f"{program_word(program)} {text}")
         return EXIT_OK
 
     def _target(self, /) -> Callable[..., object]:
-        """What the app is: its function, or its class (a refusal's place, the name when `sys` can't tell)."""
+        """What the app is: its function, or its class (a refusal's place)."""
         return self._app.target if self._app is not None else self._spec.target
 
     def _fallback_name(self, /) -> str:
         """The program's name when `sys` can't tell: the function's name, or the app class's in lower case."""
         if self._app is not None:
             return self._app.target.__name__.lower()
-        return _get_function_label(self._spec.target)
+        return function_label(self._spec.target)
 
 
 def run(
@@ -284,23 +273,20 @@ def run(
     Build the app and run it on `sys.argv` at once, then exit with the code: the way for a script.
 
     `run(greet)` is `Main(greet)()`. `Main` stays the object for what needs the app without running it: an entry
-    point (`[project.scripts] mycli = "mycli.app:cli"`, with `cli = Main(greet)`), tests (`cli([...])` returns the
-    code), and a class app's plugins (the owner, 2026-11-29).
+    point (`[project.scripts] mycli = "mycli.app:cli"`, with `cli = Main(greet)`) and tests.
 
     Args:
-        app (Callable): A `def` or `async def` function (later a `BaseApp` class).
-        commands (list | None): Groups and command classes, for a class app only (refused with a function).
-        version (str | FromDistribution | None): The app's version, as for `Main`: `--version` then prints it.
+        app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
+        commands (list | None): Groups and command classes, for a class app only.
+        version (str | FromDistribution | None): The app's version, as for `Main`.
 
     Raises:
-        SystemExit: Always: with the exit code of the run, or 1 when the app is refused. A refusal is shown on
-            stderr by `LibTracebackDisplay`: `KremyDefinitionError: <message>` and where the function is defined, no
-            traceback unless `KREMY_DEBUG` is set.
+        SystemExit: Always: with the exit code of the run, or 1 when the app is refused (the refusal and where the
+            definition is shown on stderr, its traceback only with `KREMY_DEBUG`).
     """
     try:
         cli = Main(app, commands, version = version)
     except KremyDefinitionError as error:
-        #* The developer's mistake, shown for the developer: the message, where the definition is (LibTracebackDisplay).
         from ._errors import RunContext, error_renderer
         from ._kremy_env import KremyEnv, env_flag
         context = RunContext(
@@ -312,23 +298,19 @@ def run(
         display = error_renderer(error, context)
         print(display.render(), end = "", file = sys.stderr)
         sys.exit(display.exit_code)
-    cli()   # call cli app
+    cli()
     raise AssertionError("unreachable: Main()() exits")    # for a type checker: Main.__call__ returns when given argv
 
 
 def program_name() -> str:
     """
-    How the program was started, as the user would type it again (decision 2, `PLAN_cli.md`, "The program's name").
-
-    A script: the interpreter's usual command, then the script as given (`python3 app.py`; `python app.py` on
-    Windows); a package's `__main__.py`: `python3 -m mytool`; an installed script: its file name (`mycli`). Never the
-    interpreter's full path (the owner, 2026-11-29: it replaces `sys.executable`, "so users see which Python they
-    call": the path made every usage line long, and a venv's path is noise to the user). Read when the app is
+    How the program was started, as the user would type it again: a script as `python3 app.py` (`python app.py` on
+    Windows), a package's `__main__.py` as `python3 -m mytool`, an installed script by its file name (`mycli`).
+    Never the interpreter's full path: a venv's path is noise, and made every usage line long. Read when the app is
     called, never when `Main` builds.
 
     Returns:
-        str: The name, or `""` when `sys` can't tell (`python -c`, an embedded interpreter, an empty
-            `sys.argv[0]`): the caller falls back to the function's name.
+        str: The name, or `""` when `sys` can't tell (`python -c`, an empty `sys.argv[0]`).
     """
     started_as = sys.argv[0] if sys.argv else ""
     if started_as in ("", "-c", "-"):
@@ -344,6 +326,12 @@ def program_name() -> str:
     return path.name
 
 
+def program_word(program: str, /) -> str:
+    """The program as a sentence names it: its last word's file name (`mycli`, `app.py`, `mytool` of `-m mytool`)."""
+    last = program.split()[-1] if program.split() else program
+    return (PureWindowsPath(last) if sys.platform == "win32" else PurePosixPath(last)).name or last
+
+
 def _checked_version(version: object, /) -> str | FromDistribution | None:
     """
     `Main`'s `version`, checked: text that says something, `from_distribution(...)`, or `None`.
@@ -353,28 +341,23 @@ def _checked_version(version: object, /) -> str | FromDistribution | None:
     """
     if version is None or isinstance(version, FromDistribution) or (isinstance(version, str) and version.strip()):
         return version
+    given = "empty text" if isinstance(version, str) else describe_object(version)
     raise KremyDefinitionError(
         'Main(version = ...) takes the version as text ("1.4.0"), or from_distribution("mycli") to read it from the '
-        f"installed package; got {_what(version)}"
+        f"installed package; got {given}"
         )
-
-
-def _what(obj: object, /) -> str:
-    """A value as a message names it, never its `repr`: `empty text`, `an object of type int`."""
-    return "empty text" if isinstance(obj, str) else f"an object of type {type(obj).__name__}"
 
 
 def _check_version_free(spec: CommandSpec, /) -> None:
     """
-    Refuse a flag, or a positional typed by name, that would be typed `--version` while the app has a version: the
-    name is kremy's then, as `--help` always is.
+    Refuse a flag, or a positional typed by name, that would be typed `--version` while the app has a version.
 
     Raises:
         KremyDefinitionError: Naming it, with the fix.
     """
     for entry in (*spec.flags, *spec.positionals):
         if entry.form == _VERSION:
-            owner = entry.owner if isinstance(entry, Flag) else _get_function_label(spec.target)
+            owner = entry.owner if isinstance(entry, Flag) else function_label(spec.target)
             raise KremyDefinitionError(
                 f"{owner}: {entry.name} would be typed --version, which kremy keeps for the app's version "
                 "(Main(..., version = ...)). Rename it"
@@ -391,7 +374,7 @@ def _asks_for_version(argv: list[str], /) -> bool:
 
 def _refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec, /) -> None:
     """
-    `--version=x` before `--`: refused as `--help=x` is (`help_value`: it takes no value).
+    `--version=x` before `--`, refused as `--help=x` is: it takes no value.
 
     Raises:
         UsageProblem: For the first one.
@@ -403,18 +386,9 @@ def _refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec, /) -> No
     return
 
 
-def _program_word(program: str, /) -> str:
-    """The program as `--version` names it: its last word's file name (`mycli`, `app.py`, `mytool` of `-m mytool`)."""
-    last = program.split()[-1] if program.split() else program
-    return (PureWindowsPath(last) if sys.platform == "win32" else PurePosixPath(last)).name or last
-
-
 def _check_defaults(spec: CommandSpec, /) -> None:
     """
-    Check every default against its annotation once, when `Main` builds (M3 found them only when the command ran).
-
-    Args:
-        spec (CommandSpec): The command.
+    Check every default against its annotation once, when `Main` builds.
 
     Raises:
         KremyDefinitionError: As `bind_parameters` raises it, for the first default its annotation refuses.
@@ -432,17 +406,10 @@ def _call(spec: CommandSpec, bound: BoundCall, /) -> object:
     """
     Call the command with its bound arguments: an `async def` through `asyncio.run`, a fresh event loop each time
     (called from inside a running loop, `asyncio.run` refuses it, and so does kremy).
-
-    Args:
-        spec (CommandSpec): The command; its `target` is called.
-        bound (BoundCall): The arguments, from `bind_parameters`.
-
-    Returns:
-        object: What the command returned.
     """
     if spec.layers:
         #* A class app: the objects along the path, the app first, each with its flags (those typed, checked; the
-        #* class's defaults for the rest), then the command called on the last one (PLAN_classes.md, question 3).
+        #* class's defaults for the rest), then the command called on the last one.
         made: object | None = None
         app: object | None = None
         for layer, values in zip(spec.layers, bound.layers):
@@ -467,26 +434,18 @@ def _with_fresh_defaults(
     /,
     ) -> tuple[tuple[object, ...], dict[str, object]]:
     """
-    The arguments of a call with a copy of each mutable default of the command line's own parameters that wasn't
-    typed (kremy 0.1.2, A1): left out, Python hands every run of one `Main` the same default object, so `tags:
-    list[str] = []` appended to in one run held it in the next. Only a default that is a `list`, `dict`, `set` or
-    `bytearray` is copied, and only for a positional or a flag: a private parameter's default (a sentinel, a client,
-    a cache) is the app's own, handed as Python hands it. An optional positional before a copied one is given its
-    own default, so the copy keeps its place. A class's flags need none of this: dataclasses refuse such a default.
+    The arguments of a call with a copy of each mutable default not typed: left out, Python hands every run of one
+    `Main` the same object, so `tags: list[str] = []` appended to in one run held it in the next.
 
-    Args:
-        spec (CommandSpec): The command (`target` is called; a method's object first in `args`).
-        args (tuple[object, ...]): The positionals typed.
-        kwargs (dict[str, object]): The flags typed.
-
-    Returns:
-        tuple[tuple[object, ...], dict[str, object]]: The arguments to call it with.
+    Only a `list`, `dict`, `set` or `bytearray` default is copied, and only a positional's or a flag's: a private
+    parameter's default (a sentinel, a client) is the app's own. An optional positional before a copied one is given
+    its own default, so the copy keeps its place. A class's flags need none of this: dataclasses refuse such a default.
     """
     public = {entry.name for entry in (*spec.positionals, *spec.flags)}
     try:
         bound = inspect.signature(spec.target).bind_partial(*args, **kwargs)
     except (TypeError, ValueError):
-        return args, kwargs                             # no signature to read: called as typed, as before
+        return args, kwargs                             # no signature to read: called as typed
     parameters = list(bound.signature.parameters.values())
     fresh = {
         parameter.name for parameter in parameters
@@ -516,11 +475,8 @@ _MUTABLE_DEFAULTS: Final = frozenset({list, dict, set, bytearray})
 
 def _print_result(result: object, /) -> None:
     """
-    Print what a command returned, Fire's way but never formatted: `print(str(result))`, nothing for `None`. If
-    `str()` raises, that is the app's bug: `Main` shows its traceback (`TracebackDisplay`), exit 1.
-
-    Args:
-        result (object): What the command returned.
+    Print what a command returned, never formatted: `print(str(result))`, nothing for `None`. If `str()` raises,
+    that is the app's bug: its traceback, exit 1.
     """
     if result is not None:
         print(str(result))

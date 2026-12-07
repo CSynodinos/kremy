@@ -76,14 +76,15 @@ class ErrorLine:
 @dataclass(frozen = True, slots = True)
 class ErrorDisplay:
     """
-    The command line is wrong: a usage problem from the scanner (the first one), or every value enforced refused.
+    The command line is wrong: every usage problem the scanner found, or every value enforced refused.
 
     Laid out as the help (the owner, 2026-12-06; `PLAN_errors.md`, "Decided", 1): in a log or a pipe, an `error: ...`
     line per problem, `write: ...` under one with a fix, the usage line, `see: <program> --help`; on a terminal, the
     problems in a box titled `Error`, its border red, the usage line and `see:` under it. To stderr, exit 2.
 
     Args:
-        problems (tuple[ErrorLine, ...]): Every problem, in the signature's order (one, for a usage problem).
+        problems (tuple[ErrorLine, ...]): Every problem: usage problems in the order typed (several share one
+            `write:` line, under the last), value problems in the signature's order.
         usage (str): The usage line after `usage: `, as the help writes it, every flag in it.
         usage_short (str): The same with the optional flags as `[flags]`, for a narrow terminal.
         program (str): The program's name, for `see: <program> --help`.
@@ -245,6 +246,9 @@ class RunContext:
         scanned (ScannedCommand | None): What the scanner read, for a value problem (which positionals were named,
             which words filled which positional); `None` before it.
         debug (bool): `KREMY_DEBUG` is on: nothing hidden.
+        rescan (Callable[[list[str]], object] | None): Reads a command line as the run read its own (`scan_app` or
+            `scan_commandspec` with the app's spec), raising `UsageProblem` if it can't: a `write:` line is shown only
+            if it reads clean (kremy 0.1.2, A2). `None` (a display made by hand): not checked.
     """
     argv: tuple[str, ...]
     program: str
@@ -252,6 +256,7 @@ class RunContext:
     spec: CommandSpec | None = None
     scanned: ScannedCommand | None = None
     debug: bool = False
+    rescan: Callable[[list[str]], object] | None = None
 
 
 def traceback_display(error: BaseException, ctx: RunContext, /) -> TracebackDisplay:
@@ -288,12 +293,28 @@ def error_renderer(e: BaseException, ctx: RunContext, /) -> KremyIssueDisplay:
 
 @error_renderer.register
 def _(e: UsageProblem, ctx: RunContext, /) -> KremyIssueDisplay:
-    """A usage problem from the scanner: an `ErrorDisplay` of its one line (`usage_problem_line`)."""
-    return _error_display(
-        problems = (usage_problem_line(e, ctx),),
-        spec = e.spec,
-        ctx = ctx
-        )
+    """
+    The usage problems of a line (the first, and those it carries in `also`): an `ErrorDisplay` of a line each, in
+    the order typed (kremy 0.1.2, A2). One problem has its own fix (`usage_problem_line`); several share one
+    `write:` line, under the last, applying every fix at once, and shown only if it reads clean (`RunContext.rescan`):
+    a `write:` line is never one that would fail again. The usage line is the one of what the line reached last.
+    """
+    problems = (e, *e.also)
+    if len(problems) == 1:
+        lines: tuple[ErrorLine, ...] = (usage_problem_line(e, ctx),)
+    else:
+        worded = [_worded(problem, ctx) for problem in problems]
+        fixes = [fix for _, fix in worded]
+        combined = ""
+        if all(isinstance(fix, tuple) and fix for fix in fixes):
+            words = _applied(ctx.argv, [edit for fix in fixes if isinstance(fix, tuple) for edit in fix])
+            if words is not None and _reads_clean(ctx, words):
+                combined = _shell_line(ctx, words)
+        lines = tuple(
+            ErrorLine(text, combined if position == len(worded) - 1 else "")
+            for position, (text, _) in enumerate(worded)
+            )
+    return _error_display(problems = lines, spec = problems[-1].spec, ctx = ctx)
 
 @error_renderer.register
 def _(e: ValueProblems, ctx: RunContext, /) -> KremyIssueDisplay:
@@ -344,12 +365,14 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext, /) -> ErrorLine:
     likely meant to be is in the fix line, never said twice: the owner, 2026-12-06), `--v has one letter, so it takes one dash`, `-vq: switches are typed one at a time`, `-n5: a flag's
     value is a word of its own`, `--loud is a switch: typing it sets it, so it takes no value`, `--help takes no
     value`, `--region needs a value`, `--region is given twice`, `greet.py needs <name>`, `greet.py takes at most 2
-    positional arguments (<name>, <times>): 4 is one too many`, `name is typed by place, never by name`.
+    positional arguments (<name>, <times>): 4 is one too many`, `name is typed by place, never by name`,
+    `--verbose is a switch, off unless typed: leave it out` (for `--no-verbose`).
 
     The fix, as a whole command line (the owner, 2026-12-06): where the scanner's fix replaces the word typed, argv
     with it replaced (a value typed after `=` kept); where the value is the user's to choose (`too_few`,
     `missing_value`), the line with a placeholder where it goes (`<name>`, `<eu|us>`), as the help writes one. None
-    where which one was meant is the user's to say (`given_twice`, `too_many`).
+    where which one was meant is the user's to say (`given_twice`, `too_many`), and none that would not read clean
+    (`RunContext.rescan`; kremy 0.1.2, A2).
 
     Args:
         problem (UsageProblem): From the scanner.
@@ -358,87 +381,176 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext, /) -> ErrorLine:
     Returns:
         ErrorLine: The sentence and its fix.
     """
+    text, fix = _worded(problem, ctx)
+    words = list(fix) if isinstance(fix, list) else (_applied(ctx.argv, list(fix)) if fix else None)
+    if words is None or not _reads_clean(ctx, words):
+        return ErrorLine(text)
+    return ErrorLine(text, _shell_line(ctx, words))
+
+
+class Placeholder(str):
+    """
+    A word of a fix line that kremy wrote for the user to replace (`<name>`, `<eu|us>`, `<run|rollback>`), as the
+    help writes one: never quoted for the shell, and read as its first choice when the line is read again. Marked by
+    its type, never by its shape: a value the user typed as `<html>` is theirs, quoted, and no placeholder.
+    """
+    __slots__ = ()
+
+
+@dataclass(frozen = True, slots = True)
+class _Edit:
+    """
+    One change a fix makes to the words typed: at `at`, `remove` words taken out and `insert` put in their place.
+    A problem's fix is one or more (a flag moved: taken out, then put at the end), so the fixes of a line's problems
+    can be made at once (A2). `last`: put after anything else inserted at the same place (a flag moved to the end
+    goes after a command written there: `deploy <run|rollback> --region eu`).
+    """
+    at: int
+    remove: int
+    insert: tuple[str, ...] = ()
+    last: bool = False
+
+
+def _applied(argv: tuple[str, ...], edits: list[_Edit], /) -> list[str] | None:
+    """
+    The words typed with every edit made, or `None` when two touch the same word (no single line makes both).
+
+    Args:
+        argv (tuple[str, ...]): The words typed.
+        edits (list[_Edit]): The edits, in the order of their problems (two inserted at one place keep it).
+    """
+    words: list[str] = []
+    position = 0
+    for _, edit in sorted(enumerate(edits), key = lambda pair: (pair[1].at, pair[1].last, pair[0])):
+        if edit.at < position:
+            return None
+        words.extend(argv[position:edit.at])
+        words.extend(edit.insert)
+        position = edit.at + edit.remove
+    words.extend(argv[position:])
+    return words
+
+
+def _reads_clean(ctx: RunContext, words: list[str], /) -> bool:
+    """
+    Whether a fix line reads clean, as the run read its own line (`RunContext.rescan`); a placeholder stands for a
+    value the user chooses (`<eu|us>` read as `eu`, `<name>` as `name`). True when the run gave no way to read it.
+
+    Args:
+        ctx (RunContext): The run.
+        words (list[str]): The fix line's words.
+    """
+    if ctx.rescan is None:
+        return True
+    filled = [word[1:-1].split("|")[0] if isinstance(word, Placeholder) else word for word in words]
+    try:
+        ctx.rescan(filled)
+    except UsageProblem as problem:
+        #* A line with a placeholder is a step, not the end: once the command is chosen, its own arguments are still
+        #* to come. It may still need what the user supplies (a command, a positional), never anything else.
+        still = {kind.kind for kind in (problem, *problem.also)}
+        return any(isinstance(word, Placeholder) for word in words) and still <= {"missing_command", "too_few"}
+    return True
+
+
+def _where(problem: UsageProblem, ctx: RunContext, /) -> int:
+    """The place of a problem's word in argv: as the scanner found it, else looked for (a problem made by hand)."""
+    return problem.at if problem.at >= 0 else _index_of(ctx, problem.word, problem.start)
+
+
+def _worded(problem: UsageProblem, ctx: RunContext, /) -> tuple[str, tuple[_Edit, ...] | list[str]]:
+    """
+    A usage problem's sentence (`usage_problem_line`'s wording), and its fix: the edits to the words typed, empty when
+    there is none to offer, or the whole line's words where only a whole line can be given (a positional put in its
+    place; a flag moved by hand-made problem), which is never made at once with another's.
+
+    Args:
+        problem (UsageProblem): From the scanner.
+        ctx (RunContext): The run.
+    """
     spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
     command = _command_name(ctx, spec)
     form = _extract_flag_info_from_word(word)[0] if word.startswith("-") else word
     shown = _typed_form(word) if word.startswith("-") else word      # a sentence's: `--_version`, never `---version`
     match problem.kind:
         case "unknown_flag":
+            text = f"{shown} is not a flag of {command}"
             if not fix:
-                return ErrorLine(f"{shown} is not a flag of {command}")
-            spelling = _first_spelling(fix)
-            return ErrorLine(
-                #* No "did you mean": the fix line names the flag, and it is the line that is copied (2026-12-06).
-                f"{shown} is not a flag of {command}",
-                _fix_command_line(ctx, word, _keep_value(spec, word, spelling), start = start),
-                )
+                return text, ()
+            #* No "did you mean": the fix line names the flag, and it is the line that is copied (2026-12-06).
+            return text, (_Edit(_where(problem, ctx), 1, (_keep_value(spec, word, _first_spelling(fix)),)),)
+        case "negated_switch":
+            #* --no-verbose for the switch --verbose (A3): the word is left out, never turned into its opposite.
+            return f"{fix} is a switch, off unless typed: leave it out", (_Edit(_where(problem, ctx), 1),)
         case "dash_count":
             spelling = _first_spelling(fix)
             one_letter = not spelling.startswith("--")
             rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
-            return ErrorLine(f"{shown} {rule}", _fix_command_line(ctx, word, spelling, start = start))
+            return f"{shown} {rule}", (_Edit(_where(problem, ctx), 1, (spelling,)),)
         case "bundled":
             #* -v -q: the scanner's fix is one-letter switches, each a word of its own.
-            fixed = _line(ctx, _index_of(ctx, word, start), fix.split())
-            return ErrorLine(f"{word}: switches are typed one at a time", fixed)
+            return f"{word}: switches are typed one at a time", (_Edit(_where(problem, ctx), 1, tuple(fix.split())),)
         case "glued_value":
             #* The value as typed, one word, even with spaces in it: never split again.
             flag_word, _, value = fix.partition(" ")
-            replacement = [flag_word, value] if value else [flag_word]
-            fixed = _line(ctx, _index_of(ctx, word, start), replacement)
-            return ErrorLine(f"{word}: a flag's value is a word of its own", fixed)
+            replacement = (flag_word, value) if value else (flag_word,)
+            return f"{word}: a flag's value is a word of its own", (_Edit(_where(problem, ctx), 1, replacement),)
         case "switch_value":
-            return ErrorLine(
+            return (
                 f"{shown} is a switch: typing it sets it, so it takes no value",
-                _fix_command_line(ctx, word, _first_spelling(fix), start = start),
+                (_Edit(_where(problem, ctx), 1, (_first_spelling(fix),)),),
                 )
         case "help_value":
-            return ErrorLine(f"{shown} takes no value", _fix_command_line(ctx, word, form, start = start))
+            return f"{shown} takes no value", (_Edit(_where(problem, ctx), 1, (form,)),)
         case "missing_value":
             entry = _create_flag_table(spec).get(form)
             aliases = _named_aliases(spec)
             kind = _generate_type_repr(entry.annotation, short = True, aliases = aliases) if entry else "value"
-            fixed = _line(ctx, _index_of(ctx, word, start), [word, f"<{kind}>"])
-            return ErrorLine(f"{shown} needs a value", fixed)
+            return f"{shown} needs a value", (_Edit(_where(problem, ctx), 1, (word, Placeholder(f"<{kind}>"))),)
         case "given_twice":
-            return ErrorLine(f"{shown} is given twice: type it once")
+            return f"{shown} is given twice: type it once", ()
         case "too_few":
             missing = fix.split()
-            return ErrorLine(f"{command} needs {_listed(missing)}", _shell_line(ctx, [*ctx.argv, *missing]))
+            return f"{command} needs {_listed(missing)}", (_Edit(len(ctx.argv), 0, tuple(map(Placeholder, missing))),)
         case "too_many":
             fixed_positionals = [p for p in spec.positionals if not p.variadic]
             if not fixed_positionals:
-                return ErrorLine(f"{command} takes no positional arguments: {word} is one too many")
+                return f"{command} takes no positional arguments: {word} is one too many", ()
             names = ", ".join(f"<{_shown(p.name)}>" for p in fixed_positionals)
             plural = "argument" if len(fixed_positionals) == 1 else "arguments"
             takes = f"takes at most {len(fixed_positionals)} positional {plural} ({names})"
-            return ErrorLine(f"{command} {takes}: {word} is one too many")
+            return f"{command} {takes}: {word} is one too many", ()
         case "positional_as_flag":
             #* As the scanner found it: the name typed, with either number of dashes, is a positional's.
             assert isinstance(spec, CommandSpec)
             typed_name = form.lstrip("-")
             positional = next(p for p in spec.positionals if flag_form(p.name).lstrip("-") == typed_name)
-            return ErrorLine(
+            return (
                 f"{_shown(positional.name)} is typed by place, never by name",
                 _positional_in_place(ctx, spec, word, positional, start = start),
                 )
         case "flag_too_early":
-            #* The line with the flag (and its value) moved after the command: the scanner wrote it.
-            return ErrorLine(f"{shown} must come after the command", _shell_line(ctx, list(problem.line)))
+            #* The flag (and its value) moved after the command, before any `--`: two edits, so it can be made with
+            #* others; a problem made by hand has only the scanner's line.
+            if problem.moved <= 0:
+                return f"{shown} must come after the command", list(problem.line)
+            at = problem.at
+            end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
+            moved = tuple(ctx.argv[at:at + problem.moved])
+            return f"{shown} must come after the command", (_Edit(at, problem.moved), _Edit(end, 0, moved, last = True))
         case "foreign_flag":
             #* Which command was meant is the user's to say: no fix line (PLAN_classes.md, question 7).
             owners = _listed([_command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
-            return ErrorLine(f"{shown} is a flag of {owners}, not of {command}")
+            return f"{shown} is a flag of {owners}, not of {command}", ()
         case "unknown_command":
-            fixed = _line(ctx, problem.at, [fix]) if fix else ""
-            return ErrorLine(f'"{word}" is not a command of {command}', fixed)
+            text = f'"{word}" is not a command of {command}'
+            return text, ((_Edit(problem.at, 1, (fix,)),) if fix else ())
         case "missing_command":
             #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
             names = ", ".join(spec.commands) if isinstance(spec, AppSpec | GroupSpec) else ""
-            fixed = _shell_line(ctx, [*ctx.argv[:problem.at], fix, *ctx.argv[problem.at:]])
-            return ErrorLine(f"{command} needs a command: {names}", fixed)
+            return f"{command} needs a command: {names}", (_Edit(problem.at, 0, (Placeholder(fix),)),)
         case "private_command":
-            return ErrorLine(f'"{word}" is a private method of {command}: it can\'t be run from the command line')
+            return f'"{word}" is a private method of {command}: it can\'t be run from the command line', ()
 
 
 def _typed_form(word: str, /) -> str:
@@ -517,18 +629,6 @@ def _index_of(ctx: RunContext, word: str, start: int = 0, /) -> int:
     return len(ctx.argv)
 
 
-def _line(ctx: RunContext, index: int, replacement: list[str], /) -> str:
-    """
-    The whole command line with the word at `index` replaced by `replacement` (several words, or none).
-
-    Args:
-        ctx (RunContext): The run.
-        index (int): The word's place in argv.
-        replacement (list[str]): What goes there.
-    """
-    return _shell_line(ctx, [*ctx.argv[:index], *replacement, *ctx.argv[index + 1:]])
-
-
 def _shell_line(ctx: RunContext, words: list[str], /) -> str:
     """The program, then `words` quoted for the shell (`_shell_join`); a placeholder (`<name>`) is left unquoted."""
     joined = _shell_join(words)
@@ -543,7 +643,7 @@ def _positional_in_place(
     /,
     *,
     start: int = 0,
-    ) -> str:
+    ) -> list[str]:
     """
     The line with a positional typed by name (where it can only be typed by place) written in its place: the flag
     word gone, its value put among the words typed by place where that positional's slot is (`greet --times 2 Ana`
@@ -557,7 +657,7 @@ def _positional_in_place(
         start (int): Where the command's own words start in argv (after a class app's path, kept as it is).
 
     Returns:
-        str: The modified command line.
+        list[str]: The modified command line's words.
     """
     head, argv = list(ctx.argv[:start]), ctx.argv[start:]
     index: int = _index_of(ctx, word, start) - start
@@ -587,7 +687,7 @@ def _positional_in_place(
     at: int = placed[slot] if not positional.variadic and slot < len(placed) else (placed[-1] + 1 if placed else len(rest))
     if "--" in rest and at > rest.index("--") and not any(i > rest.index("--") for i in placed):
         at = rest.index("--")
-    return _shell_line(ctx, [*head, *rest[:at], value, *rest[at:]])
+    return [*head, *rest[:at], value, *rest[at:]]
 
 
 def value_problem_line(problem: ValueProblem, ctx: RunContext, /) -> ErrorLine:
@@ -617,7 +717,7 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext, /) -> ErrorLine:
         case "type":
             sentence = f"{head}: {typed} is not {_as_a(wording)}"
         case "invalid":
-            sentence = f"{head}: {typed} is not {_as_a(wording)}: {problem.reason}"
+            sentence = f"{head}: {typed} is not {_as_a(wording)}: {_reason_after_verdict(problem.reason)}"
         case "missing":
             sentence = f"{head} is required"
         case _:
@@ -625,6 +725,21 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext, /) -> ErrorLine:
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
     return ErrorLine(f"{sentence} {hint}" if hint else sentence)
+
+
+def _reason_after_verdict(reason: str, /) -> str:
+    """
+    enforced's reason without a verdict of its own at its start (`not a duration: write it as "30s", ...` is `write it
+    as "30s", ...`): kremy's sentence has said it already (`"soon" is not a duration (30s, 5m, 1h30m)`), so it isn't
+    said twice. A reason that is only a verdict, with nothing after it, is kept.
+
+    Args:
+        reason (str): enforced's reason for refusing the value.
+    """
+    verdict, colon, rest = reason.partition(": ")
+    if colon and rest and verdict.startswith(("not a ", "not an ")):
+        return rest
+    return reason
 
 
 def _as_a(wording: str, /) -> str:
@@ -643,24 +758,6 @@ def _as_a(wording: str, /) -> str:
     return f"{'an' if wording[:1].lower() in 'aeiou' else 'a'} {wording}"
 
 
-def _fix_command_line(ctx: RunContext, word: str, replacement: str, /, *, start: int = 0) -> str:
-    """
-    The whole command line to write: the program, then argv with the first `word` replaced by `replacement`, one
-    word (a value after `=` may hold spaces: `--region=two words` stays one), quoted for the shell (`_shell_join`). A
-    fix with an `or` (`--dry-run or --dry_run`) takes its first spelling.
-
-    Args:
-        ctx (RunContext): The run.
-        word (str): The word as typed (`UsageProblem.word`).
-        replacement (str): What to write instead (`UsageProblem.fix`).
-        start (int): Where the command's own words start in argv.
-
-    Returns:
-        str: The command line (`python3 greet.py Ana --loud`).
-    """
-    return _line(ctx, _index_of(ctx, word, start), [_first_spelling(replacement)])
-
-
 def _shell_join(words: list[str], /) -> str:
     """
     Words as one command line a shell reads back as the same words: `shlex.join` on POSIX, `subprocess.list2cmdline`
@@ -670,7 +767,7 @@ def _shell_join(words: list[str], /) -> str:
         words (list[str]): The words after the program's name.
     """
     #* A placeholder (<name>, <eu|us>) stays as the help writes it: it is replaced by hand, never run as it is.
-    placeholder = [word.startswith("<") and word.endswith(">") for word in words]
+    placeholder = [isinstance(word, Placeholder) for word in words]
     if sys.platform == "win32":
         return " ".join(word if keep else subprocess.list2cmdline([word]) for word, keep in zip(words, placeholder))
     return " ".join(word if keep else shlex.quote(word) for word, keep in zip(words, placeholder))
@@ -772,6 +869,33 @@ def _definition_place(target: Callable[..., object], /) -> str:
     return f"{shown}:{line}, in {name}"
 
 
+def _own_codes(target: Callable[..., object], /) -> tuple[object, ...]:
+    """
+    The code of every layer of the app's function, outermost first, through `__wrapped__` (a decorator of the app's
+    own, made with `functools.wraps`, included: the traceback then starts at it), except enforced's: the wrapper
+    enforced generates for a checked function or a class app's method (compiled as `<enforced wrapper>`, its
+    original kept in `__wrapped__`) is no frame of the app's (kremy 0.1.2, A4: the traceback started at it, above
+    enforced's `bootstrap` and `fallback`).
+
+    Args:
+        target (Callable[..., object]): The app's function or method.
+    """
+    codes: list[object] = []
+    layer: object = target
+    for _ in range(64):                                 # a __wrapped__ chain that loops ends here
+        code = getattr(layer, "__code__", None)
+        if code is not None and getattr(code, "co_filename", "") != _ENFORCED_WRAPPER:
+            codes.append(code)
+        layer = getattr(layer, "__wrapped__", None)
+        if layer is None:
+            break
+    return tuple(codes)
+
+
+#* The file name enforced compiles its generated wrappers under.
+_ENFORCED_WRAPPER: Final = "<enforced wrapper>"
+
+
 def _app_traceback(error: BaseException, target: Callable[..., object], /, *, debug: bool) -> str:
     """
     The traceback of the app's exception in Python's format, from the first frame of the app's function down:
@@ -788,13 +912,12 @@ def _app_traceback(error: BaseException, target: Callable[..., object], /, *, de
     Returns:
         str: The traceback.
     """
-    import inspect
     import traceback
     from pathlib import Path
 
     start = error.__traceback__
     if not debug:
-        code = getattr(inspect.unwrap(target), "__code__", None), getattr(target, "__code__", None)
+        code = _own_codes(target)
         kremy = Path(__file__).resolve().parent
         node, outside = start, None
         while node is not None:

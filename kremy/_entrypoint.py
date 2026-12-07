@@ -184,12 +184,15 @@ class Main:
         except (UsageProblem, ValueProblems) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich).
             from ._errors import RunContext, error_renderer
+            #* A fix line is shown only if it reads clean, as this line was read (A2).
+            rescan = self._rescan()
             context = RunContext(
                 argv = tuple(argv),
                 program = program,
                 target = spec.target if spec is not None else self._target(),
                 spec = spec,
                 scanned = scanned,
+                rescan = rescan,
                 )
             display = error_renderer(problem, context)
             print(display.render(), end = "", file = sys.stderr)
@@ -213,6 +216,22 @@ class Main:
             print(display.render(), end = "", file = sys.stderr)
             return display.exit_code
         return EXIT_OK
+
+    def _rescan(self, /) -> Callable[[list[str]], object]:
+        """How a fix line is read again before it is shown: as this app reads a line (`RunContext.rescan`)."""
+        app, has_version = self._app, self._version is not None
+        scan: Callable[[list[str]], object]
+        if app is not None:
+            scan = lambda words: scan_app(app, words)
+        else:
+            spec = self._spec
+            scan = lambda words: scan_commandspec(spec, words)
+
+        def rescan(words: list[str], /) -> object:
+            #* As __call__ reads a line: --version (when the app has one) before any scan.
+            return None if has_version and _asks_for_version(words) else scan(words)
+
+        return rescan
 
     def _show_version(self, argv: list[str], program: str, /) -> int:
         """
@@ -430,14 +449,69 @@ def _call(spec: CommandSpec, bound: BoundCall, /) -> object:
             made = layer.cls(**values)
             attach(made, app)
             app = app if app is not None else made
-        result = spec.target(made, *bound.args, **bound.kwargs)
+        args, kwargs = _with_fresh_defaults(spec, (made, *bound.args), bound.kwargs)
     else:
-        result = spec.target(*bound.args, **bound.kwargs)
+        args, kwargs = _with_fresh_defaults(spec, bound.args, bound.kwargs)
+    result = spec.target(*args, **kwargs)
     #* An async def gives a coroutine, a wrapped one too (functools.wraps around an async def): run it to its end.
     if inspect.iscoroutine(result):
         import asyncio                                  # only for an async command: a CLI starts for every command
         result = asyncio.run(result)
     return result
+
+
+def _with_fresh_defaults(
+    spec: CommandSpec,
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+    /,
+    ) -> tuple[tuple[object, ...], dict[str, object]]:
+    """
+    The arguments of a call with a copy of each mutable default of the command line's own parameters that wasn't
+    typed (kremy 0.1.2, A1): left out, Python hands every run of one `Main` the same default object, so `tags:
+    list[str] = []` appended to in one run held it in the next. Only a default that is a `list`, `dict`, `set` or
+    `bytearray` is copied, and only for a positional or a flag: a private parameter's default (a sentinel, a client,
+    a cache) is the app's own, handed as Python hands it. An optional positional before a copied one is given its
+    own default, so the copy keeps its place. A class's flags need none of this: dataclasses refuse such a default.
+
+    Args:
+        spec (CommandSpec): The command (`target` is called; a method's object first in `args`).
+        args (tuple[object, ...]): The positionals typed.
+        kwargs (dict[str, object]): The flags typed.
+
+    Returns:
+        tuple[tuple[object, ...], dict[str, object]]: The arguments to call it with.
+    """
+    public = {entry.name for entry in (*spec.positionals, *spec.flags)}
+    try:
+        bound = inspect.signature(spec.target).bind_partial(*args, **kwargs)
+    except (TypeError, ValueError):
+        return args, kwargs                             # no signature to read: called as typed, as before
+    parameters = list(bound.signature.parameters.values())
+    fresh = {
+        parameter.name for parameter in parameters
+        if parameter.name in public and parameter.name not in bound.arguments
+        and type(parameter.default) in _MUTABLE_DEFAULTS
+        }
+    if not fresh:
+        return args, kwargs
+    import copy
+
+    by_place = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    last_placed = max((index for index, p in enumerate(parameters) if p.name in fresh and p.kind in by_place), default = -1)
+    for index, parameter in enumerate(parameters):
+        if parameter.name in bound.arguments or parameter.default is parameter.empty:
+            continue
+        if parameter.name in fresh:
+            bound.arguments[parameter.name] = copy.deepcopy(parameter.default)
+        elif parameter.kind in by_place and index < last_placed:
+            bound.arguments[parameter.name] = parameter.default     # before a copied positional: its own default
+
+    return bound.args, bound.kwargs
+
+
+#* The defaults copied for each run: Python's mutable containers, the ones a command appends to.
+_MUTABLE_DEFAULTS: Final = frozenset({list, dict, set, bytearray})
 
 
 def _print_result(result: object, /) -> None:

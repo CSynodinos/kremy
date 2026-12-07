@@ -1,8 +1,8 @@
 """
-`kremy._entrypoint`: `Main` builds a function app and runs one command line (`PLAN_function_app.md`, M4).
+`kremy._entrypoint`: `Main` builds a function app and runs one command line.
 
-End to end through `cli([...])`, stdout and stderr captured. Until Slice 2, a wrong command line's text on stderr is
-a stand-in: here only its exit code and that something was written are checked.
+End to end through `cli([...])`, stdout and stderr captured. For a wrong command line, only its exit code and that
+something was written are checked here; what is written is `test_errors.py`'s.
 """
 import functools
 import os
@@ -130,7 +130,7 @@ def test_each_call_is_its_own_run(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out == "Hello Ana\nHELLO BOB!\n"
 
 
-# ── a wrong command line: 2, plain text on stderr until Slice 2 ───────────────────────────────
+# ── a wrong command line: 2, something on stderr ──────────────────────────────────────────────
 
 @pytest.mark.parametrize(
     "argv",
@@ -155,7 +155,7 @@ def test_a_wrong_line_gives_2(argv: list[str], capsys: pytest.CaptureFixture[str
     assert calls == []                                  # the command never ran
 
 
-# ── the app's own exception: its traceback, from its function down (Slice 2) ──────────────────
+# ── the app's own exception: its traceback, from its function down ────────────────────────────
 
 def test_the_apps_exception_is_its_traceback(
     monkeypatch: pytest.MonkeyPatch,
@@ -253,7 +253,7 @@ def test_a_list_given_is_not_sys_argv(monkeypatch: pytest.MonkeyPatch, capsys: p
     assert capsys.readouterr().out == "Hello Ana\n"
 
 
-# ── the program's name (decision 2), and the help's stand-in ──────────────────────────────────
+# ── the program's name, and the help's stand-in ───────────────────────────────────────────────
 
 @pytest.mark.parametrize(
     ("argv0", "name"),
@@ -356,7 +356,7 @@ def test_help_never_runs_the_command(capsys: pytest.CaptureFixture[str]) -> None
 
 
 
-# ── run(): build and run at once, for a script (the owner, 2026-11-29) ────────────────────────
+# ── run(): build and run at once, for a script ────────────────────────────────────────────────
 
 def test_run_builds_runs_and_exits(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from kremy import run
@@ -473,7 +473,7 @@ def test_a_positional_typed_by_name_end_to_end(capsys: pytest.CaptureFixture[str
     assert capsys.readouterr().out == "HELLO ANA! HELLO ANA!\nHello Ana Hello Ana\n"
 
 
-# ── kremy 0.1.2, A1: a mutable default is never shared between runs ─────────────────────────────
+# ── a mutable default is never shared between runs ────────────────────────────────────────────
 
 def test_a_function_s_mutable_default_is_fresh_each_run(capsys: pytest.CaptureFixture[str]) -> None:
     def f(*, tags: list[str] = []) -> object:
@@ -509,7 +509,7 @@ def test_a_method_s_mutable_default_is_fresh(capsys: pytest.CaptureFixture[str])
 
 
 def test_a_private_default_is_handed_as_it_is(capsys: pytest.CaptureFixture[str]) -> None:
-    #* The app's own (a sentinel, a cache): never copied, so `is` still finds it (found by the 0.1.2 review).
+    #* The app's own (a sentinel, a cache): never copied, so `is` still finds it.
     missing = object()
     cache: dict[str, int] = {}
 

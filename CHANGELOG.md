@@ -5,6 +5,22 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.1.3] - 2026-12-07
+
+### Changed
+
+- **Internal names, types and docstrings tidied; no change in behaviour.** Functions are named for what they do,
+  helpers shared between modules are named as such, duplicated helpers are one, long functions are split into their
+  steps, and docstrings are shorter. Every message, exit code and help text is what it was.
+- **kremy is checked by pyright's strict mode** (`[tool.pyright]` in `pyproject.toml`), with no `type: ignore` left
+  in it; the tests and tools stay in the standard mode.
+
+### Fixed
+
+- **pyright no longer fails on `kremy/_spec.py`** (a type check of enforced's `TypeModel`).
+- **`Main(..., version = int)` names the class:** `got the class int`, as every other refusal does, not `got an
+  object of type type`.
+
 ## [0.1.2] - 2026-12-07
 
 ### Changed
@@ -138,6 +154,7 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.1.3]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.3
 [0.1.2]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.2
 [0.1.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.1
 [0.1.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.0

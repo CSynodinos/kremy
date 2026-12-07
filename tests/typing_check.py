@@ -1,5 +1,5 @@
 """
-What an editor reads of a class app (`PLAN_classes.md`, C1): run by pyright (`tests/test_classes.py` does, where
+What an editor reads of a class app: run by pyright (`tests/test_classes.py` does, where
 pyright is installed), never collected by pytest. Every `assert_type` must hold, and every line marked
 `# pyright: ignore` must be an error, or pyright reports the ignore as unnecessary.
 """
@@ -41,7 +41,7 @@ assert_type(Build(fast = True).fast, bool)
 
 App()                                   # pyright: ignore
 App(token = "t")                        # every flag with a default may be left out: flag(default = ...) is read
-flag(False)                             # pyright: ignore   (a default by keyword only: the owner, 2026-12-06)
+flag(False)                             # pyright: ignore   (a default by keyword only)
 App("t")                                # pyright: ignore
 App(token = 3)                          # pyright: ignore
 app.kremy.parent                        # pyright: ignore

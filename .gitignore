@@ -12,6 +12,7 @@ build
 prototypes/
 env.sh
 publish.sh
+run_tests.sh
 CLAUDE.md
 CODE_REVIEW.md
 PLAN*

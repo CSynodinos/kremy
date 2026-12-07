@@ -2,13 +2,13 @@
 The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup[ParentT]` and `Command[ParentT]`.
 
 A class derived from one of them is a standard dataclass (its annotated attributes are its flags, all keyword-only),
-on an `enforced.Enforced` base, so that what Python hands it (built directly, assigned in a command, a helper method
-called) is checked as well (`PLAN_classes.md`, question 1). The command line is not read here: `Main` describes the
-classes (`_app.py`), and kremy's binder checks what was typed, every layer at once. `Enforced`'s options are fixed
-once on kremy's base and are not kremy's API: a class keyword of enforced's on an app is refused.
+on an `enforced.Enforced` base, so that what Python hands it (built directly, assigned in a command) is checked as
+well. The command line is not read here: `Main` describes the classes (`_app.py`), and the binder checks what was
+typed. `Enforced`'s options are fixed once on kremy's base and are not kremy's API: a class keyword of enforced's on
+an app is refused.
 
 At run time kremy hands each object it makes one thing, under the one name it reserves: `self.kremy`, whose `parent`
-is the app for a group or a command class (question 2).
+is the app for a group or a command class.
 """
 from ._spec import KremyDefinitionError
 from collections.abc import Callable
@@ -44,9 +44,8 @@ def flag(*, doc: str = "") -> Any: ...
 def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "") -> Any:
     """
     A flag that is an attribute of an app, a group or a command class, with its doc: a real `dataclasses.Field`
-    (keyword-only), its doc in its metadata, so the dataclass is built unchanged. Every argument is given by keyword
-    (the owner, 2026-12-06: explicit, and `dataclass_transform` reads a default only by the name `default`, so an
-    editor knows which flags have one; `flag(False)` read as no default to pyright).
+    (keyword-only), its doc in its metadata. Every argument is given by keyword: `dataclass_transform` reads a default
+    only by the name `default`, so an editor knows which flags have one.
 
     Without a default it is required (by every command under it). A `bool` flag is a switch: its default is `False`.
 
@@ -74,7 +73,7 @@ def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "
 class KremyContext[ParentT]:
     """
     What kremy hands an object of a group or a command class at run time, as `self.kremy` (the one name kremy
-    reserves: an app may want `parent` for its own API; the owner, 2026-12-06).
+    reserves: an app may want `parent` for its own API).
 
     Args:
         parent (ParentT): The app the group or command class is under, typed by its generic (`CommandGroup[App]`).
@@ -97,7 +96,7 @@ class KremyAppContext:
 
 
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
-class _KremyBase(Enforced, deep = True):
+class KremyBase(Enforced, deep = True):
     """
     kremy's base of the three: the class made a dataclass (keyword-only), `Enforced`'s options fixed here once (a
     subclass naming none inherits them), and the class keywords kremy takes read before anything of enforced's could
@@ -118,12 +117,6 @@ def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str,
     """
     Refuse class keywords a kind doesn't take, `Enforced`'s among them, with what it takes instead.
 
-    Args:
-        cls (type): The class being made.
-        kind (str): `BaseApp`, `CommandGroup` or `Command`.
-        keywords (dict[str, Any]): The keywords left over.
-        takes (str): What the kind takes, for the message.
-
     Raises:
         KremyDefinitionError: For the first one.
     """
@@ -132,7 +125,7 @@ def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str,
     return
 
 
-class BaseApp(_KremyBase):
+class BaseApp(KremyBase):
     """
     The app of a class app: its annotated attributes are the global flags (typed after the command, or before the
     path), its public methods the top-level commands. `Main(App, [Deploy, Status, Build])` puts it together.
@@ -143,8 +136,8 @@ class BaseApp(_KremyBase):
         ...     def check(self) -> None:
         ...         \"\"\"Check that the settings can be read.\"\"\"
 
-    Its one class keyword names its plugins (`PLAN_classes.md`, question 4): `class App(BaseApp, plugins = "mycli")`
-    reads the entry points of the group `mycli.plugins`; without it, none are read. Its name is how it was started.
+    Its one class keyword names its plugins: `class App(BaseApp, plugins = "mycli")` reads the entry points of the
+    group `mycli.plugins`; without it, none are read. Its name is how it was started.
     """
     __slots__ = ()
 
@@ -161,7 +154,7 @@ class BaseApp(_KremyBase):
         return KremyAppContext()
 
 
-class _BaseCommandContainer[ParentT](_KremyBase):
+class CommandContainer[ParentT](KremyBase):
     """What a group and a command class share: a name (`name = ...`, else the class's in lower case) and a parent."""
     __slots__ = ()
 
@@ -185,7 +178,7 @@ class _BaseCommandContainer[ParentT](_KremyBase):
         return context
 
 
-class CommandGroup[ParentT](_BaseCommandContainer[ParentT]):
+class CommandGroup[ParentT](CommandContainer[ParentT]):
     """
     A group of commands under the app (`mycli deploy run`): its annotated attributes are its flags (typed after the
     command), its public methods its commands. Its parent is the app, typed by the generic:
@@ -195,13 +188,18 @@ class CommandGroup[ParentT](_BaseCommandContainer[ParentT]):
     __slots__ = ()
 
 
-class Command[ParentT](_BaseCommandContainer[ParentT]):
+class Command[ParentT](CommandContainer[ParentT]):
     """
     One command under the app, run by its `__call__` (`mycli build out --fast`): its annotated attributes are its
     flags, `__call__`'s parameters its positionals only, and it has no public method. Its parent is the app, typed by
     the generic: `class Build(Command[App])`. Named after the class in lower case, or `name = ...`.
     """
     __slots__ = ()
+
+
+def is_command_class(cls: type, /) -> bool:
+    """Whether a class is a `Command` class (whose flags are a command's own)."""
+    return issubclass(cls, Command)
 
 
 def class_name_keyword(cls: type, /) -> str | None:
@@ -221,13 +219,7 @@ def own_doc(cls: type, /) -> str:
 
 
 def attach(instance: object, parent: object | None, /) -> None:
-    """
-    Give an object kremy made its run-time state: `self.kremy`, its `parent` the app (none for the app itself).
-
-    Args:
-        instance (object): The app, the group or the command class's object.
-        parent (object | None): The app, for a group or a command class.
-    """
+    """Give an object kremy made its run-time state: `self.kremy`, its `parent` the app (none for the app itself)."""
     if parent is not None:
         object.__setattr__(instance, _CONTEXT, KremyContext(parent))
     return
@@ -236,17 +228,14 @@ def attach(instance: object, parent: object | None, /) -> None:
 def declared_parent(cls: type, /) -> object | None:
     """
     The parent a group or command class names in its generic, as written: `App` for `CommandGroup[App]`, the text
-    `"App"` (or a `ForwardRef`) for `CommandGroup["App"]`, resolved by `Main` when it builds, not here (a class is
-    made before its app may exist: no import cycle). `None` when it names none (`CommandGroup` bare).
-
-    Args:
-        cls (type): A subclass of `CommandGroup` or `Command`.
+    `"App"` (or a `ForwardRef`) for `CommandGroup["App"]`, resolved by `Main` when it builds (a class may be made
+    before its app exists). `None` when it names none.
     """
     from types import get_original_bases
     from typing import get_args, get_origin
 
     for klass in cls.__mro__:
-        for base in get_original_bases(klass) if isinstance(klass, type) else ():
+        for base in get_original_bases(klass):
             if get_origin(base) in (CommandGroup, Command) and get_args(base):
                 return get_args(base)[0]
     return None

@@ -1,7 +1,7 @@
 """
-Plugins (`PLAN_classes.md`, C8): loaded through one function, a `Command` or a `CommandGroup` (or a factory of
-either), checked as `Main`'s list is, named by their distribution in every message and in the help. How an app names
-its entry-point group is open (question 4): these tests give the plugins to `build_app_spec` directly.
+Plugins: loaded through one function, a `Command` or a `CommandGroup` (or a factory of either), checked as `Main`'s
+list is, named by their distribution in every message and in the help. Most tests give the plugins to
+`build_app_spec` directly; those further down read them through `entry_points`, patched.
 """
 from importlib.metadata import EntryPoint
 from pathlib import Path
@@ -83,7 +83,7 @@ def test_a_factory_plugin_is_called_once() -> None:
 
 
 def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
-    #* The owner, 2026-12-07: a Plugins table after Commands, in place of a mark on each row.
+    #* A Plugins table after Commands, in place of a mark on each row.
     spec = build_app_spec(App, [Deploy], plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
     shown = get_help_display(spec, program = "mycli")
     assert [(row.name, row.doc) for row in shown.commands] == [
@@ -212,7 +212,7 @@ def test_a_plugin_that_fails_to_import(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
-# ── question 4: the app names its plugins, by its name alone ─────────────────────────────────
+# ── the app names its plugins, by its name alone ──────────────────────────────────────────────
 
 def test_the_app_names_its_group(monkeypatch: pytest.MonkeyPatch) -> None:
     class Named(BaseApp, plugins = "mycli"):
@@ -278,7 +278,7 @@ def test_a_plugin_is_named_with_its_version() -> None:
         )
 
 
-# ── question 8: a refusal points at the class it is about ────────────────────────────────────
+# ── a refusal points at the class it is about ─────────────────────────────────────────────────
 
 def test_a_refusal_carries_its_class() -> None:
     class Loud(CommandGroup[App]):

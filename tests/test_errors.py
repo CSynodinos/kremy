@@ -1,20 +1,50 @@
 """
-`kremy._errors`: what kremy prints when something goes wrong (`PLAN_errors.md`).
+`kremy._errors`: what kremy prints when something goes wrong.
 
-E1, the wording of usage problems: each kind's sentence and fix line, asserted whole; every fix line works (scanned
-back, it is accepted).
+The wording of usage problems (each kind's sentence and fix line, asserted whole; every fix line works: scanned back,
+it is accepted), of value problems, the displays, `KREMY_DEBUG`, and every rule in every position.
 """
 from collections.abc import Callable
+from datetime import date, timedelta
+from decimal import Decimal
+from enum import Enum, IntEnum, IntFlag, auto
+from itertools import combinations, permutations
+from pathlib import Path
 from typing import Annotated, Literal
+import asyncio
+import functools
+import random
+import re
 import shlex
+import subprocess
 import sys
 
 import pytest
 from enforced import Check
+from enforced.data_types import Email, Port, PositiveInt, SecretStr
 
-from kremy._errors import ErrorLine, Placeholder, RunContext, _shell_join, usage_problem_line
+from kremy import Main
+from kremy._bind import ValueProblems, bind_parameters
+from kremy._errors import (
+    ErrorDisplay,
+    ErrorLine,
+    LibTracebackDisplay,
+    Placeholder,
+    RunContext,
+    TracebackDisplay,
+    _app_traceback,
+    _as_a,
+    _definition_place,
+    _ordinal,
+    _shell_join,
+    error_renderer,
+    usage_problem_line,
+    value_problem_line,
+    )
+from kremy._help import type_wording
+from kremy._kremy_env import KremyEnv, _WARNED, env_flag
 from kremy._scan import UsageProblem, scan_commandspec
-from kremy._spec import get_function_spec
+from kremy._spec import KremyDefinitionError, get_function_spec
 
 
 PROGRAM = "python3 app.py"
@@ -171,7 +201,7 @@ def test_a_placeholder_is_never_quoted() -> None:
 
 
 def test_a_value_typed_like_a_placeholder_is_the_user_s() -> None:
-    #* Marked by its type, never by its shape (found by the 0.1.2 review): <html> typed is quoted as any value.
+    #* Marked by its type, never by its shape: <html> typed is quoted as any value.
     assert _shell_join(["<html>", Placeholder("<name>")]) == "'<html>' <name>"
 
 
@@ -184,20 +214,7 @@ def test_the_command_is_named_by_its_file() -> None:
         assert line.fix == f"{program} <name>"
 
 
-# ── E2: the wording of value problems ─────────────────────────────────────────────────────────
-
-from datetime import date, timedelta
-from decimal import Decimal
-from enum import Enum, IntEnum, IntFlag, auto
-from itertools import combinations, permutations
-import random
-
-from enforced.data_types import Email, Port, PositiveInt, SecretStr
-
-from kremy._bind import ValueProblems, bind_parameters
-from kremy._errors import _as_a, _ordinal, value_problem_line
-from kremy._help import _generate_type_repr
-from kremy._spec import KremyDefinitionError
+# ── the wording of value problems ─────────────────────────────────────────────────────────────
 
 
 class Region(Enum):
@@ -312,7 +329,7 @@ def test_the_scanner_records_what_each_word_filled(
     assert scanned.positionals[len(scanned.placed_positionals):] == rest
 
 
-# ── the trap's hint: fully deterministic, tested extensively (the owner, 2026-12-06) ──────────
+# ── the trap's hint: fully deterministic, tested extensively ──────────────────────────────────
 
 def test_the_trap_s_hint() -> None:
     def greet(name: str, times: int = 1) -> None: ...
@@ -473,12 +490,7 @@ def test_the_hint_on_random_signatures(seed: int) -> None:
         _check_arrangement(namespace["f"], named, rng.randint(0, 6), rng)  # type: ignore[arg-type]
 
 
-# ── E3: ErrorDisplay ──────────────────────────────────────────────────────────────────────────
-
-import re
-
-from kremy import Main
-from kremy._errors import ErrorDisplay, error_renderer
+# ── ErrorDisplay ──────────────────────────────────────────────────────────────────────────────
 
 
 def display_of(fn: Callable[..., object], argv: list[str]) -> ErrorDisplay:
@@ -597,15 +609,7 @@ def test_no_value_error_shows_anything_python() -> None:
     assert [leak for leak in _ERROR_LEAKS if leak in rendered] == []
 
 
-# ── E4: KREMY_DEBUG, TracebackDisplay, LibTracebackDisplay, the Enum refusal ──────────────────
-
-import asyncio
-import functools
-import subprocess
-from pathlib import Path
-
-from kremy._errors import LibTracebackDisplay, TracebackDisplay, _app_traceback, _definition_place
-from kremy._kremy_env import KremyEnv, _WARNED, env_flag
+# ── KREMY_DEBUG, TracebackDisplay, LibTracebackDisplay, the Enum refusal ──────────────────────
 
 
 @pytest.mark.parametrize(
@@ -636,7 +640,7 @@ def test_an_unreadable_flag_is_said_once_and_off(
 
 
 def test_the_environment_variables_kremy_reads() -> None:
-    #* one place lists them all (the owner, 2026-12-06)
+    #* one place lists them all
     assert {member.value for member in KremyEnv} == {"KREMY_DEBUG"}
 
 
@@ -801,7 +805,7 @@ def test_an_enum_no_command_line_can_type_is_refused(annotation: object, message
 
 
 def test_an_enum_of_text_or_numbers_is_accepted() -> None:
-    #* numbers are read by their text from enforced 0.2.2 on (PLAN_errors.md, "The Enum question")
+    #* numbers are read by their text (enforced>=0.2.2)
     def f(level: Level = Level.LOW, *, region: Region = Region.EU, levels: list[Level] = []) -> None: ...
 
     get_function_spec(f)
@@ -849,12 +853,12 @@ class Perm(IntFlag):
 def test_every_value_the_help_lists_is_typed_back_to_its_member(
     annotation: type[Enum], listed: str, capsys: pytest.CaptureFixture[str],
     ) -> None:
-    #* enforced 0.2.2 reads a member from the text of its value, whatever its type (PLAN_errors.md, "The Enum
-    #* question"); the help lists each value as typed, so what it shows is what can be typed.
+    #* enforced reads a member from the text of its value, whatever its type; the help lists each value as typed, so
+    #* what it shows is what can be typed.
     namespace: dict[str, object] = {"annotation": annotation}
     exec("def f(x: annotation, /) -> object:\n    return x", namespace)
     cli = Main(namespace["f"])                                              # type: ignore[arg-type]
-    assert _generate_type_repr(annotation) == listed
+    assert type_wording(annotation) == listed
     for member, typed in zip(annotation, listed.split(" | "), strict = True):
         assert (cli([typed]), capsys.readouterr().out) == (0, f"{member}\n"), typed
 
@@ -946,7 +950,7 @@ def test_a_refusal_with_kremy_debug_has_its_traceback(tmp_path: Path) -> None:
     assert "Traceback (most recent call last):" in done.stderr
 
 
-# ── E5: every rule in every position; every fix works there; random lines (PLAN_cli.md, "Its tests") ──
+# ── every rule in every position; every fix works there; random lines ─────────────────────────
 
 def tool(
     src: str,
@@ -1060,7 +1064,7 @@ def test_random_lines_are_worded_and_their_fix_moves_on(seed: int) -> None:
 
 
 def test_the_error_box_and_its_title_are_bold_red() -> None:
-    #* bold as the help's boxes are, red as the problem it holds, its title too (the owner, 2026-12-06)
+    #* bold as the help's boxes are, red as the problem it holds, its title too
     top = display_of(greet, ["Ana", "--lod"]).render(width = 70, colour = True).splitlines()[0]
     assert top.startswith("\x1b[1;31m╭─\x1b[0m\x1b[1;31m Error \x1b[0m")
     #* in a log, error: in the same bold red
@@ -1068,7 +1072,7 @@ def test_the_error_box_and_its_title_are_bold_red() -> None:
     assert any(line.startswith("\x1b[1;31m") and "Error" in line for line in plain_label)
 
 
-# ── kremy 0.1.2: every usage problem at once (A2), --no-<switch> (A3), the closest match ignores case (A8) ──
+# ── every usage problem at once, --no-<switch>, the closest match ignores case ────────────────
 
 def _run_lines(fn: Callable[..., object], argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
     """A real run through Main (its fix lines read again, as a run reads them): the exit code and the error lines."""
@@ -1094,16 +1098,16 @@ def two_flags(name: str, *, times: int = 1, mode: str = "a", verbose: bool = Fal
     (["a", "--zork", "2", "--tims", "3"], ["error: --zork is not a flag of app"]),
     #* A fix that would still fail (--times needs a value) is never shown.
     (["a", "--tims"], ["error: --tims is not a flag of app"]),
-    #* Found by the 0.1.2 review: a misspelled flag near a positional typed by name counts it as filled (no false
+    #* A misspelled flag near a positional typed by name counts it as filled (no false
     #* "needs <name>"); a misspelled switch before a plain word stops reading (that word may be its value).
     (["--nme", "Ana"], ["error: --nme is not a flag of app", "write: app --name Ana"]),
     (["a", "--verbos", "yes"], ["error: --verbos is not a flag of app"]),
-    #* A3: --no-verbose for the switch --verbose: leave it out, never "write --verbose".
+    #* --no-verbose for the switch --verbose: leave it out, never "write --verbose".
     (["a", "--no-verbose"], ["error: --verbose is a switch, off unless typed: leave it out", "write: app a"]),
     (["a", "--no_verbose", "--tims", "2"],
      ["error: --verbose is a switch, off unless typed: leave it out", "error: --tims is not a flag of app",
       "write: app a --times 2"]),
-    #* A8: the closest match ignores case; the names don't (--VERBOSE is refused, with its fix).
+    #* The closest match ignores case; the names don't (--VERBOSE is refused, with its fix).
     (["a", "--VERBOSE", "--TIMES", "3"],
      ["error: --VERBOSE is not a flag of app", "error: --TIMES is not a flag of app", "write: app a --verbose --times 3"]),
     ])
@@ -1148,7 +1152,7 @@ def test_several_mistakes_each_reported_and_a_write_line_always_scans_clean(
         scan_commandspec(TOOL, fixed)                          # never a line that fails again
 
 
-# ── kremy 0.1.2, A4: a class app's traceback starts at the app's own line, never in enforced's wrapper ──
+# ── a class app's traceback starts at the app's own line, never in enforced's wrapper ─────────
 
 def _traceback_of(argv: list[str], capsys: pytest.CaptureFixture[str], *, debug: bool = False) -> list[str]:
     from kremy import BaseApp, flag
@@ -1213,10 +1217,9 @@ def test_a_decorator_of_the_app_s_own_still_starts_the_traceback(capsys: pytest.
     assert lines[1].endswith(", in wrapper") and lines[-1] == "RuntimeError: broke on 5"
 
 
-
 def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
     #* enforced's reason for a duration starts with its own verdict ("not a duration: ..."): kremy's sentence has said
-    #* it, so only what follows is kept (the owner, 2026-12-07).
+    #* it, so only what follows is kept.
     from datetime import timedelta
     from kremy._errors import _reason_after_verdict
 

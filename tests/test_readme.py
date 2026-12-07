@@ -1,5 +1,5 @@
 """
-The README's examples run, and print what it says (`tools/readme_examples.py`; `PLAN_readme.md`): every app is
+The README's examples run, and print what it says (`tools/readme_examples.py`): every app is
 written and every `$ command` run in a fresh interpreter, its whole output compared; the coloured images in
 `assets/readme` are what those commands print today, and each is shown.
 """

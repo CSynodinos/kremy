@@ -1,5 +1,5 @@
 """
-`kremy._help`: the help of a command (`PLAN_function_app.md`, M5).
+`kremy._help`: the help of a command.
 
 The display's fields, each asserted whole, without rendering: the type table, defaults as typed, the docstring's
 parts, the usage lines, the rows. Then the help as rendered, colours off and at a fixed width.
@@ -19,10 +19,10 @@ from kremy._help import (
     HelpDisplay,
     HelpRow,
     HelpSection,
-    _default_type_repr,
+    default_wording,
     _docstring_parts,
     _duration_wording,
-    _generate_type_repr,
+    type_wording,
     get_help_display,
     )
 from kremy._spec import REQUIRED, UNANNOTATED, get_function_spec
@@ -86,7 +86,7 @@ type Region = Literal["eu", "us"]
         ],
     )
 def test_type_wording(annotation: object, wording: str, short: str) -> None:
-    assert (_generate_type_repr(annotation), _generate_type_repr(annotation, short = True)) == (wording, short)
+    assert (type_wording(annotation), type_wording(annotation, short = True)) == (wording, short)
 
 
 # ── defaults as typed ─────────────────────────────────────────────────────────────────────────
@@ -124,7 +124,7 @@ def test_type_wording(annotation: object, wording: str, short: str) -> None:
         ],
     )
 def test_default_wording(annotation: object, default: object, wording: str) -> None:
-    assert _default_type_repr(annotation, default) == wording
+    assert default_wording(annotation, default) == wording
 
 
 @pytest.mark.parametrize(
@@ -408,7 +408,7 @@ def test_rendered_wide_every_flag_is_on_the_usage_line() -> None:
 
 
 def test_rendered_narrow_the_usage_line_has_flags_and_wraps_under_itself() -> None:
-    #* The width decides (the owner, 2026-11-29): too narrow for every flag, the optional ones are [flags].
+    #* The width decides: too narrow for every flag, the optional ones are [flags].
     assert display(deploy).render(width = 58, colour = False) == _DEPLOY_NARROW
 
 
@@ -441,7 +441,7 @@ def test_colour_marks_what_is_typed_and_what_is_replaced() -> None:
 
     first = display(tool).render(width = 80, colour = True).splitlines()[0]
     assert first == (
-        #* headings bold magenta, an onion's colour (the owner, 2026-12-06)
+        #* headings bold magenta, an onion's colour
         "\x1b[1;35musage:\x1b[0m mycli \x1b[32m<name: text>\x1b[0m [\x1b[1;36m--verbose\x1b[0m]"
         )
 
@@ -606,12 +606,12 @@ def test_the_real_type_is_shown() -> None:
 
 def test_the_table_words_its_own_models() -> None:
     #* Port and SecretStr are TypeModels too: the table's wording wins
-    assert (_generate_type_repr(Port), _generate_type_repr(SecretStr)) == ("a port (1-65535)", "secret text")
+    assert (type_wording(Port), type_wording(SecretStr)) == ("a port (1-65535)", "secret text")
 
 
 def test_a_named_check_found_by_value_without_the_app_s_module() -> None:
-    assert _generate_type_repr(PositiveInt, aliases = (("PositiveInt", PositiveInt),)) == "PositiveInt[int]"
-    assert _generate_type_repr(PositiveInt) == "int"
+    assert type_wording(PositiveInt, aliases = (("PositiveInt", PositiveInt),)) == "PositiveInt[int]"
+    assert type_wording(PositiveInt) == "int"
 
 
 # ── the width when stdout is no terminal: COLUMNS, else 80 (2026-11-29) ───────────────────────
@@ -757,7 +757,7 @@ def test_colour_none_boxes_when_stdout_counts_as_a_terminal(monkeypatch: pytest.
 
 
 def test_the_boxes_and_their_titles_are_bold() -> None:
-    #* the owner, 2026-12-06: bold borders, and titles bold magenta, as every heading (a dim border made them dim)
+    #* bold borders, and titles bold magenta, as every heading (a dim border made them dim)
     top = display(_boxed_tool).render(width = 56, colour = True).splitlines()[4]
     assert top.startswith("\x1b[1m╭─\x1b[0m\x1b[1;35m Arguments \x1b[0m")
     assert "\x1b[2m" not in top and "\x1b[1;2m" not in top

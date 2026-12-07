@@ -1,19 +1,18 @@
 """
 Putting a class app together: `Main(App, [Deploy, Status, Build])` described and checked before anything runs.
 
-`build_app_spec` follows `Main`'s documented order (`PLAN_cli.md`, "Putting an app together"): the list is resolved
-(a factory called once), each class is checked by the rules of its kind and against the app as its parent, names are
-checked in each set, and every flag is checked to be unique along every path; only then is the `AppSpec` returned.
-Each refusal is a `KremyDefinitionError` that names what is refused and says how to write it instead.
-`PLAN_classes.md`, C2 and C3.
+`build_app_spec` follows `Main`'s documented order: the list is resolved (a factory called once), each class is
+checked by the rules of its kind and against the app as its parent, names are checked in each set, and every flag is
+checked to be unique along every path; only then is the `AppSpec` returned. Each refusal is a `KremyDefinitionError`
+that names what is refused and how to write it instead.
 """
 from ._classes import (
     FLAG_DOC,
     BaseApp,
     Command,
+    CommandContainer,
     CommandGroup,
-    _KremyBase,
-    _BaseCommandContainer,
+    KremyBase,
     class_name_keyword,
     declared_parent,
     own_doc,
@@ -28,18 +27,19 @@ from ._spec import (
     Flag,
     GroupSpec,
     KremyDefinitionError,
-    _flag_kind,
-    _get_function_label,
-    _validate_parameter,
+    check_parameter,
     command_key,
+    describe_object,
     every_command,
     flag_form,
+    flag_kind,
+    function_label,
     get_method_spec,
     )
 from collections.abc import Callable, Iterable
 from dataclasses import MISSING, Field, dataclass, fields, replace
 from types import FunctionType
-from typing import Any, Final, ForwardRef, TypeVar, get_type_hints
+from typing import Any, Final, ForwardRef, Literal, TypeVar, cast, get_type_hints
 import inspect
 import re
 import sys
@@ -51,17 +51,24 @@ __all__ = [
     ]
 
 
+#* A group's class, a command class: what `Main`'s list and the plugins give, once resolved.
+type GroupClass = type[CommandGroup[Any]]
+type CommandClass = type[Command[Any]]
+#* What a class is to the rules of its members.
+type ClassKind = Literal["app", "group", "command"]
+
+
 @dataclass(frozen = True, slots = True)
 class Plugin:
     """
-    A plugin found through an entry point, loaded (`_plugins.load_plugins`): what `Main` adds after its list.
+    A plugin found through an entry point, loaded: what `Main` adds after its list.
 
     Args:
         name (str): The entry point's name (`cache`).
         distribution (str): The distribution it comes from (`mycli_cache`), or empty when unknown.
         loaded (object): What the entry point loaded: a `Command` or `CommandGroup` class, or a factory of either.
-        version (str): The distribution's version (`0.3.1`), or empty when unknown: a message names it, so that the
-            user knows what to pin or uninstall (`PLAN_classes.md`, question 8).
+        version (str): The distribution's version (`0.3.1`), or empty when unknown: a message names it, so the user
+            knows what to pin or uninstall.
     """
     name: str
     distribution: str
@@ -85,8 +92,8 @@ def build_app_spec(
     """
     Describe and check a class app: the app, then `Main`'s list, then the plugins, in that order.
 
-    A refusal carries the class it is about (`KremyDefinitionError.about`), so that `LibTracebackDisplay` points at
-    that class's line (`PLAN_classes.md`, question 8); the app's when no other class is to blame.
+    A refusal carries the class it is about (`KremyDefinitionError.about`), so its display points at that class's
+    line; the app's when no other class is to blame.
 
     Args:
         app (type): A `BaseApp` subclass.
@@ -94,9 +101,6 @@ def build_app_spec(
             with no arguments) returning one, each called once.
         plugins (Iterable[Plugin] | None): The plugins, loaded; `None` reads the entry points of the group the app
             names (`class App(BaseApp, plugins = "mycli")`: `mycli.plugins`), none when it names none.
-
-    Returns:
-        AppSpec: The app, every command and group under it by name.
 
     Raises:
         KremyDefinitionError: The first thing refused, in `Main`'s order.
@@ -109,7 +113,7 @@ def build_app_spec(
         raise
 
 
-def _mark_with_cls[T](cls: type, make: Callable[[], T], /) -> T:
+def _about[T](cls: type, make: Callable[[], T], /) -> T:
     """`make()`, a refusal from it marked as being about `cls` (unless it names a class already)."""
     try:
         return make()
@@ -121,8 +125,6 @@ def _mark_with_cls[T](cls: type, make: Callable[[], T], /) -> T:
 
 def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] | None, /) -> AppSpec:
     """`build_app_spec`'s work, in `Main`'s order."""
-
-    # If no plugins are provided, try to load them from the entry points of the group the app names.
     if plugins is None:
         group = _plugin_group(app)
         if group:
@@ -132,7 +134,7 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
             plugins = ()
 
     #* 1. Resolve: every class known (a factory called once), before anything is checked against the others.
-    placed: list[tuple[type, str, str]] = []            # (class, how a message names it, its distribution)
+    placed: list[tuple[GroupClass | CommandClass, str, str]] = []      # (class, a plugin's label, its distribution)
     for index, item in enumerate(items or (), start = 1):
         placed.append((_resolve_item_type(item, f"Main's list, item {index}"), "", ""))
     for plugin in plugins:
@@ -145,14 +147,14 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
     owners: dict[str, str] = {}                         # name -> what holds it, for a clash
     plugin_of: dict[str, str] = {}
     for method_name, method in app_methods:
-        _register_uniq_command(app, owners, command_key(method_name), f"{app.__name__}.{method_name}")
+        _add_command_once(app, owners, command_key(method_name), f"{app.__name__}.{method_name}")
         commands[command_key(method_name)] = _method_command(method, (command_key(method_name),), (app_layer,))
     for cls, plugin_label, distribution in placed:
-        _mark_with_cls(cls, lambda: _check_parent(cls, app))
-        name = _mark_with_cls(cls, lambda: _class_command_name(cls))
+        _about(cls, lambda: _check_parent(cls, app))
+        name = _about(cls, lambda: _class_command_name(cls))
         kind = "group" if issubclass(cls, CommandGroup) else "command"
-        _mark_with_cls(cls, lambda: _register_uniq_command(app, owners, name, plugin_label or f"the {kind} {cls.__name__}"))
-        commands[name] = _mark_with_cls(cls, lambda: (
+        _about(cls, lambda: _add_command_once(app, owners, name, plugin_label or f"the {kind} {cls.__name__}"))
+        commands[name] = _about(cls, lambda: (
             _build_group_spec(cls, name, app_layer, distribution) if issubclass(cls, CommandGroup)
             else _command_class(cls, name, app_layer)
             ))
@@ -164,10 +166,10 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
             )
 
     #* 3. Every flag unique along every path, with everything known.
-    labels = {cls: label for cls, label, _ in placed if label}
+    labels: dict[type, str] = {cls: label for cls, label, _ in placed if label}
     for command in every_command(commands):
         #* A clash is about the class along the path that brought the later name: the innermost.
-        _mark_with_cls(command.layers[-1].cls, lambda: _check_unique_along_path(command, plugin_labels = labels))
+        _about(command.layers[-1].cls, lambda: _check_unique_along_path(command, plugin_labels = labels))
 
     return AppSpec(
         target = app,
@@ -183,7 +185,7 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
 def _plugin_group(app: type, /) -> str:
     """
     The entry-point group an app's plugins are read from: `class App(BaseApp, plugins = "mycli")` gives
-    `mycli.plugins` (the owner, 2026-12-06: the bare minimum, the name alone); empty when it names none.
+    `mycli.plugins`; empty when it names none.
 
     Raises:
         KremyDefinitionError: A name that is no text, or not a dotted name of letters, digits, `_` and `-`.
@@ -192,7 +194,7 @@ def _plugin_group(app: type, /) -> str:
     if given is None:
         return ""
     if not isinstance(given, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*", given):
-        shown = f'"{given}"' if isinstance(given, str) else _get_obj_description(given)
+        shown = f'"{given}"' if isinstance(given, str) else describe_object(given)
         raise KremyDefinitionError(
             f'{app.__name__}: plugins = {shown} must name the app, as its plugins name it in their entry points: '
             'plugins = "mycli" reads the group mycli.plugins'
@@ -202,7 +204,7 @@ def _plugin_group(app: type, /) -> str:
 
 # ── 1. resolving Main's list ──────────────────────────────────────────────────────────────────
 
-def _resolve_item_type(item: object, place: str, /) -> type:
+def _resolve_item_type(item: object, place: str, /) -> GroupClass | CommandClass:
     """
     A group or command class from an item of `Main`'s list or an entry point: a class as it is (a class is callable
     too, so this is asked first), anything else callable called once, with no arguments.
@@ -214,67 +216,57 @@ def _resolve_item_type(item: object, place: str, /) -> type:
     Raises:
         KremyDefinitionError: Not a group or command class, a factory that raised, or one that returned anything else.
     """
+    if not callable(item):
+        raise KremyDefinitionError(
+            f"{place} is {describe_object(item)}: give a CommandGroup or Command class, or a function that returns one"
+            )
     if isinstance(item, type):
         if issubclass(item, (CommandGroup, Command)):
-            return item
+            return cast("GroupClass | CommandClass", item)
         if issubclass(item, BaseApp):
             raise KremyDefinitionError(
                 f"{place}: {item.__name__} is a BaseApp, and the app is Main's first argument. The list takes groups "
                 "and Command classes"
                 )
         raise KremyDefinitionError(f"{place}: the class {item.__name__} is neither a CommandGroup nor a Command")
-    if callable(item):
-        label = _get_function_label(item)
-        try:
-            made = item()
-        except Exception as error:
-            raise KremyDefinitionError(f"{place}: {label}() raised {type(error).__name__}: {error}") from error
-        if isinstance(made, type) and issubclass(made, (CommandGroup, Command)):
-            return made
-        raise KremyDefinitionError(
-            f"{place}: {label}() returned {_get_obj_description(made)}, which is neither a CommandGroup nor a Command class"
-            )
+    label = function_label(item)
+    try:
+        made = item()
+    except Exception as error:
+        raise KremyDefinitionError(f"{place}: {label}() raised {type(error).__name__}: {error}") from error
+    if _is_group_or_command_class(made):
+        return cast("GroupClass | CommandClass", made)
     raise KremyDefinitionError(
-        f"{place} is {_get_obj_description(item)}: give a CommandGroup or Command class, or a function that returns one"
+        f"{place}: {label}() returned {describe_object(made)}, which is neither a CommandGroup nor a Command class"
         )
 
 
-def _get_obj_description(obj: object, /) -> str:
-    """An object as a message names it, never by its `repr`: `the class Foo`, `an object of type int`."""
-    return f"the class {obj.__name__}" if isinstance(obj, type) else f"an object of type {type(obj).__name__}"
+def _is_group_or_command_class(obj: object, /) -> bool:
+    """Whether an object is a `CommandGroup` or a `Command` class."""
+    return isinstance(obj, type) and issubclass(obj, (CommandGroup, Command))
 
 
 # ── 2. a class, by the rules of its kind ─────────────────────────────────────────────────────
 
 #* kremy's own bases: their members are never an app's (the `kremy` property among them).
-_KREMY_BASES: Final = frozenset({*_KremyBase.__mro__, BaseApp, _BaseCommandContainer, CommandGroup, Command})
+_KREMY_BASES: Final = frozenset({*KremyBase.__mro__, BaseApp, CommandContainer, CommandGroup, Command})
 
 
-def _collect_cls_members(cls: type, kind: str, /) -> tuple[list[tuple[str, FunctionType]], frozenset[str]]:
+def _collect_cls_members(cls: type, kind: ClassKind, /) -> tuple[list[tuple[str, FunctionType]], frozenset[str]]:
     """
     A class's public methods (its commands, in the order declared, its bases' first) and its private methods'
     names, every other member checked against the rules of its kind.
 
-    Args:
-        cls (type): The class.
-        kind (str): `app`, `group` or `command`.
-
-    Returns:
-        tuple[list[tuple[str, FunctionType]], frozenset[str]]: The public methods, the private methods' names.
-
     Raises:
-        KremyDefinitionError: `kremy` used as a name; `__call__` on an app or a group; a public method on a Command
-            class, or none `__call__`; a staticmethod, classmethod or property that is public; a group or command
-            class inside a class; a public class attribute without an annotation; a name with `__`.
+        KremyDefinitionError: `kremy` used as a name; `__call__` on an app or a group, or none on a Command; a public
+            method on a Command; a public staticmethod, classmethod or property; a group or command class inside a
+            class; a public class attribute without an annotation; a name with `__`.
     """
-
-    # Collect all members from the class and its bases, excluding kremy's own bases and object itself.
     members: dict[str, object] = {}
     for klass in reversed(cls.__mro__):
         if klass not in _KREMY_BASES and klass is not object:
             members.update(vars(klass))
 
-    # Iterate over the collected members, checking each against the rules for its kind.
     annotated = set(getattr(cls, "__dataclass_fields__", {}))      # flags, and ClassVar names
     label = cls.__name__
     methods: list[tuple[str, FunctionType]] = []
@@ -299,46 +291,10 @@ def _collect_cls_members(cls: type, kind: str, /) -> tuple[list[tuple[str, Funct
             continue
         if "__" in name:
             raise KremyDefinitionError(f"{label}.{name} has a double underscore. Use one: {re.sub(r'_{2,}', '_', name)}")
-        match value:
-            case FunctionType():
-                if kind == "command":
-                    raise KremyDefinitionError(
-                        f"{label}.{name} is a public method, and a Command is one command: its __call__. Make it "
-                        f"private (_{name}), or make {label} a CommandGroup"
-                        )
-                methods.append((name, value))
-            case staticmethod() | classmethod():
-                decorator = "staticmethod" if isinstance(value, staticmethod) else "classmethod"
-                raise KremyDefinitionError(
-                    f"{label}.{name} is a {decorator}, and a command takes self first: def {name}(self, ...). Or make "
-                    f"it private (_{name})"
-                    )
-            case property():
-                raise KremyDefinitionError(
-                    f"{label}.{name} is a property, which the command line can neither run nor type. Make it private "
-                    f"(_{name}), or a method"
-                    )
-            case type():
-                if issubclass(value, (BaseApp, CommandGroup, Command)):
-                    raise KremyDefinitionError(
-                        f"{label}.{name} is a class inside {label}, and nothing goes below a group. Put {name} in "
-                        "Main's list"
-                        )
-            case Field():
-                #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass
-                #* bases, so it never became one of this class's flags.
-                owner = next(klass for klass in cls.__mro__ if name in vars(klass))
-                refusal = KremyDefinitionError(
-                    f"{label}.{name} is a flag of {owner.__name__}, a mixin that isn't a dataclass, so {label} can't "
-                    f"take its flags. Write @dataclass(kw_only = True) above class {owner.__name__}"
-                    )
-                refusal.about = owner                   # its line: where the fix goes
-                raise refusal
-            case _:
-                raise KremyDefinitionError(
-                    f"{label}.{name} has no annotation, and a flag must say its type: "
-                    f"{name}: {type(value).__name__} = {value!r} (or _{name}, if it is no flag)"
-                    )
+        if isinstance(value, FunctionType) and kind != "command":
+            methods.append((name, value))
+            continue
+        _refuse_member(cls, name, value)
 
     if kind == "command" and "__call__" not in members:
         raise KremyDefinitionError(f"{label} has no __call__, and a Command is run by it: def __call__(self, ...)")
@@ -346,18 +302,63 @@ def _collect_cls_members(cls: type, kind: str, /) -> tuple[list[tuple[str, Funct
     return methods, frozenset(private)
 
 
+def _refuse_member(cls: type, name: str, value: object, /) -> None:
+    """
+    A public member that is neither a flag nor a command: refused, with the fix; a plain class inside is let be.
+
+    Raises:
+        KremyDefinitionError: A public method on a Command; a staticmethod, classmethod or property; a group or
+            command class inside a class; a flag of a mixin that isn't a dataclass; an attribute with no annotation.
+    """
+    label = cls.__name__
+    match value:
+        case FunctionType():
+            raise KremyDefinitionError(
+                f"{label}.{name} is a public method, and a Command is one command: its __call__. Make it "
+                f"private (_{name}), or make {label} a CommandGroup"
+                )
+        case staticmethod() | classmethod():
+            decorator = "staticmethod" if isinstance(value, staticmethod) else "classmethod"
+            raise KremyDefinitionError(
+                f"{label}.{name} is a {decorator}, and a command takes self first: def {name}(self, ...). Or make "
+                f"it private (_{name})"
+                )
+        case property():
+            raise KremyDefinitionError(
+                f"{label}.{name} is a property, which the command line can neither run nor type. Make it private "
+                f"(_{name}), or a method"
+                )
+        case type():
+            if issubclass(value, (BaseApp, CommandGroup, Command)):
+                raise KremyDefinitionError(
+                    f"{label}.{name} is a class inside {label}, and nothing goes below a group. Put {name} in "
+                    "Main's list"
+                    )
+        case Field():
+            #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass
+            #* bases, so it never became one of this class's flags.
+            owner = next(klass for klass in cls.__mro__ if name in vars(klass))
+            refusal = KremyDefinitionError(
+                f"{label}.{name} is a flag of {owner.__name__}, a mixin that isn't a dataclass, so {label} can't "
+                f"take its flags. Write @dataclass(kw_only = True) above class {owner.__name__}"
+                )
+            refusal.about = owner                   # its line: where the fix goes
+            raise refusal
+        case _:
+            raise KremyDefinitionError(
+                f"{label}.{name} has no annotation, and a flag must say its type: "
+                f"{name}: {type(value).__name__} = {value!r} (or _{name}, if it is no flag)"
+                )
+
+
 def _class_layer(cls: type, /) -> LayerSpec:
     """
     A class's flags (its public annotated attributes, every flag rule applied as for a keyword-only parameter) and
     the stand-in `validate_record` checks their values against.
 
-    Args:
-        cls (type): The app, a group or a command class (a dataclass, made so by kremy's base).
-
     Raises:
-        KremyDefinitionError: An annotation that can't be resolved, a flag refused by the flags' rules (a switch's
-            default, `__`, `--help`, a private one without a default, ...), a flag and a method of one name, two flags
-            typed the same.
+        KremyDefinitionError: An annotation that can't be resolved, a flag refused by the flags' rules, a flag and a
+            method of one name, two flags typed the same.
     """
     label = cls.__name__
     try:
@@ -376,7 +377,7 @@ def _class_layer(cls: type, /) -> LayerSpec:
             #* The app's own state: never on the command line, and its factory never run before the object is made
             #* (a client it makes would connect when Main builds, --help included). Only "has it a default?" matters.
             has_default = found.default is not MISSING or found.default_factory is not MISSING
-            _validate_parameter(label, inspect.Parameter(
+            check_parameter(label, inspect.Parameter(
                 name, inspect.Parameter.KEYWORD_ONLY, default = None if has_default else inspect.Parameter.empty,
                 ), annotation)
             continue
@@ -386,7 +387,7 @@ def _class_layer(cls: type, /) -> LayerSpec:
             inspect.Parameter.KEYWORD_ONLY,
             default = inspect.Parameter.empty if default is REQUIRED else default,
             )
-        _validate_parameter(label, parameter, annotation)
+        check_parameter(label, parameter, annotation)
         form = flag_form(name)
         if (other := next((flag.name for flag in flags if flag.form == form), None)) is not None:
             raise KremyDefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
@@ -395,14 +396,14 @@ def _class_layer(cls: type, /) -> LayerSpec:
                 name = name,
                 form = form,
                 annotation = annotation,
-                kind = _flag_kind(annotation),
+                kind = flag_kind(annotation),
                 default = default,
                 owner = label,
                 doc = str(found.metadata.get(FLAG_DOC, "")),
                 of_class = cls,
                 )
             )
-    return LayerSpec(cls = cls, flags = tuple(flags), check = _generate_flag_validator(cls, tuple(flags)))
+    return LayerSpec(cls = cls, flags = tuple(flags), check = _flags_signature(cls, tuple(flags)))
 
 
 def _field_default(found: Field[Any], /) -> object:
@@ -414,20 +415,16 @@ def _field_default(found: Field[Any], /) -> object:
     return REQUIRED
 
 
-def _generate_flag_validator(cls: type, flags: tuple[Flag, ...], /) -> Callable[..., object]:
+def _flags_signature(cls: type, flags: tuple[Flag, ...], /) -> Callable[..., object]:
     """
-    A callable whose signature is a class's flags (keyword-only, their defaults and annotations), named as the class:
-    `validate_record` checks the values typed for the class against it as it checks a function's call, its defaults
-    included, so a class's problems are worded as a function's are. Never called.
-
-    Args:
-        cls (type): The class.
-        flags (tuple[Flag, ...]): Its flags.
+    A stand-in whose signature is a class's flags (keyword-only, with their defaults and annotations), named as the
+    class: `validate_record` checks the values typed for the class against it as it checks a function's call, so a
+    class's problems are worded as a function's are. Never called.
     """
     def check(**values: object) -> None:
         raise AssertionError("a stand-in is never called")
 
-    check.__signature__ = inspect.Signature([                           # type: ignore[attr-defined]
+    setattr(check, "__signature__", inspect.Signature([
         inspect.Parameter(
             flag.name,
             inspect.Parameter.KEYWORD_ONLY,
@@ -435,14 +432,14 @@ def _generate_flag_validator(cls: type, flags: tuple[Flag, ...], /) -> Callable[
             annotation = Any if flag.annotation is UNANNOTATED else flag.annotation,
             )
         for flag in flags
-        ])
+        ]))
     check.__name__ = check.__qualname__ = cls.__name__
     check.__module__ = cls.__module__
     return check
 
 
 def _method_command(method: FunctionType, path: tuple[str, ...], layers: tuple[LayerSpec, ...], /) -> CommandSpec:
-    """A method's command: its own spec (`get_method_spec`), then the flags of every class along its path."""
+    """A method's command: its own spec, then the flags of every class along its path."""
     return _along_path(get_method_spec(method, command_sequence = path), layers)
 
 
@@ -452,12 +449,13 @@ def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...], /) -> CommandS
     return replace(spec, flags = (*spec.flags, *path_flags), layers = layers)
 
 
-def _build_group_spec(cls: type, name: str, app_layer: LayerSpec, distribution: str, /) -> GroupSpec:
+def _build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribution: str, /) -> GroupSpec:
     """
     A group: its flags, its methods as commands (each with the group's and the app's flags), its private names.
 
     Raises:
-        KremyDefinitionError: As `_members` and `_class_layer`; a group with no commands; two of its methods one name.
+        KremyDefinitionError: As its members and flags are refused; a group with no commands; two of its methods
+            one name.
     """
     layer = _class_layer(cls)
     methods, private = _collect_cls_members(cls, "group")
@@ -468,7 +466,7 @@ def _build_group_spec(cls: type, name: str, app_layer: LayerSpec, distribution: 
     owners: dict[str, str] = {}
     for method_name, method in methods:
         key = command_key(method_name)
-        _register_uniq_command(cls, owners, key, f"{cls.__name__}.{method_name}")
+        _add_command_once(cls, owners, key, f"{cls.__name__}.{method_name}")
         commands[key] = _method_command(method, (name, key), layers)
     return GroupSpec(
         command_sequence = (name,),
@@ -482,13 +480,13 @@ def _build_group_spec(cls: type, name: str, app_layer: LayerSpec, distribution: 
         )
 
 
-def _command_class(cls: type, name: str, app_layer: LayerSpec, /) -> CommandSpec:
+def _command_class(cls: CommandClass, name: str, app_layer: LayerSpec, /) -> CommandSpec:
     """
     A command class: run by its `__call__`, whose parameters are its positionals only; its flags its attributes.
 
     Raises:
-        KremyDefinitionError: As `_members` and `_class_layer`; a flag among `__call__`'s parameters (keyword-only,
-            or a plain switch), with the fix to make it an attribute.
+        KremyDefinitionError: As its members and flags are refused; a flag among `__call__`'s parameters
+            (keyword-only, or a plain switch), with the fix to make it an attribute.
     """
     layer = _class_layer(cls)
     _collect_cls_members(cls, "command")
@@ -511,14 +509,14 @@ def _command_class(cls: type, name: str, app_layer: LayerSpec, /) -> CommandSpec
     return replace(_along_path(spec, (app_layer, layer)), doc = doc)
 
 
-def _class_command_name(cls: type, /) -> str:
+def _class_command_name(cls: GroupClass | CommandClass, /) -> str:
     """
     A group's or command class's name: its `name = ...`, else its class name in lower case (`DeployAll` is
-    `deployall`: the owner, 2026-12-06), read by the flags' rules (`command_key`).
+    `deployall`), read by the flags' rules (`command_key`).
 
     Raises:
-        KremyDefinitionError: A `name = ...` that isn't one word of letters, digits, `-` and `_`, starts with `_` or
-            `-`, or has `__`; a class name with `__`.
+        KremyDefinitionError: A name that isn't one word of letters, digits, `-` and `_`, starting with a letter or a
+            digit; a name with `__`.
     """
     given = class_name_keyword(cls)
     name = given if given is not None else cls.__name__.lower()
@@ -533,13 +531,13 @@ def _class_command_name(cls: type, /) -> str:
     return command_key(name)
 
 
-def _register_uniq_command(holder: type, owners: dict[str, str], name: str, what: str, /) -> None:
+def _add_command_once(holder: type, owners: dict[str, str], name: str, what: str, /) -> None:
     """
     Take a command name in a set (the app's, or a group's), refusing one already taken.
 
     Args:
         holder (type): The app or the group, for the message.
-        owners (dict[str, str]): The names taken so far, by what holds each.
+        owners (dict[str, str]): The names taken so far, with what holds each.
         name (str): The name.
         what (str): What it names (`App.deploy`, `the group Deploy`, `plugin "cache" (mycli_cache)`).
     """
@@ -552,11 +550,11 @@ def _register_uniq_command(holder: type, owners: dict[str, str], name: str, what
     return
 
 
-def _check_parent(cls: type, app: type, /) -> None:
+def _check_parent(cls: GroupClass | CommandClass, app: type, /) -> None:
     """
-    A group's or command class's parent, from its generic, against the app (`PLAN_classes.md`, question 9): a class
-    the app is (or derives from), or a runtime-checkable `Protocol` whose members the app has. A name written as
-    text (`CommandGroup["App"]`) is resolved where the class is defined.
+    A group's or command class's parent, from its generic, against the app: a class the app is (or derives from), or
+    a runtime-checkable `Protocol` whose members the app has. A name written as text (`CommandGroup["App"]`) is
+    resolved where the class is defined.
 
     Raises:
         KremyDefinitionError: No parent named; one that can't be resolved; a class the app isn't; a `Protocol` that
@@ -603,7 +601,7 @@ def _check_parent(cls: type, app: type, /) -> None:
 def _check_unique_along_path(spec: CommandSpec, /, *, plugin_labels: dict[type, str]) -> None:
     """
     Every name typed after a command means one thing: the app's flags, the group's, the command's own flags and its
-    positionals typed by name, compared in their typed form (`PLAN_cli.md`, "Every flag unique along its path").
+    positionals typed by name, compared in their typed form.
 
     Args:
         spec (CommandSpec): The command, its path's flags in it.
@@ -618,8 +616,7 @@ def _check_unique_along_path(spec: CommandSpec, /, *, plugin_labels: dict[type, 
             return plugin_labels[flag.of_class]
         return flag.owner
 
-    #* Collect all flags and positionals along the command's path, associating each with its owner label.
-    own_label = _get_function_label(inspect.unwrap(spec.target))
+    own_label = function_label(inspect.unwrap(spec.target))
     entries: list[tuple[str, str]] = [
         *((flag.form, owner_of(flag)) for layer in spec.layers for flag in layer.flags),
         *((flag.form, flag.owner) for flag in spec.flags if flag.of_class is None),
@@ -633,5 +630,4 @@ def _check_unique_along_path(spec: CommandSpec, /, *, plugin_labels: dict[type, 
         if form in seen:
             raise KremyDefinitionError(f"{form} is declared by {seen[form]} and by {owner}. Rename one of them")
         seen[form] = owner
-
     return

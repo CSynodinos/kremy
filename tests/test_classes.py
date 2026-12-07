@@ -1,5 +1,5 @@
 """
-The building blocks of a class app (`PLAN_classes.md`, C1): `flag()`, `BaseApp`, `CommandGroup`, `Command`.
+The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup`, `Command`.
 """
 from dataclasses import fields
 from pathlib import Path
@@ -73,7 +73,7 @@ def test_flag_takes_a_default_or_a_factory_not_both() -> None:
     assert str(caught.value) == "flag() takes a default or a default_factory, not both. Give one of them"
 
 
-# ── Enforced: the Python side is checked too (question 1) ────────────────────────────────────
+# ── Enforced: the Python side is checked too ──────────────────────────────────────────────────
 
 def test_an_object_built_or_assigned_from_python_is_checked() -> None:
     with pytest.raises(InvalidDataError):

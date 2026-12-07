@@ -1,6 +1,6 @@
 """
-What a run imports (`PLAN_cli.md`, "Dependencies"; `PLAN_function_app.md`, M5): rich, and kremy's help, only when
-something is displayed. A CLI is started for every command: one that runs never pays for the help.
+What a run imports: rich, and kremy's help, only when something is displayed. A CLI is started for every command:
+one that runs never pays for the help.
 
 Each check is a fresh interpreter, so nothing imported by the tests themselves counts.
 """
@@ -44,7 +44,7 @@ def test_a_command_that_runs_loads_no_rich(tmp_path: Path) -> None:
 
 
 def test_a_usage_problem_loads_rich_for_its_display(tmp_path: Path) -> None:
-    #* ErrorDisplay draws it (Slice 2): rich then, and the help's wording, which the errors share.
+    #* ErrorDisplay draws it: rich then, and the help's wording, which the errors share.
     code, _, err = _run(tmp_path, "Ana", "--regoin")
     assert (code, err.splitlines()[-1]) == (2, "loaded: rich,kremy._help,kremy._errors")
     assert err.splitlines()[0] == "error: --regoin is not a flag of app.py"

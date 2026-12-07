@@ -1,6 +1,6 @@
 """
 The README's examples, run: what `tests/test_readme.py` checks, and what makes the coloured images (as enforced's
-`tools/readme_examples.py`; `PLAN_readme.md`).
+`tools/readme_examples.py`).
 
 The README's fenced blocks, in order, after a marker (an HTML comment, which GitHub and PyPI don't show):
 

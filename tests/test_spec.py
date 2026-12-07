@@ -1,5 +1,5 @@
 """
-`kremy._spec`: what `Main` builds from a function or a method (`PLAN_function_app.md`, M1).
+`kremy._spec`: what `Main` builds from a function or a method.
 
 Every refusal's message is asserted whole.
 """
@@ -152,7 +152,7 @@ def test_flag_kind(annotation: object, kind: str) -> None:
     assert only.annotation == annotation
 
 
-# ── no annotation: text, untouched (decision 3) ───────────────────────────────────────────────
+# ── no annotation: text, untouched ────────────────────────────────────────────────────────────
 
 def test_unannotated_parameters_are_text() -> None:
     def ping(host, /, *, loud = False, count = 3) -> None: ...
@@ -564,7 +564,7 @@ def test_typing_list_is_a_list_flag() -> None:
 
 
 def test_list_of_bool_is_a_list_flag() -> None:
-    #* Text is read as a bool where no switch could say it: an item of a list (the owner, 2026-11-28).
+    #* Text is read as a bool where no switch could say it: an item of a list.
     def mask(*, bits: list[bool] = []) -> None: ...
 
     (only,) = get_function_spec(mask).flags
@@ -572,7 +572,7 @@ def test_list_of_bool_is_a_list_flag() -> None:
 
 
 def test_unannotated_true_default_is_a_value_flag_not_a_refused_switch() -> None:
-    #* Only exactly bool makes a switch (decision 3), so the switch's rule on defaults doesn't apply.
+    #* Only exactly bool makes a switch, so the switch's rule on defaults doesn't apply.
     def command(*, cache = True) -> None: ...
 
     (only,) = get_function_spec(command).flags
@@ -675,7 +675,7 @@ def test_wrapped_function_owner_is_the_original_name() -> None:
     assert only.owner == "ship"
 
 
-# ── the rest of M1 (the owner, 2026-11-28) ────────────────────────────────────────────────────
+# ── flag kinds, by annotation ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(
     ("annotation", "kind"),
@@ -695,7 +695,7 @@ def test_wrapped_function_owner_is_the_original_name() -> None:
         (tuple, "list"),
         (tuple[str, ...] | None, "list"),
         (Annotated[set[int], "a note"], "list"),
-        ],                                          # dict[str, int]: refused since kremy 0.1.2 (A5), no text makes one
+        ],                                          # dict[str, int]: refused, no text makes one
     )
 def test_list_kinds(annotation: object, kind: str) -> None:
     def command(*, flag = None) -> None: ...
@@ -812,7 +812,7 @@ def test_private_names_keep_their_own_rule() -> None:
     assert get_function_spec(command).flags == ()
 
 
-# ── sets and tuples (the owner, 2026-11-28) ───────────────────────────────────────────────────
+# ── sets and tuples ───────────────────────────────────────────────────────────────────────────
 
 def test_typing_names_of_sets_and_tuples_are_repeated() -> None:
     from typing import FrozenSet, Set, Tuple
@@ -844,7 +844,7 @@ def test_fixed_length_tuple_is_refused(fn: Callable[..., object]) -> None:
         )
 
 
-# ── a required bool positional (the owner, 2026-11-29) ────────────────────────────────────────
+# ── a required bool positional ────────────────────────────────────────────────────────────────
 
 def test_required_bool_positional_is_accepted() -> None:
     #* A switch is always optional: it can't make the user choose. A required positional can.
@@ -857,7 +857,7 @@ def test_required_bool_positional_is_accepted() -> None:
     assert get_function_spec(annotated).positionals[0].name == "force"
 
 
-# ── a plain bool with a default is a switch (the owner, 2026-11-29) ───────────────────────────
+# ── a plain bool with a default is a switch ───────────────────────────────────────────────────
 
 def deploy_plain(tag: str, dry_run: bool = False, replicas: int = 1, *, region: str = "eu") -> None:
     """
@@ -935,7 +935,7 @@ def test_a_plain_switch_in_a_method() -> None:
 
 
 def test_unannotated_plain_with_false_is_still_an_optional_positional() -> None:
-    #* Decision 3: no annotation is text, never a switch; only bool in the annotation makes a plain one a flag.
+    #* No annotation is text, never a switch; only bool in the annotation makes a plain one a flag.
     def command(name, loud = False) -> None: ...
 
     spec = get_function_spec(command)
@@ -1119,7 +1119,7 @@ def test_a_positional_by_place_only_shares_no_name_with_flags() -> None:
 
 
 
-# ── kremy 0.1.2, A5: a type no text can make is refused when the app is built ────────────────────
+# ── a type no text can make is refused when the app is built ──────────────────────────────────
 
 class Level(Enum):
     LOW = 1

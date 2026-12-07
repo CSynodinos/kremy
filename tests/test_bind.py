@@ -1,8 +1,8 @@
 """
-`kremy._bind`: from what was typed, as text, to the arguments a command is called with (`PLAN_function_app.md`, M3).
+`kremy._bind`: from what was typed, as text, to the arguments a command is called with.
 
 The valid side: each kind of annotation converted from text. The other side: which `ValueProblem`s each wrong line
-gives, by their parts (the wording is Slice 2). enforced is used as installed (`>=0.2.1`).
+gives, by their parts (their wording is `test_errors.py`'s). enforced is used as installed.
 """
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -98,7 +98,7 @@ def test_flags_not_typed_are_left_to_the_defaults() -> None:
 
 
 def test_unannotated_is_text_untouched() -> None:
-    #* Decision 3: never checked or converted, its default passed as written.
+    #* No annotation: never checked or converted, its default passed as written.
     def ping(host, /, *, count = 3, loud = False) -> None: ...
 
     assert bind(ping, ["example.org", "--count", "007", "--loud", "yes"]) == BoundCall(
@@ -117,7 +117,7 @@ def test_secret_is_kept_secret() -> None:
 
 
 def test_transform_gives_the_instance() -> None:
-    #* The command gets the instance and reads .value itself (the owner, 2026-11-16).
+    #* The command gets the instance and reads .value itself.
     def wait(*, timeout: Seconds) -> None: ...
 
     (timeout,) = bind(wait, ["--timeout", "5"]).kwargs.values()
@@ -263,7 +263,7 @@ def test_problem_kinds(annotation: object, text: str, kind: str, expected: str) 
     command.__annotations__ = {"x": annotation}
     ((typed_as, item, got_kind, got_text, got_expected),) = problems(command, ["-x", text])
     assert (typed_as, item, got_kind, got_text) == ("-x", None, kind, text)
-    assert got_expected                                 # enforced names it: the help's wording (M5) rewrites it
+    assert got_expected                                 # enforced names it: the help's wording rewrites it
     assert expected in got_expected or got_expected in expected
 
 
@@ -333,12 +333,12 @@ def test_secret_text_is_never_kept() -> None:
         bind_parameters(spec, scan_commandspec(spec, ["-n", "x"]))
     assert [(p.typed_as, p.text) for p in caught.value.problems] == [("-n", "x")]
 
-    from kremy._bind import _is_secret
-    assert _is_secret(SecretStr)
-    assert _is_secret(SecretStr | None)
-    assert _is_secret(Optional[Annotated[SecretStr, "a note"]])
-    assert _is_secret(list[SecretStr])
-    assert not _is_secret(str)
+    from kremy._bind import is_secret
+    assert is_secret(SecretStr)
+    assert is_secret(SecretStr | None)
+    assert is_secret(Optional[Annotated[SecretStr, "a note"]])
+    assert is_secret(list[SecretStr])
+    assert not is_secret(str)
 
 
 def test_the_reason_is_kept_whole() -> None:
@@ -447,7 +447,7 @@ def test_wrapped_function_binds_through_the_wrapper() -> None:
 
 
 def test_async_def_binds_as_a_def() -> None:
-    #* Binding never calls it, so nothing is awaited here: running it is M4's (asyncio.run).
+    #* Binding never calls it, so nothing is awaited here: running it is Main's (asyncio.run).
     async def ping(host: str, /, *, count: int = 3) -> None: ...
 
     assert bind(ping, ["example.org", "--count", "5"]) == BoundCall(args = ("example.org",), kwargs = {"count": 5})

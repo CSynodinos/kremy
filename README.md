@@ -76,7 +76,7 @@ see: greet --help
 - 🧅 **Components in layers.** An app, its groups and their commands are plain classes: flags are attributes,
   commands are methods, state lives on `self`. Share code by inheritance and mixins, and test a class like any other.
 - 🔌 **Plugins** from other installed packages, through entry points, checked like your own commands.
-- 📦 **Two dependencies and a fast start-up:** enforced and rich, and rich is only loaded when something is shown.
+- 📦 **Two dependencies:** enforced and rich, and rich is only imported when something is shown.
 
 **Contents:** [Install](#install) · [A function app](#a-function-app) · [A class app](#a-class-app) ·
 [Flags](#flags) · [Values](#values) · [When it goes wrong](#when-it-goes-wrong) · [Version](#version) ·
@@ -425,8 +425,8 @@ A secret's value is never shown, not even its default. A default of a refined ty
 ```console
 $ backup /data --every soon --port 99999 --level 3
 error: --password is required
-error: --every: "soon" is not a duration (30s, 5m, 1h30m): not a duration: write
-it as "30s", "1h30m", "PT30S" or "0:00:30"
+error: --every: "soon" is not a duration (30s, 5m, 1h30m): write it as "30s",
+"1h30m", "PT30S" or "0:00:30"
 error: --port: "99999" is not a port (1-65535): must be between 1 and 65535
 error: --level: "3" is not one of 1 | 9
 usage: backup <source: path> --password <secret> [flags]
@@ -566,12 +566,12 @@ version = "0.3.1"
 cache = "shop_cache:Cache"
 ```
 
-Once it is installed, the app has a `cache` group, marked in the help with the package it comes from:
+Once it is installed, the app has a `cache` group, listed in the help under **Plugins**, apart from the app's own commands:
 
 <!-- render: plugins -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-dark.svg">
-  <img alt="shop --help lists the commands status, deploy, build, and cache, marked (shop-cache)" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-light.svg">
+  <img alt="shop --help lists the commands status, deploy and build, and under Plugins the cache group" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-light.svg">
 </picture>
 
 <details>
@@ -587,7 +587,9 @@ Commands
   status    Show what is running.
   deploy    Put a release on the servers.
   build     Build the site.
-  cache     Manage the shop's cache. (shop-cache)
+
+Plugins
+  cache    Manage the shop's cache.
 
 Global flags
   --verbose    Print every step.

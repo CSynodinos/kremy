@@ -5,6 +5,52 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.1.2] - 2026-12-07
+
+### Changed
+
+- **A plugin's commands are listed in a `Plugins` box of their own** in the help, after `Commands`, in place of
+  their package's name in brackets after each one (`(shop-cache)`, underlined). The box appears only for an app with
+  plugins.
+
+- **The README no longer claims a fast start-up.** kremy takes about 33 ms to import, most of it enforced's, more
+  than Click; it says what is true instead: rich is only imported when something is shown.
+
+### Fixed
+
+- **Every usage problem of a command line is reported at once, with one fix line that works.** kremy stopped at the
+  first problem, so `app a --tims 2 --mdoe x` named `--tims` only, and its `write:` line still held `--mdoe`. Now
+  every problem is said, in the order typed, and one `write:` line under the last makes every fix: `write: app a
+  --times 2 --mode x`. The line is read again before it is shown, and left out when it would still fail (two fixes
+  that give one flag twice, a fix that still needs a value). A misspelled command with a close one is read on as
+  that one, so what follows it is checked too. Reading stops where going on would be guessing: after a flag that is
+  no flag anywhere, or a misspelled switch followed by a word that may be the value meant, since neither can be told.
+- **An unknown command before `--help` is refused.** `mycli zzz --help` showed the app's help and exited 0: the word
+  typed was silently dropped. Now it is `"zzz" is not a command of mycli`, exit 2, as without `--help`, and the fix
+  keeps `--help` (`write: mycli config --help` for `confg --help`). Words after the command (`mycli deploy run v1
+  --help`) still don't change which help is shown.
+- **The closest match ignores case.** `mycli CONFIG show` was refused with no fix. Names stay case-sensitive, but
+  the fix is found: `write: mycli config show`; `--VERBOSE` gives `--verbose`.
+- **A mutable default is no longer shared between runs.** `def f(*, tags: list[str] = [])` that appended to
+  `tags` printed `['x']`, then `['x', 'x']` when one `Main` was called twice (as tests do): a flag left out was left
+  to Python, which hands every call the same default object. Now each run gets its own copy of a default that is a
+  `list`, `dict`, `set` or `bytearray`, for the parameters typed on the command line; a private parameter's default
+  (a sentinel, a cache) stays the app's own, shared as Python shares it.
+- **A class app's traceback starts at the app's own line.** When a method of an app, a group or a command raised,
+  its traceback started in enforced's wrapper (`<enforced wrapper>`, `bootstrap`, `fallback`), above the app's code.
+  Now it starts at the method that raised, an `async def` too, and an error assigning a wrong value
+  (`self.verbose = "yes"`) at that line. `KREMY_DEBUG=1` still shows every frame.
+- **A type no text can make is refused when the app is built.** `def f(p: Pos, /)` for a plain class, or `env:
+  dict[str, str]`, built fine, then refused every value typed (`"hi" is not a Pos`). Now `Main` refuses it at once,
+  naming the parameter, with the fix: a `Transform[str, Pos]` that builds one from the text, or a type read from text.
+  Through `Annotated`, a union (refused when no member can be read) and a list's items; the app's private attributes
+  are its own state, and never checked.
+- **A wrong duration's message no longer says "not a duration" twice.** `--every: "soon" is not a duration (30s,
+  5m, 1h30m): not a duration: write it as ...` is now `... (30s, 5m, 1h30m): write it as "30s", "1h30m", "PT30S" or
+  "0:00:30"`: a reason that starts with its own verdict has it left out, kremy's sentence having said it.
+- **`--no-verbose` for a switch no longer suggests the opposite.** It was fixed to `--verbose`, which turns on what
+  was meant off. Now: `--verbose is a switch, off unless typed: leave it out`, and the fix line drops the word.
+
 ## [0.1.1] - 2026-12-06
 
 ### Added
@@ -92,6 +138,7 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.1.2]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.2
 [0.1.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.1
 [0.1.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.0
 [0.0.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.0.1

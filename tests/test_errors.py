@@ -564,8 +564,22 @@ def test_rendered_boxed_on_a_terminal() -> None:
         "│ --lod is not a flag of app.py                                      │\n"
         "│ write: python3 app.py Ana --loud                                   │\n"
         "╰────────────────────────────────────────────────────────────────────╯\n"
-        "usage: python3 app.py <name: text> [<times: int>] [flags]\n"
-        "see: python3 app.py --help\n"
+        "\N{ONION} usage: python3 app.py <name: text> [<times: int>] [flags]\n"       # kremy's onion: a terminal's
+        "\N{ONION} see: python3 app.py --help\n"
+        )
+
+
+def test_a_fix_line_wider_than_the_box_goes_under_it_whole() -> None:
+    #* inside, rich would wrap it; under the box the terminal does, and a copy keeps it one line
+    coloured = display_of(greet, ["Ana", "--regoin=eu-west-1-long"]).render(width = 40, colour = True)
+    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == (
+        "╭─ Error ──────────────────────────────╮\n"
+        "│ --regoin is not a flag of app.py     │\n"
+        "╰──────────────────────────────────────╯\n"
+        "write: python3 app.py Ana --region=eu-west-1-long\n"
+        "\N{ONION} usage: python3 app.py <name: text>\n"
+        "          [<times: int>] [flags]\n"
+        "\N{ONION} see: python3 app.py --help\n"
         )
 
 
@@ -856,11 +870,11 @@ def test_every_value_the_help_lists_is_typed_back_to_its_member(
     #* enforced reads a member from the text of its value, whatever its type; the help lists each value as typed, so
     #* what it shows is what can be typed.
     namespace: dict[str, object] = {"annotation": annotation}
-    exec("def f(x: annotation, /) -> object:\n    return x", namespace)
+    exec("def f(x: annotation, /) -> str:\n    return x.name", namespace)
     cli = Main(namespace["f"])                                              # type: ignore[arg-type]
     assert type_wording(annotation) == listed
     for member, typed in zip(annotation, listed.split(" | "), strict = True):
-        assert (cli([typed]), capsys.readouterr().out) == (0, f"{member}\n"), typed
+        assert (cli([typed]), capsys.readouterr().out) == (0, f"{member.name}\n"), typed
 
 
 def test_an_enum_read_by_value_only(capsys: pytest.CaptureFixture[str]) -> None:

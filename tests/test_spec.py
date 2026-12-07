@@ -26,7 +26,7 @@ from kremy._spec import (
     KremyDefinitionError,
     Flag,
     Positional,
-    _arg_docs_from_docstring,
+    arg_docs_from_docstring,
     get_function_spec,
     get_method_spec,
     flag_form,
@@ -534,7 +534,7 @@ def test_positionals_named_h_and_help_are_accepted() -> None:
         ],
     )
 def test_arg_docs(doc: str, docs: dict[str, str]) -> None:
-    assert _arg_docs_from_docstring(doc) == docs
+    assert arg_docs_from_docstring(doc) == docs
 
 
 # ── gaps found on 2026-11-28 ──────────────────────────────────────────────────────────────────

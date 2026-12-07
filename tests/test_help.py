@@ -21,11 +21,11 @@ from kremy._help import (
     HelpSection,
     default_wording,
     _docstring_parts,
-    _duration_wording,
     type_wording,
     get_help_display,
     )
 from kremy._spec import REQUIRED, UNANNOTATED, get_function_spec
+from kremy._wording import duration_wording
 
 
 def display(fn: Callable[..., object], program: str = "mycli") -> HelpDisplay:
@@ -142,7 +142,7 @@ def test_default_wording(annotation: object, default: object, wording: str) -> N
         ],
     )
 def test_a_duration_default_is_written_as_enforced_reads_it(duration: timedelta, wording: str) -> None:
-    assert _duration_wording(duration) == wording
+    assert duration_wording(duration) == wording
     #* the help can't show a default the user couldn't type back
     def command(d: timedelta) -> None: ...
 
@@ -442,7 +442,7 @@ def test_colour_marks_what_is_typed_and_what_is_replaced() -> None:
     first = display(tool).render(width = 80, colour = True).splitlines()[0]
     assert first == (
         #* headings bold magenta, an onion's colour
-        "\x1b[1;35musage:\x1b[0m mycli \x1b[32m<name: text>\x1b[0m [\x1b[1;36m--verbose\x1b[0m]"
+        "\N{ONION} \x1b[1;35musage:\x1b[0m mycli \x1b[32m<name: text>\x1b[0m [\x1b[1;36m--verbose\x1b[0m]"
         )
 
 
@@ -672,7 +672,7 @@ def test_an_example_s_text_is_unchanged_by_its_colour() -> None:
 
     plain = display(doctested).render(width = 80, colour = False)
     coloured = display(doctested).render(width = 80, colour = True)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == plain
+    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == f"\N{ONION} {plain}"        # the onion: a terminal's only
     assert plain.endswith(
         "Example\n  >>> doctested(42, flag=True)\n  'done'\n  >>> for i in range(2):\n  ...     print(i)\n  0\n  ...\n"
         "  >>>x\n  mycli run --dry-run\n"
@@ -704,7 +704,7 @@ def test_an_unannotated_false_is_a_default_not_a_switch() -> None:
     assert display(echo).flags == (HelpRow(name = "--loud", wording = "text", default = "False", required = False, doc = ""),)
 
 
-# ── boxes, on a terminal only (2026-11-29) ────────────────────────────────────────────────────
+# ── boxes, on a terminal only ──────────────────────────────────────────────────────────────
 
 def _boxed_tool(name: str, *, loud: bool = False, times: int = 1) -> None:
     """
@@ -717,7 +717,7 @@ def _boxed_tool(name: str, *, loud: bool = False, times: int = 1) -> None:
 
 
 _BOXED = """\
-usage: mycli <name: text> [--loud] [--times <int>]
+\N{ONION} usage: mycli <name: text> [--loud] [--times <int>]
 
 Say hello.
 
@@ -761,3 +761,21 @@ def test_the_boxes_and_their_titles_are_bold() -> None:
     top = display(_boxed_tool).render(width = 56, colour = True).splitlines()[4]
     assert top.startswith("\x1b[1m╭─\x1b[0m\x1b[1;35m Arguments \x1b[0m")
     assert "\x1b[2m" not in top and "\x1b[1;2m" not in top
+
+
+def test_a_docstring_section_s_title_is_bold_not_a_box_s_magenta() -> None:
+    def tool(name: str, /) -> str:
+        """
+        Greet.
+
+        Returns:
+            The greeting.
+
+        Examples:
+            tool Ana
+        """
+        return name
+
+    lines = display(tool).render(width = 60, colour = True).splitlines()
+    assert "\x1b[1mReturns\x1b[0m" in lines
+    assert "\x1b[1mExamples\x1b[0m" in lines

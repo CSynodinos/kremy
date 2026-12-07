@@ -54,8 +54,8 @@ class Deploy(CommandGroup[App]):
             tag: The release.
             dry_run: Change nothing.
         """
-        parent = self.kremy.parent
-        return f"{tag} to {self.region} verbose={parent.verbose} dry={dry_run} tags={parent.tags} retries={parent.retries}"
+        root = self.kremy.root
+        return f"{tag} to {self.region} verbose={root.verbose} dry={dry_run} tags={root.tags} retries={root.retries}"
 
     async def rollback(self, *, steps: int = 1) -> str:
         """Go back STEPS releases."""
@@ -87,15 +87,16 @@ class Status(CommandGroup[App]):
 
 
 class Build(Command[App], name = "make"):
-    """Build the site."""
-    fast: bool = flag(default = False, doc = "Skip the images.")
+    """
+    Build the site.
 
-    def __call__(self, target: str = "site", /) -> str:
-        """
-        Args:
-            target: Where the site is written.
-        """
-        return f"built {target} fast={self.fast} verbose={self.kremy.parent.verbose}"
+    Args:
+        target: Where the site is written.
+        fast: Skip the images.
+    """
+
+    def __call__(self, target: str = "site", /, *, fast: bool = False) -> str:
+        return f"built {target} fast={fast} verbose={self.kremy.root.verbose}"
 
 
 cli = Main(App, [Deploy, Status, Build])
@@ -589,3 +590,36 @@ def test_a_group_s_flags_are_headed_by_its_name_as_typed() -> None:
     spec = build_app_spec(App, [Deploy2])
     shown = get_help_display(spec.node(("ship", "go")), program = PROGRAM)
     assert [heading for heading, _ in shown.flag_groups] == ["ship flags", "Global flags"]
+
+
+# ── self.kremy.root: the app, wherever it is read ───────────────────────────────────────────────
+
+def test_root_is_one_app_object_everywhere(capsys: pytest.CaptureFixture[str]) -> None:
+    seen: list[object] = []
+
+    class Shared:
+        def _note(self) -> None:
+            seen.append(getattr(self, "kremy").root)            # a mixin read from the app and a group alike
+
+    class Root(Shared, BaseApp):
+        verbose: bool = flag(default = False)
+
+        def check(self) -> None:
+            self._note()
+            seen.append(self)
+
+    class Jobs(Shared, CommandGroup[Root]):
+        def list(self) -> None:
+            self._note()
+
+    class Make(Command[Root]):
+        def __call__(self) -> None:
+            seen.append(self.kremy.root)
+
+    root_cli = Main(Root, [Jobs, Make])
+    for argv in (["check"], ["jobs", "list"], ["make"]):
+        seen.clear()
+        assert root_cli(argv) == 0
+        assert len(seen) >= 1 and all(isinstance(app, Root) for app in seen)
+        assert len({id(app) for app in seen}) == 1
+    assert capsys.readouterr() == ("", "")

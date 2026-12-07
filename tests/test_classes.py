@@ -1,6 +1,7 @@
 """
 The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup`, `Command`.
 """
+from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
 from typing import ForwardRef
@@ -29,7 +30,7 @@ class Deploy(CommandGroup[App]):
     region: str = flag(default = "eu", doc = "Where to.")
 
     def run(self, tag: str, /) -> str:
-        return f"{tag} {self.kremy.parent.token}"
+        return f"{tag} {self.kremy.root.token}"
 
 
 class Later(CommandGroup["App"], name = "later"):
@@ -37,9 +38,7 @@ class Later(CommandGroup["App"], name = "later"):
 
 
 class Build(Command[App], name = "make"):
-    fast: bool = False
-
-    def __call__(self) -> None: ...
+    def __call__(self, *, fast: bool = False) -> None: ...
 
 
 # ── flag() ───────────────────────────────────────────────────────────────────────────────────
@@ -115,16 +114,25 @@ def test_the_name_keyword_is_the_class_own() -> None:
 
 # ── self.kremy ───────────────────────────────────────────────────────────────────────────────
 
-def test_kremy_parent_is_the_app_once_kremy_made_the_object() -> None:
+def test_kremy_root_is_the_app_once_kremy_made_the_object() -> None:
+    app, deploy = App(token = "t"), Deploy()
+    attach(app, app)
+    attach(deploy, app)
+    assert deploy.kremy.root is app
+    assert app.kremy.root is app                                    # the app's root is itself
+
+
+def test_kremy_parent_is_gone() -> None:
     app, deploy = App(token = "t"), Deploy()
     attach(deploy, app)
-    assert deploy.kremy.parent is app
+    assert not hasattr(deploy.kremy, "parent")
 
 
-def test_kremy_outside_a_run_says_so() -> None:
+@pytest.mark.parametrize(("make", "name"), [(lambda: Deploy(), "Deploy"), (lambda: App(token = "t"), "App")])
+def test_kremy_outside_a_run_says_so(make: Callable[[], object], name: str) -> None:
     with pytest.raises(AttributeError) as caught:
-        Deploy().kremy
-    assert str(caught.value) == "Deploy.kremy is set by kremy when a command runs, and this Deploy was made outside one"
+        getattr(make(), "kremy")
+    assert str(caught.value) == f"{name}.kremy is set by kremy when a command runs, and this {name} was made outside one"
 
 
 def test_kremy_is_no_field() -> None:

@@ -5,6 +5,66 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.2.0] - Unreleased
+
+Three breaking changes, shipped together so that an app migrates once:
+
+- `self.kremy.parent` → `self.kremy.root`.
+- A `Command`'s attribute flags → parameters of its `__call__` (after `*`); `__call__`'s docstring → the class's.
+- A result printed by `str()` → by kremy's rule; return a `str` where the old text was wanted.
+
+### Changed
+
+- **Breaking: `self.kremy.parent` is now `self.kremy.root`, and the app has one too: itself.** A mixin shared by the
+  app and its groups reads `self.kremy.root.verbose` wherever it is mixed in. To migrate, replace
+  `self.kremy.parent` with `self.kremy.root`. Reading `self.kremy` on an app made by hand, outside a run, now raises
+  the same `AttributeError` as for a group.
+- **Breaking: a `Command` takes its inputs in `__call__`, as a function does.** Its parameters are its arguments and
+  flags (`def __call__(self, target: str, /, *, fast: bool = False)`), and its doc is its class's docstring, whose
+  `Args:` describe them. A `Command` has no flags as attributes: a public attribute is refused, and so is a mixin of
+  flags (it belongs on the app or a group), so an inherited field can never change what a word on the command line
+  means. Its private attributes and methods stay its own, for the steps of a longer job. Also refused: a docstring on
+  `__call__`, and an `Args:` entry that names no parameter of it. To migrate, move each attribute into `__call__`'s
+  signature after `*` (`fast: bool = flag(default = False, doc = ...)` becomes `*, fast: bool = False`, its doc an
+  `Args:` entry), and `__call__`'s docstring into the class's.
+- **Breaking: what a command returns is printed by one rule.** A list, tuple, set or generator prints one item per
+  line (a generator's as it yields them), each worded as the help words a value: `5m` for a duration, an `Enum` by
+  its value. A `dict`, or any object whose text would be its repr, is refused with the fix, when the app is built if
+  the return annotation says so (`-> dict[str, int]`), else when it is returned (exit 1). Before, `str()` of
+  anything was printed: `['a', 'b']`, `0:05:00`, `Colour.RED`. To migrate, return a `str` where the old text was
+  wanted.
+- **A docstring section's title in the help is bold** (`Returns`, `Examples`), no longer the boxes' magenta.
+- **kremy's onion, 🧅, before `usage:` and `see:`** on a terminal, in the help and under every error. A log, a pipe or
+  a pasted help stays plain text, as before.
+
+### Added
+
+- **`Fail` and `UsageError`, for a command to end on purpose.** `raise Fail("release v9 not found")` prints `error:
+  release v9 not found`, exit 1, no traceback (with `KREMY_DEBUG`, the traceback too). `raise UsageError("--since is
+  after --until: swap them")` is a command-line mistake only the app can see, worded as kremy's own: `error:`, the
+  usage line and `see:`, exit 2. There is no `Exit`: `sys.exit(code)` works, as anywhere.
+- **Setting up and tearing down: `__enter__`/`__exit__` on any layer**, and the async pair. kremy enters each object
+  of a class app as it makes it, the app first, and leaves them in reverse once the command's output is printed (a
+  generator's lines included), whatever happened; an `__exit__` that returns `True` swallows the exception, as in
+  Python. `--help`, `--version` and a wrong command line enter nothing. Half a pair is refused when the app is built.
+- **Short flags.** `flag(short = "v")` on the app's or a group's attribute, and `Annotated[bool, flag(short = "l")]`
+  in a signature (the parameter keeps its own default and doc), make `-v` a second way to type `--verbose`. The help
+  shows `-v, --verbose`, and a mistake's fix keeps the form typed. Refused when the app is built: a short name that
+  isn't one letter, `h`, one already taken along the path (a one-letter name included), and one on a positional
+  typed by place only.
+- **`TextTransform[T]`, for your own types.** A value typed as one word, read as something of the app's own
+  (`--env KEY=VALUE`): `parse` makes it from the word, or raises `ValueError` with the reason, which kremy rewords as
+  any value's (`--env: "oops" is not a KEY=VALUE pair: write it as KEY=VALUE`); `words` names it in the help. The
+  command reads `.value`. A `parse` that returns what isn't its type is the app's bug, refused at its class (exit 1):
+  `Workers.parse returned an object of type str, and Workers is a TextTransform[int]: make parse return its int, ...`.
+- **A group's or command's parent can be any `Protocol`.** `@runtime_checkable` is no longer needed: kremy reads the
+  protocol's members and checks the app has them, and never calls `isinstance` with it.
+
+### Fixed
+
+- **A `write:` line too wide for the error's box is printed under it, whole,** on a terminal: inside, it was wrapped,
+  and a copy of it was two lines.
+
 ## [0.1.3] - 2026-12-07
 
 ### Changed
@@ -154,6 +214,7 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.2.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.0
 [0.1.3]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.3
 [0.1.2]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.2
 [0.1.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.1

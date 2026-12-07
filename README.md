@@ -4,6 +4,7 @@
 
 **CLI component-based apps validated from annotated Python.**
 
+[![PyPI](https://img.shields.io/pypi/v/kremy-cli)](https://pypi.org/project/kremy-cli/)
 [![tests](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml/badge.svg)](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776ab)
 ![Dependencies: enforced, rich](https://img.shields.io/badge/dependencies-enforced%20%7C%20rich-2ea44f)
@@ -73,7 +74,7 @@ see: greet --help
   all reported together, each with its fix, before your code runs.
 - 📖 **A help worth reading.** Types as users meet them (`a duration (30s, 5m, 1h30m)`), defaults as they're
   typed, your docstrings as the docs. Boxed and coloured on a terminal, plain in a log.
-- 🧅 **Components in layers.** An app, its groups and their commands are plain classes: flags are attributes,
+- 🧅 **Components in layers.** An app, its groups and their commands are plain classes: shared flags are attributes,
   commands are methods, state lives on `self`. Share code by inheritance and mixins, and test a class like any other.
 - 🔌 **Plugins** from other installed packages, through entry points, checked like your own commands.
 - 📦 **Two dependencies:** enforced and rich, and rich is only imported when something is shown.
@@ -119,14 +120,22 @@ Flags go anywhere among the positionals, in any order. One dash for one letter, 
 name is typed `-`. `-h` and `--help` show the help, and `--` ends the flags: what follows is a positional, even
 `--help`.
 
+**What a command returns is printed:** nothing for `None`, a `str` as it is, a number, path, `Enum`, duration or date
+as the help writes it (`1h30m`, never `1:30:00`), a list, tuple, set or generator one item per line (a generator's
+as it yields them, so long work streams), anything else by its own `__str__`. A value whose text would be its repr
+(a `dict`, a dataclass) is refused, with the fix: when the app is built if the return annotation says so
+(`-> dict[str, int]`), else when it is returned.
+
 The exit code says what happened: **0** it ran, **2** the command line was wrong (your code never ran), **1** your
-code raised, or kremy refused the app itself, **130** Ctrl-C.
+code raised, or kremy refused the app itself, **130** Ctrl-C. An `int` a command returns is printed, never taken for
+the code: `sys.exit(code)` sets it, as anywhere in Python.
 
 ## A class app
 
 For more than one command, each part of the app is a class. **`BaseApp`** is the app: its attributes are global
 flags, its methods top-level commands. A **`CommandGroup`** is a group of commands, its methods; a **`Command`** is
-one command, run by its `__call__`. Each reaches the app as `self.kremy.parent`, typed.
+one command, run by its `__call__`, whose parameters are its arguments and flags, as a function's. Each reaches the
+app as `self.kremy.root`, typed (the app's own `root` is itself).
 
 <!-- file: shop -->
 ```python
@@ -164,22 +173,22 @@ class Deploy(CommandGroup[Shop]):
 
     def roll_back(self, *, steps: int = 1) -> str:
         """Go back a number of releases."""
-        if self.kremy.parent.verbose:
+        if self.kremy.root.verbose:
             print(f"rolling back {self.region}...")
         return f"rolled {self.region} back by {steps}"
 
 
 class Build(Command[Shop]):
-    """Build the site."""
+    """
+    Build the site.
 
-    fast: bool = flag(default = False, doc = "Skip the image optimisation.")
+    Args:
+        target: Where the site is written.
+        fast: Skip the image optimisation.
+    """
 
-    def __call__(self, target: Path = Path("site"), /) -> str:
-        """
-        Args:
-            target: Where the site is written.
-        """
-        return f"built {target}" + (" (fast)" if self.fast else "")
+    def __call__(self, target: Path = Path("site"), /, *, fast: bool = False) -> str:
+        return f"built {target}" + (" (fast)" if fast else "")
 
 
 run(Shop, [Deploy, Build], version = "1.4.0")
@@ -233,6 +242,10 @@ The rules, each checked when the app is built:
 - **Every flag is unique along its path**, so `--verbose` always means one thing.
 - **Names are lowercase,** `_` typed as `-`: the method `roll_back` is `roll-back`, the class `Build` is `build`.
   A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`).
+- **A `Command` takes its inputs in `__call__`,** as a function does, and its doc is its class's docstring (whose
+  `Args:` describe `__call__`'s parameters). It has no flags as attributes: the app's and a group's flags are state
+  shared by everything under them, a command's are the inputs of one call. Its private attributes and methods are
+  its own, for the steps of a longer job.
 - A name starting with `_` is never on the command line: keep the app's own state and helpers there.
 - `async def` commands are run, too.
 
@@ -301,11 +314,68 @@ Flags
   --retries  int  How often to retry a failed step. (default: 0)
 ```
 
-A flag is still unique along its path: mix `Retries` into sibling groups, as here, not into the app as well.
+A flag is still unique along its path: mix `Retries` into sibling groups, as here, not into the app as well. A
+`Command` takes no flags from a mixin (its inputs are `__call__`'s): mix them into the app or a group.
+
+### Setting up and tearing down
+
+A class that opens something for its commands (a connection, a file, a lock) is a context manager: kremy enters each
+object as it makes it, the app first, and leaves them in reverse once the command's output is printed, whatever
+happened. `self.kremy.root` is there already. `--help`, `--version` and a wrong command line make nothing, so they
+open nothing. An `async` pair (`__aenter__`, `__aexit__`) is entered in the same event loop as the command.
+
+<!-- file: notes -->
+```python
+from dataclasses import field
+from typing import Self
+
+from kremy import BaseApp, CommandGroup, flag, run
+
+
+class Notes(BaseApp):
+    """Keep notes."""
+
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+
+class Db(CommandGroup[Notes]):
+    """The notes' database."""
+
+    path: str = flag(default = "notes.db", doc = "Where it is.")
+    _rows: list[str] = field(default_factory = list)
+
+    def __enter__(self) -> Self:
+        if self.kremy.root.verbose:
+            print(f"opening {self.path}")
+        self._rows = ["buy onions", "water the basil"]
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self.kremy.root.verbose:
+            print(f"closing {self.path}")
+
+    def show(self) -> list[str]:
+        """Show every note."""
+        return self._rows
+
+
+run(Notes, [Db])
+```
+
+```console
+$ notes db show
+buy onions
+water the basil
+$ notes --verbose db show
+opening notes.db
+buy onions
+water the basil
+closing notes.db
+```
 
 ## Flags
 
-A class's flags are its attributes, declared with `flag()`. Its arguments are all keywords:
+The app's and a group's flags are their attributes, declared with `flag()`. Its arguments are all keywords:
 
 <!-- not run -->
 ```python
@@ -320,6 +390,22 @@ A function's or a method's parameters are documented in its docstring's `Args:` 
 `doc = ...`. Both are shown in the help. A `bool` flag is a switch: typing it sets it, so its default is `False`
 (`no_cache: bool = False` is `--no-cache`). Each class is a standard keyword-only dataclass, so pyright and your
 editor read its flags as fields.
+
+**A short name** is one letter, typed with one dash as well as the long form: `flag(short = "v")` on an attribute,
+and the same marker in a signature, where the parameter keeps its own default and doc:
+
+<!-- not run -->
+```python
+class Shop(BaseApp):
+    verbose: bool = flag(default = False, doc = "Print every step.", short = "v")
+
+
+def greet(name: str, /, *, loud: Annotated[bool, flag(short = "l")] = False) -> str: ...
+```
+
+The help shows `-v, --verbose`. A mistake's fix keeps the form you typed (`-t` with no value gives `write: ... -t
+<int>`). Checked when the app is built: one letter, never `h`, and unique along each path, one-letter names
+included.
 
 ## Values
 
@@ -408,6 +494,50 @@ backing up /data every 1:30:00, level BEST, without tmp, cache
 
 A secret's value is never shown, not even its default. A default of a refined type is written as that type,
 `Port(5432)`, so type checkers agree with the annotation.
+
+### Your own types
+
+A value typed as one word but read as something of your own is a `TextTransform`: `parse` makes it from the word,
+or raises `ValueError` with the reason, and `words` is how the help names it. The command is given the object, and
+reads `.value`:
+
+<!-- file: release -->
+```python
+from kremy import TextTransform, run
+
+
+class KeyValue(TextTransform[tuple[str, str]]):
+    words = ("key=value", "a KEY=VALUE pair")
+
+    @classmethod
+    def parse(cls, text: str) -> tuple[str, str]:
+        key, sep, value = text.partition("=")
+        if not sep or not key:
+            raise ValueError("write it as KEY=VALUE")
+        return key, value
+
+
+def release(*, env: list[KeyValue] = []) -> str:
+    """
+    Release, with the variables given.
+
+    Args:
+        env: A variable; repeat to add several.
+    """
+    return ", ".join(f"{key} is {value}" for key, value in (pair.value for pair in env))
+
+
+run(release)
+```
+
+```console
+$ release --env REGION=eu --env MODE=fast
+REGION is eu, MODE is fast
+$ release --env REGION=eu --env oops
+error: --env (the second): "oops" is not a KEY=VALUE pair: write it as KEY=VALUE
+usage: release [--env <key=value>]...
+see: release --help
+```
 
 ## When it goes wrong
 
@@ -502,6 +632,38 @@ Traceback (most recent call last):
 ConnectionError: example.org didn't answer
 ```
 
+**A failure your code expects** is raised as `Fail`: its message, no traceback, exit 1. **A command line only
+your code can see is wrong** (two flags that can't go together, dates the wrong way round) is a `UsageError`: worded
+as kremy's own mistakes are, with the usage line, exit 2.
+
+<!-- file: report.py -->
+```python
+from datetime import date
+
+from kremy import Fail, UsageError, run
+
+
+def report(*, since: date, until: date) -> str:
+    """Report what happened between two dates."""
+    if since > until:
+        raise UsageError("--since is after --until: swap them")
+    if since.year < 2020:
+        raise Fail("no records before 2020")
+    return f"{since} to {until}"
+
+
+run(report)
+```
+
+```console
+$ python3 report.py --since 2026-12-07 --until 2026-12-01
+error: --since is after --until: swap them
+usage: python3 report.py --since <date> --until <date>
+see: python3 report.py --help
+$ python3 report.py --since 2019-01-01 --until 2019-02-01
+error: no records before 2020
+```
+
 ## Version
 
 Give `Main` or `run` the version, and `--version` prints it, anywhere on the command line, as `--help` does:
@@ -528,12 +690,11 @@ that returns one. It doesn't need to import the app: its parent can be a `Protoc
 
 <!-- file: shop_cache.py -->
 ```python
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from kremy import CommandGroup, flag
 
 
-@runtime_checkable
 class Verbose(Protocol):
     """What the cache needs of the app it is added to."""
 
@@ -640,7 +801,7 @@ against their docs, or by running them):
 | Checks beyond the type | anything enforced checks (`Port`, `Annotated` rules, every item of a list) | `min`, `max`, choices, paths | `IntRange`, `Choice`, `Path(exists = True)` | none: `--times two` for `times: int` gives `'two'` |
 | Two bad values on one line | both reported | the first | the first | not checked |
 | A mistyped flag | the close one, and the whole line to type | the possible flags listed | "Did you mean" | `Could not consume arg` |
-| A class's flags as attributes | yes | no | no | `__init__`'s parameters |
+| An app's or group's flags as attributes | yes | no | no | `__init__`'s parameters |
 | Plugins through entry points | built in | no | the separate `click-plugins` | no |
 | `--version` | `version = ...` | a callback you write | `@click.version_option` | no |
 | Shell completion | not yet | yes | yes | yes |

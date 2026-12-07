@@ -25,7 +25,7 @@ from types import (
     UnionType,
     )
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import MISSING, Field, dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -69,6 +69,10 @@ class _Marker:
         return self._name
 
 
+#* Where a flag's doc and short name are kept in its field's metadata (`flag()`).
+FLAG_DOC: Final = "kremy.doc"
+FLAG_SHORT: Final = "kremy.short"
+
 #* No default: the positional or flag must be typed (a required flag is reported with the other value problems).
 REQUIRED: Final = _Marker("REQUIRED")
 #* No annotation: the text as typed, never checked or converted.
@@ -110,6 +114,7 @@ class Positional:
         by_name (bool): Passed by name, not by place: a switch made of a plain parameter before it holds its place
             (`def f(name, loud: bool = False, times = 1)`).
         form (str): How it is typed by name (`--name`); empty when it is typed by place only.
+        short (str): Its short name's letter (`n` for `-n`), or empty.
     """
     name: str
     annotation: object
@@ -118,6 +123,7 @@ class Positional:
     doc: str = ""
     by_name: bool = False
     form: str = ""
+    short: str = ""
 
 
 @dataclass(frozen = True, slots = True)
@@ -135,6 +141,7 @@ class Flag:
         doc (str): Its doc, or empty.
         of_class (type | None): The class whose attribute it is (its value goes to that object); `None` for a
             parameter of the command.
+        short (str): Its short name's letter (`v` for `-v`), or empty.
     """
     name: str
     form: str
@@ -144,6 +151,7 @@ class Flag:
     owner: str
     doc: str = ""
     of_class: type | None = None
+    short: str = ""
 
 
 @dataclass(frozen = True, slots = True)
@@ -267,6 +275,13 @@ def without_trailing_underscore(name: str, /) -> str:
     return name[:-1] if name.endswith("_") and len(name) > 1 else name
 
 
+def forms_of(entry: "Flag | Positional", /) -> tuple[str, ...]:
+    """Every way a flag, or a positional typed by name, is typed: its form, then its short one (`--verbose`, `-v`)."""
+    if not entry.form:
+        return ()
+    return (entry.form, f"-{entry.short}") if entry.short else (entry.form,)
+
+
 def flag_form(name: str) -> str:
     """
     How a flag's name is typed: one dash for one letter, two for a word, `_` as `-`, one trailing `_` dropped.
@@ -376,7 +391,7 @@ def _build_command_spec(
             f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
             ) from None
     doc = inspect.cleandoc(original.__doc__ or "")
-    docs = _arg_docs_from_docstring(doc)
+    docs = arg_docs_from_docstring(doc)
 
     positionals: list[Positional] = []
     flags: list[Flag] = []
@@ -384,7 +399,7 @@ def _build_command_spec(
     promoted: str | None = None
     for parameter in parameters:
         name: str = parameter.name
-        annotation: Any = type_hints.get(name, UNANNOTATED)
+        annotation, short = _without_marker(label, name, type_hints.get(name, UNANNOTATED))
         check_parameter(label, parameter, annotation)
         if name.startswith("_"):
             continue                                        # private: never on the command line
@@ -399,10 +414,18 @@ def _build_command_spec(
                 )
         #* Typed by name: a flag, or a plain positional; before / and *args by place only.
         named = parameter.kind in (parameter.KEYWORD_ONLY, parameter.POSITIONAL_OR_KEYWORD)
+        if short and not named:
+            shown = f"*{name}" if parameter.kind is parameter.VAR_POSITIONAL else name
+            raise KremyDefinitionError(
+                f"{label}: {shown} is typed by place only, so it takes no short name. Remove its flag(short = ...)"
+                )
         form = flag_form(name) if named else ""
-        #* Dropping a trailing _ can make two names one (type and type_), and positionals share the flags' names.
-        if named and (other := next((p.name for p in (*positionals, *flags) if p.form == form), None)) is not None:
-            raise KremyDefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
+        #* Dropping a trailing _ can make two names one (type and type_), positionals share the flags' names, and a
+        #* short name may be another's one-letter name.
+        mine = (form, f"-{short}") if short else (form,)
+        clash = next(((p.name, typed) for p in (*positionals, *flags) for typed in forms_of(p) if typed in mine), None)
+        if named and clash is not None:
+            raise KremyDefinitionError(f"{label}: {clash[0]} and {name} would both be typed {clash[1]}. Rename one of them")
         if parameter.kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation):
             flags.append(
                 Flag(
@@ -413,6 +436,7 @@ def _build_command_spec(
                     default = _default(parameter),
                     owner = label,
                     doc = docs.get(name, ""),
+                    short = short,
                     )
                 )
         else:
@@ -425,6 +449,7 @@ def _build_command_spec(
                     doc = docs.get(name, ""),
                     by_name = promoted is not None,
                     form = form,
+                    short = short,
                     )
                 )
 
@@ -435,6 +460,42 @@ def _build_command_spec(
         flags = tuple(flags),
         doc = doc,
         )
+
+
+def _without_marker(label: str, name: str, annotation: object, /) -> tuple[object, str]:
+    """
+    An annotation with kremy's `flag()` marker taken out of its `Annotated` (`Annotated[bool, flag(short = "l")]` is
+    `bool`, so a switch is still exactly `bool`), and the marker's short name, or empty.
+
+    Raises:
+        KremyDefinitionError: Two markers; a marker with a default or a doc, which are the parameter's own there.
+    """
+    if get_origin(annotation) is not Annotated:
+        return annotation, ""
+    inner, *extras = get_args(annotation)
+    markers = [cast("Field[object]", extra) for extra in extras if _is_marker(extra)]
+    if not markers:
+        return annotation, ""
+    if len(markers) > 1:
+        raise KremyDefinitionError(f"{label}: {name} has two flag() markers. Keep one")
+    marker = markers[0]
+    if marker.default is not MISSING or marker.default_factory is not MISSING:
+        raise KremyDefinitionError(
+            f"{label}: {name}'s flag() takes no default in a signature: the parameter's own is it ({name}: ... = "
+            "<default>)"
+            )
+    if marker.metadata[FLAG_DOC]:
+        raise KremyDefinitionError(
+            f"{label}: {name}'s flag() takes no doc in a signature: it is the docstring's Args: entry for {name}"
+            )
+    rest = [extra for extra in extras if extra is not marker]
+    cleaned: object = Annotated[inner, *rest] if rest else inner
+    return cleaned, str(marker.metadata[FLAG_SHORT])
+
+
+def _is_marker(extra: object, /) -> bool:
+    """Whether an `Annotated` extra is kremy's `flag()` (a field holding a short name)."""
+    return isinstance(extra, Field) and FLAG_SHORT in cast("Field[object]", extra).metadata
 
 
 def check_parameter(label: str, parameter: inspect.Parameter, annotation: object) -> None:
@@ -527,8 +588,8 @@ def _refuse_unreadable_enum(label: str, parameter: inspect.Parameter, annotation
 def _refuse_unreadable_type(label: str, parameter: inspect.Parameter, annotation: object, /) -> None:
     """A type no text makes: the app would build, then refuse every value typed."""
     if (unreadable := _unreadable_type(annotation)) is not None:
-        shown_type = _annotation_name(unreadable)
-        whole = "" if unreadable is annotation else f" (in {_annotation_name(annotation)})"
+        shown_type = annotation_name(unreadable)
+        whole = "" if unreadable is annotation else f" (in {annotation_name(annotation)})"
         article = "an" if shown_type[:1].lower() in "aeiou" else "a"
         raise KremyDefinitionError(
             f"{label}: {parameter.name} is {article} {shown_type}{whole}, which no command line can type: no text is "
@@ -697,7 +758,7 @@ def _is_abstract_collection(cls: object, /) -> bool:
     return isinstance(cls, type) and issubclass(cls, Iterable) and cls.__module__ == "collections.abc"
 
 
-def _annotation_name(annotation: object, /) -> str:
+def annotation_name(annotation: object, /) -> str:
     """An annotation as a refusal names it, as it is written: `Pos`, `dict[str, str]`, never with `typing.`."""
     if isinstance(annotation, type) and get_origin(annotation) is None:
         return annotation.__name__
@@ -846,7 +907,7 @@ _ARG_ENTRY = re.compile(r"\*{0,2}(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)")
 ARG_HEADINGS: Final = ("Args", "Arguments", "Parameters")
 
 
-def _arg_docs_from_docstring(doc: str) -> dict[str, str]:
+def arg_docs_from_docstring(doc: str) -> dict[str, str]:
     """
     The entries of a Google-style `Args:` section (or `Arguments:`, `Parameters:`), by parameter name, each on one line.
 

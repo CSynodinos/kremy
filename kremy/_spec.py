@@ -9,6 +9,7 @@ words before the command, and the flags come from several owners (the app, the g
 from typing import (
     Annotated,
     Any,
+    cast,
     Final,
     Literal,
     TypeAliasType,
@@ -683,12 +684,13 @@ def _unreadable_type(annotation: object, /) -> object | None:
             None,
             )
         return None if taken is None or _unreadable_type(taken) is None else annotation
-    if issubclass(annotation, TypeModel):           # type: ignore[arg-type]
+    model = cast(type, TypeModel)                       # typed by enforced as a type variable; a class at run time
+    if issubclass(annotation, model):
         made_from = next(
             (
                 base for base in annotation.__mro__
-                if not issubclass(base, TypeModel) and base.__module__ != "typing" and base is not object
-                ),  # type: ignore[arg-type]
+                if not issubclass(base, model) and base.__module__ != "typing" and base is not object
+                ),
             None,
             )
         return None if made_from is None or _unreadable_type(made_from) is None else annotation

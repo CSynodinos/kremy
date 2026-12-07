@@ -35,7 +35,9 @@ Three breaking changes, shipped together so that an app migrates once:
   wanted.
 - **A docstring section's title in the help is bold** (`Returns`, `Examples`), no longer the boxes' magenta.
 - **kremy's onion, 🧅, before `usage:` and `see:`** on a terminal, in the help and under every error. A log, a pipe or
-  a pasted help stays plain text, as before.
+  a pasted help stays plain text, as before. The README's images draw it as a picture, since an image has no emoji
+  font to show the character with.
+- **The README shows the latest version on PyPI** (a badge).
 
 ### Added
 

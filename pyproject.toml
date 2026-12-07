@@ -48,3 +48,7 @@ kremy = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.pyright]
+# kremy itself in strict mode (the CI runs pyright kremy tests tools); the tests and tools in the standard one.
+strict = ["kremy"]

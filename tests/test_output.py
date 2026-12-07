@@ -1,0 +1,166 @@
+"""
+What a command returns, printed: nothing for `None`, a `str` as it is, a value kremy words as the help writes it, a
+list, tuple, set or generator one item per line (a generator's as it yields), anything else by its own `__str__`. A
+value whose text would be its repr is refused: when `Main` builds where the return annotation says so, else when it
+is returned (exit 1, as a refusal of the app).
+"""
+from collections.abc import Callable, Generator, Iterator
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from enum import Enum
+from pathlib import Path
+import sys
+
+import pytest
+
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
+
+
+@pytest.fixture(autouse = True)
+def _program(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+    monkeypatch.delenv("KREMY_DEBUG", raising = False)
+
+
+def printed(make: Callable[[], object], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    def command() -> object:
+        return make()
+
+    code = Main(command)([])
+    return code, capsys.readouterr().out
+
+
+class Colour(Enum):
+    RED = "red"
+
+
+@dataclass
+class Report:
+    lines: int
+
+
+class Named:
+    def __str__(self) -> str:
+        return "a named thing"
+
+
+@pytest.mark.parametrize(("value", "out"), [
+    (None, ""),
+    ("as it is", "as it is\n"),
+    ("", "\n"),
+    (3, "3\n"),                                         # an int is printed, never an exit code
+    (0.5, "0.5\n"),
+    (True, "True\n"),
+    (Path("site/out"), "site/out\n"),
+    (Colour.RED, "red\n"),                              # its value, as typed: never Colour.RED
+    (timedelta(seconds = 90), "1m30s\n"),               # as the help writes it: never 0:01:30
+    (date(2026, 12, 7), "2026-12-07\n"),
+    (b"ab", "ab\n"),
+    (Decimal("1.50"), "1.50\n"),                        # its own __str__
+    (Named(), "a named thing\n"),
+    (["a", "b"], "a\nb\n"),                             # one item per line
+    (("a", 2, timedelta(minutes = 5)), "a\n2\n5m\n"),
+    ({"b", "a"}, "a\nb\n"),                             # a set sorted, the same at every run
+    ([], ""),
+    ((line for line in ("x", "y")), "x\ny\n"),
+    ])
+def test_what_is_printed(value: object, out: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert printed(lambda: value, capsys) == (0, out)
+
+
+def test_a_generator_s_lines_come_as_it_yields(capsys: pytest.CaptureFixture[str]) -> None:
+    def steps() -> Iterator[str]:
+        yield "built"
+        yield "checked"
+        raise RuntimeError("the server is down")
+
+    def release() -> Iterator[str]:
+        return steps()
+
+    code = Main(release)([])
+    out, err = capsys.readouterr()
+    assert (code, out) == (1, "built\nchecked\n")           # printed before the failure, not lost with it
+    assert err.endswith("RuntimeError: the server is down\n")
+
+
+@pytest.mark.parametrize(("value", "message"), [
+    (Report(3), "command returned an object of type Report, which can't be printed: its text would be its repr. "
+                "Return a str (or something with a __str__ of its own), or format it"),
+    ({"a": 1}, "command returned an object of type dict, which can't be printed: its text would be its repr. Return "
+               "a str (or something with a __str__ of its own), or format it"),
+    ([["a"]], "command returned a list holding an object of type list: each item is printed on a line of its own, "
+              "and an item that is itself a collection is no line. Format each item as a str"),
+    (["a", None], "command returned a list holding None, which can't be printed: its text would be its repr. Return a "
+                  "str (or something with a __str__ of its own), or format it"),
+    ])
+def test_a_result_that_can_t_be_printed_is_refused_when_returned(
+    value: object, message: str, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    def command() -> object:
+        return value
+
+    code = Main(command)([])
+    out, err = capsys.readouterr()
+    assert code == 1
+    assert err.splitlines()[0] == f"KremyDefinitionError: {message}"
+    assert err.splitlines()[1].startswith("  at tests/test_output.py:")
+
+
+def refused(app: Callable[..., object] | type) -> str:
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(app)
+    return str(caught.value)
+
+
+def test_a_return_annotation_that_can_t_be_printed_is_refused_when_main_builds() -> None:
+    def counts() -> dict[str, int]: ...
+    def report() -> Report: ...
+    def grid() -> list[list[str]]: ...
+    def rows() -> Iterator[dict[str, int]]: ...
+
+    assert refused(counts) == (
+        "counts returns dict[str, int], which can't be printed: its text would be its repr. Return a str (or "
+        "something with a __str__ of its own), or format it"
+        )
+    assert refused(report) == (
+        "report returns Report, which can't be printed: its text would be its repr. Return a str (or something with "
+        "a __str__ of its own), or format it"
+        )
+    assert refused(grid) == (
+        "grid returns list[list[str]]: each item is printed on a line of its own, and an item that is itself a "
+        "collection is no line. Format each item as a str"
+        )
+    assert refused(rows) == (
+        "rows returns collections.abc.Iterator[dict[str, int]], which can't be printed: its text would be its repr. "
+        "Return a str (or something with a __str__ of its own), or format it"
+        )
+
+
+def test_a_return_annotation_that_can_be_printed_builds() -> None:
+    def a() -> list[str]: ...
+    def b() -> Iterator[Path]: ...
+    def c() -> int | None: ...
+    def d() -> Generator[str, None, None]: ...
+    def e() -> tuple[int, str]: ...
+    def f() -> Named: ...
+    def g(): ...                                        # no annotation: checked when it returns
+    def h() -> object: ...
+    async def i() -> Colour: ...
+
+    for command in (a, b, c, d, e, f, g, h, i):
+        Main(command)
+
+
+def test_a_class_app_s_command_is_checked_too() -> None:
+    class App(BaseApp):
+        def counts(self) -> dict[str, int]: ...
+
+    class Fine(BaseApp):
+        def check(self) -> str: ...
+
+    class Shelf(CommandGroup[Fine]):
+        def shelved(self) -> list[str]: ...
+
+    assert refused(App).startswith("App.counts returns dict[str, int], which can't be printed")
+    Main(Fine, [Shelf])

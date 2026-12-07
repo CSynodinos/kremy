@@ -1,7 +1,6 @@
 """
-How long kremy takes to start (`PLAN_function_app.md`, M5): `python -X importtime` on `import enforced` alone, on
-`import kremy`, and the wall time of a small app that runs and of its `--help`. Not a test: a measure, run by hand,
-whose figures go into the plan.
+How long kremy takes to start: `python -X importtime` on `import enforced` alone, on `import kremy`, and the wall
+time of a small app that runs and of its `--help`. Not a test: a measure, run by hand.
 
 kremy and enforced are copied to a folder on the Linux disk first: read from `/mnt/d` (WSL's view of Windows), every
 import is slowed by the file system, not by the code. rich comes from the venv, already on the Linux disk.

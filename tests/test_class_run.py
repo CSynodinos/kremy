@@ -1,6 +1,6 @@
 """
-A class app on the command line (`PLAN_classes.md`, C4 to C7): the scanner with a path, values of every layer at
-once and the objects made, the help of a path, the path's problems worded with their fix lines.
+A class app on the command line: the scanner with a path, values of every layer at once and the objects made, the
+help of a path, the path's problems worded with their fix lines.
 """
 from dataclasses import dataclass
 import asyncio
@@ -114,7 +114,7 @@ def run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, 
     return code, out, err
 
 
-# ── C5: running ──────────────────────────────────────────────────────────────────────────────
+# ── running ───────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("argv", "out"), [
     (["version"], "mycli 1.0.0"),
@@ -171,7 +171,7 @@ def test_enforced_guards_what_a_command_assigns(capsys: pytest.CaptureFixture[st
     assert "InvalidDataError" in err and "region" in err
 
 
-# ── C4: the scanner with a path ──────────────────────────────────────────────────────────────
+# ── the scanner with a path ───────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("argv", "path", "positionals", "flags"), [
     (["version"], ("version",), (), {}),
@@ -204,12 +204,12 @@ def test_help_is_for_the_path_typed_so_far(argv: list[str], path: tuple[str, ...
 
 
 @pytest.mark.parametrize(("argv", "kind", "word", "at", "fix"), [
-    #* A7 (kremy 0.1.2): a word before the command that names nothing is refused, help or not (it was the help of as
-    #* far as the path was known: "deplo -h" was the app's help).
+    #* A word before the command that names nothing is refused, help or not: the help of something else is never
+    #* shown for it.
     (["deplo", "run", "-h"], "unknown_command", "deplo", 0, "deploy"),
     (["zzz", "--help"], "unknown_command", "zzz", 0, ""),
     (["deploy", "rnu", "--help"], "unknown_command", "rnu", 1, "run"),
-    (["--retries", "2", "DEPLOY", "-h"], "unknown_command", "DEPLOY", 2, "deploy"),   # A8: found whatever the case
+    (["--retries", "2", "DEPLOY", "-h"], "unknown_command", "DEPLOY", 2, "deploy"),   # found whatever the case
     (["_notify", "-h"], "unknown_command", "_notify", 0, ""),
     (["deploy", "_notify", "--help"], "private_command", "_notify", 1, ""),
     ])
@@ -278,7 +278,7 @@ def test_a_problem_after_the_path(argv: list[str], kind: str, word: str, owners:
     assert (caught.value.kind, caught.value.word, caught.value.owners) == (kind, word, owners)
 
 
-# ── C7: the path's problems worded, and their fix lines work ─────────────────────────────────
+# ── the path's problems worded, and their fix lines work ──────────────────────────────────────
 
 def worded(argv: list[str]) -> ErrorLine:
     with pytest.raises(UsageProblem) as caught:
@@ -350,7 +350,7 @@ def test_the_error_display_of_a_path(capsys: pytest.CaptureFixture[str]) -> None
 
 
 @pytest.mark.parametrize(("argv", "expected"), [
-    #* A2 (kremy 0.1.2): a misspelled command with a close one is read on as that one, so what follows is read too.
+    #* A misspelled command with a close one is read on as that one, so what follows is read too.
     (["deplyo", "rnu", "v1", "--tokn", "T"],
      ['error: "deplyo" is not a command of app.py', 'error: "rnu" is not a command of "app.py deploy"',
       'error: --tokn is not a flag of "app.py deploy run"', "write: python3 app.py deploy run v1 --token T"]),
@@ -362,14 +362,14 @@ def test_the_error_display_of_a_path(capsys: pytest.CaptureFixture[str]) -> None
     (["status", "show", "--region", "eu", "--prot", "1"],
      ['error: --region is a flag of "app.py deploy", not of "app.py status show"',
       'error: --prot is not a flag of "app.py status show"']),
-    #* A flag moved to the end goes after the command written there (found by the 0.1.2 review).
+    #* A flag moved to the end goes after the command written there.
     (["--region", "eu", "deploy"], ["error: --region must come after the command",
                                     'error: "app.py deploy" needs a command: run, rollback, fail, assign',
                                     "write: python3 app.py deploy <run|rollback|fail|assign> --region eu"]),
-    #* A7: an unknown command before --help is refused, its line keeping --help.
+    #* An unknown command before --help is refused, its line keeping --help.
     (["deplyo", "--help"], ['error: "deplyo" is not a command of app.py', "write: python3 app.py deploy --help"]),
     (["zzz", "-h"], ['error: "zzz" is not a command of app.py']),
-    #* A8: a command typed in another case is refused, and found.
+    #* A command typed in another case is refused, and found.
     (["DEPLOY", "run", "v1", "--token", "T"], ['error: "DEPLOY" is not a command of app.py',
                                               "write: python3 app.py deploy run v1 --token T"]),
     ])
@@ -385,7 +385,7 @@ def test_a_quoted_name_is_never_split_by_a_wrap(capsys: pytest.CaptureFixture[st
     assert err.splitlines()[:2] == ['error: --region is a flag of "app.py deploy", not of', '"app.py status show"']
 
 
-# ── C6: the help of a path ───────────────────────────────────────────────────────────────────
+# ── the help of a path ────────────────────────────────────────────────────────────────────────
 
 def helped(path: tuple[str, ...], *, colour: bool = False) -> str:
     return get_help_display(SPEC.node(path), program = PROGRAM).render(width = 100, colour = colour)
@@ -486,7 +486,7 @@ def test_help_runs_from_main(capsys: pytest.CaptureFixture[str]) -> None:
     assert out.startswith("usage: python3 app.py deploy <command> --token <text> [flags]\n")
 
 
-# ── C4: round trips, random lines ────────────────────────────────────────────────────────────
+# ── the scanner with a path: round trips, random lines ────────────────────────────────────────
 
 def _valid_line(rng: random.Random) -> tuple[list[str], tuple[str, ...], tuple[str, ...], dict[str, object]]:
     """A valid call, written as argv: globals before or after the path, flags shuffled, each value `=` or next."""

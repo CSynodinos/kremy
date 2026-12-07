@@ -1,14 +1,12 @@
 """
-Plugins: `Command` or `CommandGroup` classes from other packages, found through entry points (`PLAN_cli.md`, "The app
-model"; `PLAN_classes.md`, C8).
+Plugins: `Command` or `CommandGroup` classes from other packages, found through entry points.
 
-All loading goes through one function, `load_plugins`, so that a cache of each plugin's names and flags can later
-stand in front of it without changing the contract (`PLAN_cli.md`, "Later"). What it loads is checked by
-`build_app_spec` as anything in `Main`'s list is: a class, or a factory of one, called once.
+All loading goes through one function, `load_plugins`, so that a cache of each plugin's names and flags can stand in
+front of it without changing the contract. What it loads is checked by `build_app_spec` as anything in `Main`'s list
+is: a class, or a factory of one, called once.
 
-An app names its plugins' group by its name alone (`PLAN_classes.md`, question 4; the owner, 2026-12-06): `class
-App(BaseApp, plugins = "mycli")` reads `mycli.plugins`; an app that names none reads no entry points, and never
-imports this module.
+An app names its plugins' group by its name alone: `class App(BaseApp, plugins = "mycli")` reads `mycli.plugins`; an
+app that names none reads no entry points, and never imports this module.
 """
 from ._app import Plugin
 from ._spec import KremyDefinitionError
@@ -37,9 +35,6 @@ def load_plugins(group: str, /) -> list[Plugin]:
 def _load(entry_point: EntryPoint, /) -> Plugin:
     """
     One entry point, loaded.
-
-    Args:
-        entry_point (EntryPoint): From `importlib.metadata`.
 
     Raises:
         KremyDefinitionError: It fails to import (anything it raises while loading).

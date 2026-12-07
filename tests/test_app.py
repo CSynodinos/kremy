@@ -1,6 +1,6 @@
 """
-Putting a class app together (`PLAN_classes.md`, C2 and C3): each kind's rules, `Main`'s list and its factories, the
-parents, the names, every flag unique along every path. Every refusal asserted whole.
+Putting a class app together: each kind's rules, `Main`'s list and its factories, the parents, the names, every flag
+unique along every path. Every refusal asserted whole.
 """
 from collections.abc import Callable
 from dataclasses import dataclass

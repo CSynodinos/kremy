@@ -1,6 +1,5 @@
 """
-The environment variables kremy reads: one `Enum`, so that one place lists and documents them (the owner,
-2026-12-06; `PLAN_errors.md`, "Decided", 5).
+The environment variables kremy reads: one `Enum`, so that one place lists and documents them.
 
 Each is read when it is needed, never at import: an app sets one in a test or a wrapper script, and the next display
 sees it.
@@ -34,13 +33,7 @@ def env_flag(variable: KremyEnv, /) -> bool:
     ...), unset or empty off.
 
     An unreadable value (`KREMY_DEBUG=maybe`) is said once on stderr and taken as off: a debug switch never stops an
-    app (`PLAN_errors.md`, "Decided", 5).
-
-    Args:
-        variable (KremyEnv): The variable.
-
-    Returns:
-        bool: On or off.
+    app.
     """
     text = os.environ.get(variable.value, "").strip()
     if not text:

@@ -1,8 +1,8 @@
 """
-`kremy._scan`: what a command line typed, as text (`PLAN_function_app.md`, M2).
+`kremy._scan`: what a command line typed, as text.
 
-The valid side, and which problem each wrong line raises. The problems' wording is Slice 2: here each one is checked
-by its kind, the word it was found at and its fix.
+The valid side, and which problem each wrong line raises. The problems' wording is `test_errors.py`'s: here each one
+is checked by its kind, the word it was found at and its fix.
 """
 import random
 
@@ -112,7 +112,7 @@ def test_variadic_takes_any_number() -> None:
 
 
 def test_only_typed_flags_are_in_scanned() -> None:
-    #* Defaults are the value step's (M3): the scanner never reads one.
+    #* Defaults are the value step's: the scanner never reads one.
     assert scan_commandspec(DEPLOY, ["v1"]).flags == {}
 
 

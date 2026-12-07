@@ -1,6 +1,6 @@
 """
-`Main(..., version = ...)` (the owner, 2026-12-06; it replaces "no built-in version"): `--version` typed alone,
-anywhere before `--`, prints the version and gives 0, as `--help` does; for a function app and a class app alike.
+`Main(..., version = ...)`: `--version` typed alone, anywhere before `--`, prints the version and gives 0, as `--help`
+does; for a function app and a class app alike.
 """
 import sys
 
@@ -103,6 +103,9 @@ def test_a_run_never_reads_the_distribution(capsys: pytest.CaptureFixture[str]) 
          "installed package; got empty text"),
     (14, 'Main(version = ...) takes the version as text ("1.4.0"), or from_distribution("mycli") to read it from the '
          "installed package; got an object of type int"),
+    #* A class is named as one, as everywhere else: never "an object of type type".
+    (int, 'Main(version = ...) takes the version as text ("1.4.0"), or from_distribution("mycli") to read it from the '
+          "installed package; got the class int"),
     ])
 def test_a_version_refused(version: object, message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:

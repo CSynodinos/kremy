@@ -1,0 +1,151 @@
+"""
+Short names: `flag(short = "v")` on an attribute, `Annotated[bool, flag(short = "l")]` in a signature. `-v` is typed
+as well as `--verbose`, the help shows `-v, --verbose`, and a mistake's fix keeps the form typed. Checked when `Main`
+builds: one letter, not `h`, unique along the path, never on a positional typed by place only.
+"""
+from typing import Annotated
+import sys
+
+import pytest
+from enforced import Check
+
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy._help import get_help_display
+from kremy._spec import get_function_spec
+
+
+@pytest.fixture(autouse = True)
+def _program(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["app"])
+
+
+def greet(
+    name: str,
+    /,
+    *,
+    loud: Annotated[bool, flag(short = "l")] = False,
+    times: Annotated[int, Check(lambda n: n > 0), flag(short = "t")] = 1,
+    ) -> str:
+    """
+    Greet.
+
+    Args:
+        loud: Shout.
+        times: How many times.
+    """
+    text = " ".join([f"Hello {name}"] * times)
+    return text.upper() if loud else text
+
+
+def person(name: Annotated[str, flag(short = "n")], *, polite: bool = False) -> str:
+    return f"{'Dear ' if polite else ''}{name}"
+
+
+def run(cli: Main, argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
+    code = cli(argv)
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+def test_a_short_name_is_typed_as_the_long_one(capsys: pytest.CaptureFixture[str]) -> None:
+    cli = Main(greet)
+    assert run(cli, ["Ana", "-l", "-t", "2"], capsys) == (0, "HELLO ANA HELLO ANA\n", "")
+    assert run(cli, ["Ana", "--loud", "--times=2"], capsys) == (0, "HELLO ANA HELLO ANA\n", "")
+    assert run(Main(person), ["-n", "Ana", "--polite"], capsys) == (0, "Dear Ana\n", "")
+
+
+def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
+    spec = get_function_spec(greet)
+    loud, times = spec.flags
+    assert (loud.annotation, loud.kind, loud.short) == (bool, "switch", "l")      # still exactly bool: a switch
+    assert times.short == "t"
+    assert str(times.annotation).startswith("typing.Annotated[int, ")          # the check kept, the marker gone
+
+
+def test_the_check_still_applies(capsys: pytest.CaptureFixture[str]) -> None:
+    code, _, err = run(Main(greet), ["Ana", "-t", "0"], capsys)
+    assert (code, err.splitlines()[0]) == (2, 'error: --times: "0" is not an int: failed check n > 0')
+
+
+def test_the_help_shows_both() -> None:
+    display = get_help_display(get_function_spec(greet), program = "app")
+    assert [row.name for row in display.flags] == ["-l, --loud", "-t, --times"]
+    assert get_help_display(get_function_spec(person), program = "app").positionals[0].name == "<name>, -n, --name"
+    assert display.usage == "app <name: text> [--loud] [--times <int>]"
+
+
+@pytest.mark.parametrize(("argv", "expected"), [
+    (["Ana", "-t"], "error: -t needs a value\nwrite: app Ana -t <int>"),
+    (["Ana", "-l=yes"], "error: -l is a switch: typing it sets it, so it takes no value\nwrite: app Ana -l"),
+    (["Ana", "--l"], "error: --l has one letter, so it takes one dash\nwrite: app Ana -l"),
+    (["Ana", "--t=3"], "error: --t has one letter, so it takes one dash\nwrite: app Ana -t=3"),
+    (["Ana", "-t5"], "error: -t5: a flag's value is a word of its own\nwrite: app Ana -t 5"),
+    (["Ana", "-l", "--loud"], "error: --loud is given twice: type it once"),
+    ])
+def test_a_mistake_s_fix_keeps_the_form_typed(argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]) -> None:
+    code, _, err = run(Main(greet), argv, capsys)
+    assert code == 2
+    assert "\n".join(err.splitlines()[:len(expected.splitlines())]) == expected
+
+
+class App(BaseApp):
+    verbose: bool = flag(default = False, doc = "Print every step.", short = "v")
+
+
+class Deploy(CommandGroup[App]):
+    region: str = flag(default = "eu", short = "r")
+
+    def run(self, tag: str, /, *, dry_run: Annotated[bool, flag(short = "d")] = False) -> str:
+        return f"{tag} {self.region} verbose={self.kremy.root.verbose} dry={dry_run}"
+
+
+def test_a_class_app_s_short_names(capsys: pytest.CaptureFixture[str]) -> None:
+    cli = Main(App, [Deploy])
+    assert run(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"], capsys) == (0, "v1 us verbose=True dry=True\n", "")
+    assert run(cli, ["deploy", "run", "v1", "-v"], capsys) == (0, "v1 eu verbose=True dry=False\n", "")
+    code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"], capsys)
+    assert (code, err.splitlines()[0]) == (2, "error: --verbose is given twice: type it once")
+    rows = get_help_display(cli._app.node(("deploy", "run")), program = "app")            # pyright: ignore[reportPrivateUsage, reportOptionalMemberAccess]
+    assert [row.name for row in rows.flags] == ["-d, --dry-run"]
+    assert [[row.name for row in group] for _, group in rows.flag_groups] == [["-r, --region"], ["-v, --verbose"]]
+
+
+def refused(make: object) -> str:
+    with pytest.raises(KremyDefinitionError) as caught:
+        if callable(make):
+            make()
+    return str(caught.value)
+
+
+def test_a_short_name_refused() -> None:
+    assert refused(lambda: flag(short = "vv")) == 'flag(short = "vv"): a short name is one letter, typed with one dash: short = "v"'
+    assert refused(lambda: flag(short = "h")) == 'flag(short = "h"): -h is kremy\'s, for the help. Choose another letter'
+    assert refused(lambda: flag(short = "1")) == 'flag(short = "1"): a short name is one letter, typed with one dash: short = "v"'
+
+    def by_place(name: Annotated[str, flag(short = "n")], /) -> None: ...
+    def clash(*, n: int = 1, number: Annotated[int, flag(short = "n")] = 2) -> None: ...
+    def with_default(*, loud: Annotated[bool, flag(default = False, short = "l")] = False) -> None: ...
+    def with_doc(*, loud: Annotated[bool, flag(doc = "Shout.", short = "l")] = False) -> None: ...
+
+    assert refused(lambda: Main(by_place)) == (
+        "by_place: name is typed by place only, so it takes no short name. Remove its flag(short = ...)"
+        )
+    assert refused(lambda: Main(clash)) == "clash: n and number would both be typed -n. Rename one of them"
+    assert refused(lambda: Main(with_default)) == (
+        "with_default: loud's flag() takes no default in a signature: the parameter's own is it (loud: ... = <default>)"
+        )
+    assert refused(lambda: Main(with_doc)) == (
+        "with_doc: loud's flag() takes no doc in a signature: it is the docstring's Args: entry for loud"
+        )
+
+
+def test_a_short_name_is_unique_along_the_path() -> None:
+    class Quiet(CommandGroup[App]):
+        def go(self, *, very: Annotated[bool, flag(short = "v")] = False) -> None: ...
+
+    class Twice(BaseApp):
+        verbose: bool = flag(default = False, short = "v")
+        vast: bool = flag(default = False, short = "v")
+
+    assert refused(lambda: Main(App, [Quiet])) == "-v is declared by App and by Quiet.go. Rename one of them"
+    assert refused(lambda: Main(Twice)) == "Twice: verbose and vast would both be typed -v. Rename one of them"

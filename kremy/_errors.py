@@ -9,8 +9,10 @@ something went wrong, so a command that runs never pays for either.
 """
 from ._bind import ValueProblem, ValueProblems
 from ._entrypoint import program_word
+from ._failures import Fail, UsageError
 from ._help import (
     KEPT_SPACE,
+    ONION,
     drawing_console,
     drawn_text,
     named_aliases,
@@ -36,6 +38,7 @@ from ._spec import (
     Node,
     Positional,
     flag_form,
+    forms_of,
     without_trailing_underscore,
     )
 from collections.abc import Callable
@@ -51,6 +54,7 @@ __all__ = [
     "KremyIssueDisplay",
     "ErrorDisplay",
     "ErrorLine",
+    "FailDisplay",
     "LibTracebackDisplay",
     "RunContext",
     "TracebackDisplay",
@@ -134,10 +138,13 @@ class ErrorDisplay:
             return re.sub(r'"[^"]*"', lambda match: match.group().replace(" ", KEPT_SPACE), text)
 
         if terminal:
+            #* A fix line wider than the box goes under it, whole (the terminal wraps it, a copy keeps it one line):
+            #* all of them, in order, so none is read as another problem's.
+            inside = all(len(f"write: {problem.fix}") <= console.width - 4 for problem in self.problems)
             lines: list[Text] = []
             for problem in self.problems:
                 lines.append(Text(sentence(problem.text)))
-                if problem.fix:
+                if problem.fix and inside:
                     lines.append(written(problem.fix))
             console.print(
                 Panel(
@@ -149,6 +156,9 @@ class ErrorDisplay:
                     padding = (0, 1),
                     )
                 )
+            for problem in self.problems:
+                if problem.fix and not inside:
+                    console.print(written(problem.fix), soft_wrap = True)
         else:
             for problem in self.problems:
                 console.print(Text.assemble(("error:", _STYLE_ERROR), " ", sentence(problem.text)))
@@ -156,8 +166,9 @@ class ErrorDisplay:
                     console.print(written(problem.fix), soft_wrap = True)
         #* The width decides, as in the help: every flag while the line fits, else [flags].
         usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
-        console.print(usage_grid(usage))
-        console.print(Text.assemble(("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help")))
+        console.print(usage_grid(usage, terminal = terminal))
+        see = Text.assemble(ONION if terminal else "", ("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help"))
+        console.print(see)
         return drawn_text(buffer)
 
 
@@ -216,7 +227,54 @@ class LibTracebackDisplay:
         return drawn_text(buffer)
 
 
-type KremyIssueDisplay = ErrorDisplay | TracebackDisplay | LibTracebackDisplay
+@dataclass(frozen = True, slots = True)
+class FailDisplay:
+    """
+    The app failed on purpose (`Fail`): `error: <message>`, boxed on a terminal as `ErrorDisplay`'s problems are, no
+    usage line (the command line was right), no traceback unless `KREMY_DEBUG` is set. To stderr, exit 1.
+
+    Args:
+        message (str): The app's message.
+        traceback (str): With `KREMY_DEBUG`, the traceback of the `Fail`; else empty.
+        exit_code (int): 1, the app ran and failed.
+    """
+    message: str
+    traceback: str = ""
+    exit_code: int = field(default = 1, init = False)
+
+    def render(self, /, *, width: int | None = None, colour: bool | None = None) -> str:
+        """
+        The failure as text to print on stderr, by rich, width and colour read from stderr.
+
+        Args:
+            width (int | None): The width; `None` for stderr's.
+            colour (bool | None): As for `ErrorDisplay.render`.
+        """
+        from rich.box import ROUNDED
+        from rich.panel import Panel
+        from rich.text import Text
+
+        console, terminal, buffer = drawing_console(width, colour, stderr = True)
+        if terminal:
+            console.print(
+                Panel(
+                    renderable = Text(self.message),
+                    title = Text("Error", style = _STYLE_ERROR),
+                    title_align = "left",
+                    box = ROUNDED,
+                    border_style = _STYLE_ERROR_BORDER,
+                    padding = (0, 1),
+                    )
+                )
+        else:
+            console.print(Text.assemble(("error:", _STYLE_ERROR), " ", self.message))
+        if self.traceback:
+            console.print()
+            console.print(Text(self.traceback.rstrip("\n")), soft_wrap = True)
+        return drawn_text(buffer)
+
+
+type KremyIssueDisplay = ErrorDisplay | TracebackDisplay | LibTracebackDisplay | FailDisplay
 
 
 @dataclass(frozen = True, slots = True)
@@ -292,6 +350,18 @@ def _(e: ValueProblems, ctx: RunContext, /) -> KremyIssueDisplay:
         spec = e.spec,
         ctx = ctx
         )
+
+@error_renderer.register
+def _(e: Fail, ctx: RunContext, /) -> KremyIssueDisplay:
+    """The app failed on purpose: its message, and its traceback only with `KREMY_DEBUG`."""
+    traceback = _app_traceback(e, ctx.target, debug = True) if ctx.debug else ""
+    return FailDisplay(message = e.message, traceback = traceback)
+
+@error_renderer.register
+def _(e: UsageError, ctx: RunContext, /) -> KremyIssueDisplay:
+    """A command line only the app could see is wrong: its message, the usage line of the command that ran."""
+    assert ctx.spec is not None, "a UsageError comes from a command that ran"
+    return _error_display(problems = (ErrorLine(e.message),), spec = ctx.spec, ctx = ctx)
 
 @error_renderer.register
 def _(e: KremyDefinitionError, ctx: RunContext, /) -> KremyIssueDisplay:
@@ -614,7 +684,7 @@ def _positional_in_place(
         entry = table.get(split_flag_word(typed)[0])
         position += 2 if entry is not None and not is_switch(entry) and "=" not in typed else 1
     typed_forms = {split_flag_word(typed)[0] for typed in rest if typed.startswith("-")}
-    named = {p.name for p in spec.positionals if p.form and p.form in typed_forms}
+    named = {p.name for p in spec.positionals if any(form in typed_forms for form in forms_of(p))}
     before = spec.positionals[:spec.positionals.index(positional)]
     slot = sum(1 for p in before if not p.variadic and p.name not in named)
     at = placed[slot] if not positional.variadic and slot < len(placed) else (placed[-1] + 1 if placed else len(rest))

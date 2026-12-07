@@ -1,19 +1,19 @@
 """
 The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup[ParentT]` and `Command[ParentT]`.
 
-A class derived from one of them is a standard dataclass (its annotated attributes are its flags, all keyword-only),
-on an `enforced.Enforced` base, so that what Python hands it (built directly, assigned in a command) is checked as
+A class derived from one of them is a standard dataclass (the app's and a group's annotated attributes are their
+flags, all keyword-only; a `Command` takes its inputs in `__call__`), on an `enforced.Enforced` base, so that what Python hands it (built directly, assigned in a command) is checked as
 well. The command line is not read here: `Main` describes the classes (`_app.py`), and the binder checks what was
 typed. `Enforced`'s options are fixed once on kremy's base and are not kremy's API: a class keyword of enforced's on
 an app is refused.
 
-At run time kremy hands each object it makes one thing, under the one name it reserves: `self.kremy`, whose `parent`
-is the app for a group or a command class.
+At run time kremy hands each object it makes one thing, under the one name it reserves: `self.kremy`, whose `root`
+is the app, for the app itself as for a group or a command class.
 """
-from ._spec import KremyDefinitionError
+from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, field
-from typing import Any, Final, Never, dataclass_transform, overload
+from typing import Any, Final, Never, Self, dataclass_transform, overload
 from enforced import Enforced
 
 
@@ -26,8 +26,6 @@ __all__ = [
     ]
 
 
-#* Where a flag's doc is kept in its field's metadata.
-FLAG_DOC: Final = "kremy.doc"
 #* Where kremy keeps an object's run-time state (`self.kremy`), and a class's `name = ...`: dunder names, never a flag.
 _CONTEXT: Final = "__kremy_context__"
 _NAME: Final = "__kremy_name__"
@@ -36,63 +34,68 @@ _PLUGINS: Final = "__kremy_plugins__"
 
 
 @overload
-def flag[T](*, default: T, doc: str = "") -> T: ...
+def flag[T](*, default: T, doc: str = "", short: str = "") -> T: ...
 @overload
-def flag[T](*, default_factory: Callable[[], T], doc: str = "") -> T: ...
+def flag[T](*, default_factory: Callable[[], T], doc: str = "", short: str = "") -> T: ...
 @overload
-def flag(*, doc: str = "") -> Any: ...
-def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "") -> Any:
+def flag(*, doc: str = "", short: str = "") -> Any: ...
+def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "", short: str = "") -> Any:
     """
-    A flag that is an attribute of an app, a group or a command class, with its doc: a real `dataclasses.Field`
-    (keyword-only), its doc in its metadata. Every argument is given by keyword: `dataclass_transform` reads a default
-    only by the name `default`, so an editor knows which flags have one.
+    A flag that is an attribute of the app or a group, with its doc and its short name: a real `dataclasses.Field`
+    (keyword-only), the rest in its metadata. Every argument is given by keyword: `dataclass_transform` reads a
+    default only by the name `default`, so an editor knows which flags have one.
 
     Without a default it is required (by every command under it). A `bool` flag is a switch: its default is `False`.
 
         >>> class App(BaseApp):
-        ...     verbose: bool = flag(default = False, doc = "Print every step.")
+        ...     verbose: bool = flag(default = False, doc = "Print every step.", short = "v")
         ...     tags: list[str] = flag(default_factory = list, doc = "Repeat to add several.")
         ...     token: str = flag(doc = "Required: there is no default.")
+
+    In a signature, the same marker gives a parameter its short name, its default and doc staying the parameter's
+    own: `loud: Annotated[bool, flag(short = "l")] = False`.
 
     Args:
         default (Any): Its default; none means required.
         default_factory (Callable[[], Any]): Makes its default, once per object (a list's, a set's).
         doc (str): What the help shows for it.
+        short (str): One letter, typed with one dash as well as the long form (`-v` for `--verbose`).
 
     Returns:
         Any: The field (typed as the default, for an editor).
 
     Raises:
-        KremyDefinitionError: Both a default and a default_factory.
+        KremyDefinitionError: Both a default and a default_factory; a short name that isn't one letter, or is `h`.
     """
     if default is not MISSING and default_factory is not MISSING:
         raise KremyDefinitionError("flag() takes a default or a default_factory, not both. Give one of them")
-    return field(default = default, default_factory = default_factory, kw_only = True, metadata = {FLAG_DOC: doc})
+    if short and not (len(short) == 1 and short.isascii() and short.isalpha()):
+        raise KremyDefinitionError(f'flag(short = "{short}"): a short name is one letter, typed with one dash: short = "v"')
+    if short == "h":
+        raise KremyDefinitionError('flag(short = "h"): -h is kremy\'s, for the help. Choose another letter')
+    metadata = {FLAG_DOC: doc, FLAG_SHORT: short}
+    return field(default = default, default_factory = default_factory, kw_only = True, metadata = metadata)
 
 
-class KremyContext[ParentT]:
+class KremyContext[RootT]:
     """
-    What kremy hands an object of a group or a command class at run time, as `self.kremy` (the one name kremy
-    reserves: an app may want `parent` for its own API).
+    What kremy hands every object it makes at run time, as `self.kremy` (the one name kremy reserves, so an app keeps
+    every other name for its own API).
 
     Args:
-        parent (ParentT): The app the group or command class is under, typed by its generic (`CommandGroup[App]`).
+        root (RootT): The app: for a group or a command class, typed by its generic (`CommandGroup[App]`); for the
+            app, itself.
     """
-    __slots__ = ("_parent",)
+    __slots__ = ("_root",)
 
-    def __init__(self, parent: ParentT, /) -> None:
-        self._parent: ParentT = parent
+    def __init__(self, root: RootT, /) -> None:
+        self._root: RootT = root
         return
 
     @property
-    def parent(self) -> ParentT:
-        """The app this group or command class is under: `self.kremy.parent.verbose`."""
-        return self._parent
-
-
-class KremyAppContext:
-    """What kremy hands the app's object at run time, as `self.kremy`: nothing yet (the app has no parent)."""
-    __slots__ = ()
+    def root(self) -> RootT:
+        """The app: `self.kremy.root.verbose`, wherever it is read (a mixin shared by the app and a group too)."""
+        return self._root
 
 
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
@@ -149,9 +152,9 @@ class BaseApp(KremyBase):
         return
 
     @property
-    def kremy(self) -> KremyAppContext:
-        """kremy's run-time state for the app: nothing yet."""
-        return KremyAppContext()
+    def kremy(self) -> KremyContext[Self]:
+        """kremy's run-time state: `self.kremy.root` is the app itself."""
+        return _context_of(self)
 
 
 class CommandContainer[ParentT](KremyBase):
@@ -168,21 +171,31 @@ class CommandContainer[ParentT](KremyBase):
 
     @property
     def kremy(self) -> KremyContext[ParentT]:
-        """kremy's run-time state: `self.kremy.parent` is the app."""
-        context = vars(self).get(_CONTEXT)
-        if context is None:
-            raise AttributeError(
-                f"{type(self).__name__}.kremy is set by kremy when a command runs, and this "
-                f"{type(self).__name__} was made outside one"
-                )
-        return context
+        """kremy's run-time state: `self.kremy.root` is the app."""
+        return _context_of(self)
+
+
+def _context_of(instance: object, /) -> Any:
+    """
+    The context kremy attached to an object it made.
+
+    Raises:
+        AttributeError: The object was made outside a run (by hand, in a test), so it has none.
+    """
+    context = vars(instance).get(_CONTEXT)
+    if context is None:
+        raise AttributeError(
+            f"{type(instance).__name__}.kremy is set by kremy when a command runs, and this "
+            f"{type(instance).__name__} was made outside one"
+            )
+    return context
 
 
 class CommandGroup[ParentT](CommandContainer[ParentT]):
     """
     A group of commands under the app (`mycli deploy run`): its annotated attributes are its flags (typed after the
     command), its public methods its commands. Its parent is the app, typed by the generic:
-    `class Deploy(CommandGroup[App])` gives `self.kremy.parent: App`. Named after the class in lower case, or
+    `class Deploy(CommandGroup[App])` gives `self.kremy.root: App`. Named after the class in lower case, or
     `name = ...` as a class keyword. A group has no `__call__`: nothing is both runnable and a group.
     """
     __slots__ = ()
@@ -190,9 +203,11 @@ class CommandGroup[ParentT](CommandContainer[ParentT]):
 
 class Command[ParentT](CommandContainer[ParentT]):
     """
-    One command under the app, run by its `__call__` (`mycli build out --fast`): its annotated attributes are its
-    flags, `__call__`'s parameters its positionals only, and it has no public method. Its parent is the app, typed by
-    the generic: `class Build(Command[App])`. Named after the class in lower case, or `name = ...`.
+    One command under the app, run by its `__call__` (`mycli build out --fast`), whose parameters are its arguments
+    and flags, read as a function's; its doc is its class's docstring. It has no public attribute (no flags as
+    attributes, a mixin's included) and no public method: its private ones are its own, for the steps of a longer job.
+    Its parent is the app, typed by the generic: `class Build(Command[App])`. Named after the class in lower case, or
+    `name = ...`.
     """
     __slots__ = ()
 
@@ -218,10 +233,9 @@ def own_doc(cls: type, /) -> str:
     return inspect.cleandoc(vars(cls).get(_DOC) or "")
 
 
-def attach(instance: object, parent: object | None, /) -> None:
-    """Give an object kremy made its run-time state: `self.kremy`, its `parent` the app (none for the app itself)."""
-    if parent is not None:
-        object.__setattr__(instance, _CONTEXT, KremyContext(parent))
+def attach(instance: object, root: object, /) -> None:
+    """Give an object kremy made its run-time state: `self.kremy`, its `root` the app (the app itself for the app)."""
+    object.__setattr__(instance, _CONTEXT, KremyContext(root))
     return
 
 

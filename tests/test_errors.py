@@ -12,7 +12,7 @@ import sys
 import pytest
 from enforced import Check
 
-from kremy._errors import ErrorLine, RunContext, _shell_join, usage_problem_line
+from kremy._errors import ErrorLine, Placeholder, RunContext, _shell_join, usage_problem_line
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import get_function_spec
 
@@ -163,11 +163,16 @@ def test_a_value_with_spaces_stays_one_word() -> None:
 
 def test_on_windows_the_line_is_quoted_for_cmd(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
-    assert _shell_join(["two words", "--loud", '"q"', "<name>"]) == '"two words" --loud \\"q\\" <name>'
+    assert _shell_join(["two words", "--loud", '"q"', Placeholder("<name>")]) == '"two words" --loud \\"q\\" <name>'
 
 
 def test_a_placeholder_is_never_quoted() -> None:
-    assert _shell_join(["<eu|us>", "a b"]) == "<eu|us> 'a b'"
+    assert _shell_join([Placeholder("<eu|us>"), "a b"]) == "<eu|us> 'a b'"
+
+
+def test_a_value_typed_like_a_placeholder_is_the_user_s() -> None:
+    #* Marked by its type, never by its shape (found by the 0.1.2 review): <html> typed is quoted as any value.
+    assert _shell_join(["<html>", Placeholder("<name>")]) == "'<html>' <name>"
 
 
 def test_the_command_is_named_by_its_file() -> None:
@@ -1061,3 +1066,164 @@ def test_the_error_box_and_its_title_are_bold_red() -> None:
     #* in a log, error: in the same bold red
     plain_label = display_of(greet, ["Ana", "--lod"]).render(width = 200, colour = True).splitlines()
     assert any(line.startswith("\x1b[1;31m") and "Error" in line for line in plain_label)
+
+
+# ── kremy 0.1.2: every usage problem at once (A2), --no-<switch> (A3), the closest match ignores case (A8) ──
+
+def _run_lines(fn: Callable[..., object], argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    """A real run through Main (its fix lines read again, as a run reads them): the exit code and the error lines."""
+    sys.argv = ["app"]
+    code = Main(fn)(argv)
+    lines = capsys.readouterr().err.splitlines()
+    return code, [line for line in lines if not line.startswith(("usage:", "see:", "      "))]
+
+
+def two_flags(name: str, *, times: int = 1, mode: str = "a", verbose: bool = False) -> None: ...
+
+
+@pytest.mark.parametrize(("argv", "expected"), [
+    #* The review's repro: both mistakes said; no write: line, since making both fixes gives --times twice.
+    (["a", "--tims", "2", "--mdoe", "x", "--times", "z"],
+     ["error: --tims is not a flag of app", "error: --mdoe is not a flag of app"]),
+    #* Two mistakes, one write: line that makes both fixes.
+    (["a", "--tims", "2", "--mdoe", "x"],
+     ["error: --tims is not a flag of app", "error: --mdoe is not a flag of app", "write: app a --times 2 --mode x"]),
+    #* A mistake and a missing positional: both, one line.
+    (["--tims", "2"], ["error: --tims is not a flag of app", "error: app needs <name>", "write: app --times 2 <name>"]),
+    #* A flag that is nobody's (no close one): its value can't be known, so reading stops there.
+    (["a", "--zork", "2", "--tims", "3"], ["error: --zork is not a flag of app"]),
+    #* A fix that would still fail (--times needs a value) is never shown.
+    (["a", "--tims"], ["error: --tims is not a flag of app"]),
+    #* Found by the 0.1.2 review: a misspelled flag near a positional typed by name counts it as filled (no false
+    #* "needs <name>"); a misspelled switch before a plain word stops reading (that word may be its value).
+    (["--nme", "Ana"], ["error: --nme is not a flag of app", "write: app --name Ana"]),
+    (["a", "--verbos", "yes"], ["error: --verbos is not a flag of app"]),
+    #* A3: --no-verbose for the switch --verbose: leave it out, never "write --verbose".
+    (["a", "--no-verbose"], ["error: --verbose is a switch, off unless typed: leave it out", "write: app a"]),
+    (["a", "--no_verbose", "--tims", "2"],
+     ["error: --verbose is a switch, off unless typed: leave it out", "error: --tims is not a flag of app",
+      "write: app a --times 2"]),
+    #* A8: the closest match ignores case; the names don't (--VERBOSE is refused, with its fix).
+    (["a", "--VERBOSE", "--TIMES", "3"],
+     ["error: --VERBOSE is not a flag of app", "error: --TIMES is not a flag of app", "write: app a --verbose --times 3"]),
+    ])
+def test_every_usage_problem_at_once(argv: list[str], expected: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert _run_lines(two_flags, argv, capsys) == (2, expected)
+
+
+def test_a_negated_switch_that_is_itself_a_switch_stays_one(capsys: pytest.CaptureFixture[str]) -> None:
+    def build(*, no_cache: bool = False) -> str:
+        return f"no_cache={no_cache}"
+
+    sys.argv = ["app"]
+    assert Main(build)(["--no-cache"]) == 0
+    assert capsys.readouterr().out == "no_cache=True\n"
+
+
+_MULTI = [rule for rule in RULES if rule[1] != "positional_as_flag"]
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_several_mistakes_each_reported_and_a_write_line_always_scans_clean(
+    seed: int, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    rng = random.Random(seed)
+    words = rng.sample(_MULTI, rng.randint(2, 3))
+    chunks = [list(chunk) for chunk in _CHUNKS]
+    for word, _, _ in words:
+        chunks.insert(rng.randint(0, len(chunks)), [word])
+    argv = [part for chunk in chunks for part in chunk]
+    code, lines = _run_lines(tool, argv, capsys)
+    errors = [line for line in lines if line.startswith("error:")]
+    fixes = [line for line in lines if line.startswith("write:")]
+    assert code == 2
+    #* Every mistake said, one line each; but reading stops after a misspelled switch followed by a plain word, whose
+    #* meaning can't be known (it may be the value the user meant it to take): never a guess.
+    stops = any(word == "--dryrun" and following != "--" and not following.startswith("-")
+                for word, following in zip(argv, argv[1:]))
+    assert (1 <= len(errors) <= len(words)) if stops else len(errors) == len(words), (argv, lines)
+    assert len(fixes) <= 1 and (not fixes or lines[-1] == fixes[0]), (argv, lines)  # one write: line, last, if any
+    for fix in fixes:
+        fixed = shlex.split(fix.removeprefix("write: "))[1:]
+        scan_commandspec(TOOL, fixed)                          # never a line that fails again
+
+
+# ── kremy 0.1.2, A4: a class app's traceback starts at the app's own line, never in enforced's wrapper ──
+
+def _traceback_of(argv: list[str], capsys: pytest.CaptureFixture[str], *, debug: bool = False) -> list[str]:
+    from kremy import BaseApp, flag
+
+    class Boom(BaseApp):
+        verbose: bool = flag(default = False)
+
+        def boom(self) -> None:
+            raise RuntimeError("boom")
+
+        async def later(self) -> None:
+            raise RuntimeError("async boom")
+
+        def assign(self) -> None:
+            self.verbose = "yes"                    # type: ignore[assignment]
+
+    sys.argv = ["app"]
+    import os
+    if debug:
+        os.environ["KREMY_DEBUG"] = "1"
+    try:
+        assert Main(Boom)(argv) == 1
+    finally:
+        os.environ.pop("KREMY_DEBUG", None)
+    return capsys.readouterr().err.splitlines()
+
+
+@pytest.mark.parametrize(("argv", "line"), [
+    (["boom"], 'raise RuntimeError("boom")'),
+    (["later"], 'raise RuntimeError("async boom")'),
+    (["assign"], 'self.verbose = "yes"                    # type: ignore[assignment]'),
+    ])
+def test_a_class_app_s_traceback_starts_at_its_own_line(argv: list[str], line: str, capsys: pytest.CaptureFixture[str]) -> None:
+    lines = _traceback_of(argv, capsys)
+    assert lines[0] == "Traceback (most recent call last):"
+    assert lines[1].startswith('  File "') and lines[1].endswith(f", in {argv[0]}") and __file__ in lines[1], lines
+    assert lines[2].strip() == line
+    assert "enforced wrapper" not in "\n".join(lines)
+
+
+def test_kremy_debug_still_shows_every_frame(capsys: pytest.CaptureFixture[str]) -> None:
+    text = "\n".join(_traceback_of(["boom"], capsys, debug = True))
+    assert "<enforced wrapper>" in text and "_entrypoint.py" in text
+
+
+def test_a_decorator_of_the_app_s_own_still_starts_the_traceback(capsys: pytest.CaptureFixture[str]) -> None:
+    import functools
+
+    def logged(fn: Callable[..., object]) -> Callable[..., object]:
+        @functools.wraps(fn)
+        def wrapper(*args: object, **kwargs: object) -> object:
+            return fn(*args, **kwargs)
+        return wrapper
+
+    @logged
+    def crash(n: int, /) -> None:
+        raise RuntimeError(f"broke on {n}")
+
+    sys.argv = ["app"]
+    assert Main(crash)(["5"]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[1].endswith(", in wrapper") and lines[-1] == "RuntimeError: broke on 5"
+
+
+
+def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
+    #* enforced's reason for a duration starts with its own verdict ("not a duration: ..."): kremy's sentence has said
+    #* it, so only what follows is kept (the owner, 2026-12-07).
+    from datetime import timedelta
+    from kremy._errors import _reason_after_verdict
+
+    def wait(*, every: timedelta = timedelta(hours = 1)) -> None: ...
+
+    assert display_of(wait, ["--every", "soon"]).problems == (ErrorLine(
+        '--every: "soon" is not a duration (30s, 5m, 1h30m): write it as "30s", "1h30m", "PT30S" or "0:00:30"',
+        ),)
+    assert _reason_after_verdict("not a duration") == "not a duration"                  # nothing after it: kept
+    assert _reason_after_verdict("must be between 1 and 65535") == "must be between 1 and 65535"

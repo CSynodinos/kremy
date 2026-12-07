@@ -3,7 +3,7 @@ Putting a class app together: each kind's rules, `Main`'s list and its factories
 unique along every path. Every refusal asserted whole.
 """
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 import pytest
@@ -51,14 +51,15 @@ class Clean(CommandGroup[App]):
 
 
 class Build(Command[App], name = "make"):
-    """Build the site."""
-    fast: bool = flag(default = False, doc = "Skip the images.")
+    """
+    Build the site.
 
-    def __call__(self, target: str = "site", /) -> None:
-        """
-        Args:
-            target: Where the site is written.
-        """
+    Args:
+        target: Where the site is written.
+        fast: Skip the images.
+    """
+
+    def __call__(self, target: str = "site", /, *, fast: bool = False) -> None: ...
 
 
 def refused(app: type, items: list[Any] | None = None) -> str:
@@ -101,8 +102,10 @@ def test_a_command_class() -> None:
     make = build_app_spec(App, [Build]).commands["make"]
     assert isinstance(make, CommandSpec)
     assert [p.name for p in make.positionals] == ["target"]
-    assert [(flag.form, flag.of_class) for flag in make.flags] == [("--fast", Build), ("--verbose", App)]
-    assert make.positionals[0].doc == "Where the site is written."
+    #* Its flags are __call__'s (of no class), then the app's.
+    assert [(flag.form, flag.of_class) for flag in make.flags] == [("--fast", None), ("--verbose", App)]
+    #* Every doc from the class's docstring: its Args: describe __call__'s parameters.
+    assert (make.positionals[0].doc, make.flags[0].doc) == ("Where the site is written.", "Skip the images.")
     assert make.doc.startswith("Build the site.")
 
 
@@ -171,30 +174,106 @@ def test_a_command_class_is_one_command() -> None:
     class NoCall(Command[App]):
         pass
 
-    class KeywordOnly(Command[App]):
-        def __call__(self, *, fast: bool = False) -> None: ...
-
-    class PlainSwitch(Command[App]):
-        def __call__(self, tag: str, fast: bool = False) -> None: ...
-
-    class Valued(Command[App]):
-        def __call__(self, *, level: int = 3) -> None: ...
-
     assert refused(App, [B]) == (
         "B.render is a public method, and a Command is one command: its __call__. Make it private (_render), or "
         "make B a CommandGroup"
         )
     assert refused(App, [NoCall]) == "NoCall has no __call__, and a Command is run by it: def __call__(self, ...)"
-    assert refused(App, [KeywordOnly]) == (
-        "KeywordOnly.__call__: fast is keyword-only; a Command's flags are its attributes: "
-        "fast: bool = flag(default = False, doc = ...)"
+
+
+def test_a_command_takes_its_inputs_in_call() -> None:
+    #* Read as a function's: a keyword-only flag, a plain switch, a value flag; private state and steps allowed.
+    class Pipeline(Command[App]):
+        _seen: list[str] = field(default_factory = list[str])
+
+        def __call__(self, tag: str, loud: bool = False, *, level: int = 3) -> None:
+            self._step(tag)
+
+        def _step(self, tag: str) -> None:
+            self._seen.append(tag)
+
+    pipeline = build_app_spec(App, [Pipeline]).commands["pipeline"]
+    assert isinstance(pipeline, CommandSpec)
+    assert [p.name for p in pipeline.positionals] == ["tag"]
+    assert [(flag.form, flag.kind) for flag in pipeline.flags] == [("--loud", "switch"), ("--level", "value"), ("--verbose", "switch")]
+
+
+@dataclass(kw_only = True)
+class Retries:
+    retries: int = flag(default = 0)
+
+
+class Timeouts:
+    timeout: int = flag(default = 5)
+
+
+def test_a_command_takes_no_attribute() -> None:
+    class Jobs(Command[App]):
+        jobs: int = flag(default = 1)
+
+        def __call__(self) -> None: ...
+
+    class Target(Command[App]):
+        target: str = flag()
+
+        def __call__(self) -> None: ...
+
+    class Plain(Command[App]):
+        level = 3
+
+        def __call__(self) -> None: ...
+
+    class Mixed(Retries, Command[App]):
+        def __call__(self) -> None: ...
+
+    class Unmade(Timeouts, Command[App]):
+        def __call__(self) -> None: ...
+
+    assert refused(App, [Jobs]) == (
+        "Jobs.jobs is an attribute, and a Command takes its inputs in __call__: def __call__(self, ..., *, jobs: int = "
+        "1). Or make it private (_jobs)"
         )
-    assert refused(App, [PlainSwitch]) == (
-        "PlainSwitch.__call__: fast would be a switch; a Command's flags are its attributes: "
-        "fast: bool = flag(default = False, doc = ...)"
+    assert refused(App, [Target]) == (
+        "Target.target is an attribute, and a Command takes its inputs in __call__: def __call__(self, ..., *, "
+        "target: str). Or make it private (_target)"
         )
-    assert refused(App, [Valued]) == (
-        "Valued.__call__: level is keyword-only; a Command's flags are its attributes: level: int = flag(default = 3, doc = ...)"
+    assert refused(App, [Plain]) == (
+        "Plain.level is an attribute, and a Command takes its inputs in __call__: def __call__(self, ..., *, level: "
+        "int = 3). Or make it private (_level)"
+        )
+    #* A mixin of flags, a dataclass or not: refused, about the mixin, which belongs on the app or a group.
+    for command, mixin, name, typed in ((Mixed, Retries, "retries", ": int = 0"), (Unmade, Timeouts, "timeout", ": int = 5")):
+        with pytest.raises(KremyDefinitionError) as caught:
+            build_app_spec(App, [command])
+        assert str(caught.value) == (
+            f"{command.__name__}.{name} is a flag of {mixin.__name__}, and a Command takes no flags as attributes: its "
+            f"inputs are __call__'s parameters (def __call__(self, ..., *, {name}{typed})). Mix {mixin.__name__} into "
+            "the app or a group instead"
+            )
+        assert caught.value.about is mixin
+
+
+def test_a_command_s_doc_is_its_class_s() -> None:
+    class Documented(Command[App]):
+        def __call__(self, tag: str, /) -> None:
+            """Deploy it."""
+
+    class Typo(Command[App]):
+        """
+        Deploy.
+
+        Args:
+            tga: The release.
+        """
+
+        def __call__(self, tag: str, /) -> None: ...
+
+    assert refused(App, [Documented]) == (
+        "Documented.__call__ has a docstring, and a Command's doc is its class's: move it there (its Args: describe "
+        "__call__'s parameters)"
+        )
+    assert refused(App, [Typo]) == (
+        "Typo: its docstring's Args: names tga, and __call__ has no such parameter. Fix the name, or remove the entry"
         )
 
 
@@ -212,9 +291,9 @@ def test_no_commands() -> None:
 
 
 @pytest.mark.parametrize(("make", "message"), [
-    (lambda: _app_with(kremy = lambda self: None), "A.kremy: kremy is the library's; rename it"),
+    (lambda: _app_with(kremy = lambda self: None), "A.kremy: kremy is the library's (self.kremy.root is the app); rename it"),
     (lambda: _group_with(__annotations__ = {"kremy": str}, kremy = "x"),
-     "G.kremy: kremy is the library's (self.kremy.parent is the app); rename it"),
+     "G.kremy: kremy is the library's (self.kremy.root is the app); rename it"),
     (lambda: _group_with(region = "eu"),
      "G.region has no annotation, and a flag must say its type: region: str = 'eu' (or _region, if it is no flag)"),
     (lambda: _group_with(make = staticmethod(lambda: None)),
@@ -394,7 +473,6 @@ class RuntimeLike(Protocol):
     verbose: bool
 
 
-@runtime_checkable
 class Needs(Protocol):
     verbose: bool
     config: str
@@ -414,9 +492,6 @@ def test_the_parent_checked_against_the_app() -> None:
     class Lost(CommandGroup["Nope"]):              # type: ignore[name-defined]  # noqa: F821
         def go(self) -> None: ...
 
-    class Unchecked(CommandGroup[Like]):            # type: ignore[type-var]
-        def go(self) -> None: ...
-
     class Missing(Command[Needs]):                  # type: ignore[type-var]
         def __call__(self) -> None: ...
 
@@ -425,9 +500,6 @@ def test_the_parent_checked_against_the_app() -> None:
         "Elsewhere's parent is Other, and the app is App: class Elsewhere(CommandGroup[App])"
         )
     assert refused(App, [Lost]) == "Lost's parent Nope can't be found where Lost is defined. Import it there"
-    assert refused(App, [Unchecked]) == (
-        "Unchecked's parent Like is a Protocol kremy can't check against the app. Mark it @runtime_checkable"
-        )
     assert refused(App, [Missing]) == "Missing's parent Needs needs config and token, which App doesn't have"
 
 
@@ -438,7 +510,10 @@ def test_a_parent_the_app_fits() -> None:
     class Fits(CommandGroup[RuntimeLike]):          # type: ignore[type-var]
         def go(self) -> None: ...
 
-    assert list(build_app_spec(App, [Status, Fits]).commands) == ["version", "status", "fits"]
+    class Plain(CommandGroup[Like]):                # a plain Protocol: its members are read, no isinstance
+        def go(self) -> None: ...
+
+    assert list(build_app_spec(App, [Status, Fits, Plain]).commands) == ["version", "status", "fits", "plain"]
     assert "deploy" in build_app_spec(Sub, [Deploy]).commands               # an app derived from the parent
 
 
@@ -459,14 +534,12 @@ def test_a_clash_along_a_path_names_both_owners() -> None:
         def go(self, verbose: str) -> None: ...
 
     class Fast(Command[App]):
-        verbose: bool = False
-
-        def __call__(self) -> None: ...
+        def __call__(self, *, verbose: bool = False) -> None: ...
 
     assert refused(App, [Loud]) == "--verbose is declared by App and by Loud. Rename one of them"
     assert refused(App, [Region]) == "--region is declared by Region and by Region.go. Rename one of them"
     assert refused(App, [Named]) == "--verbose is declared by App and by Named.go. Rename one of them"
-    assert refused(App, [Fast]) == "--verbose is declared by App and by Fast. Rename one of them"
+    assert refused(App, [Fast]) == "--verbose is declared by App and by Fast.__call__. Rename one of them"
 
 
 def test_siblings_may_share_a_flag() -> None:

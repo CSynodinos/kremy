@@ -7,9 +7,12 @@ A function app (`run(greet)`, or `cli = Main(greet)` then `cli()`) or a class ap
 
 from ._classes import BaseApp, Command, CommandGroup, flag
 from ._entrypoint import Main, from_distribution, run
+from ._failures import Fail, UsageError
+from ._text_transform import TextTransform
 from ._spec import KremyDefinitionError
 
-__version__ = "0.1.3"
+__version__ = "0.2.0"
 __all__: list[str] = [
-    "BaseApp", "Command", "CommandGroup", "KremyDefinitionError", "Main", "flag", "from_distribution", "run",
+    "BaseApp", "Command", "CommandGroup", "Fail", "KremyDefinitionError", "Main", "TextTransform", "UsageError",
+    "flag", "from_distribution", "run",
     ]

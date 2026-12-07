@@ -6,6 +6,8 @@ reads argv), and calling the result runs one command line: scan, bind, call, pri
 """
 from ._bind import BoundCall, ValueProblems, bind_parameters, check_layer_defaults
 from ._classes import BaseApp, Command, CommandGroup, attach
+from ._failures import Fail, UsageError
+from ._returns import check_return
 from ._scan import ScannedCommand, UsageProblem, scan_app, scan_commandspec
 from ._spec import (
     AppSpec,
@@ -17,7 +19,8 @@ from ._spec import (
     function_label,
     get_function_spec,
     )
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Final, NoReturn, cast
@@ -109,6 +112,7 @@ class Main:
                 _check_defaults(replace(command, layers = (), flags = tuple(f for f in command.flags if f.of_class is None)))
                 if self._version is not None:
                     _check_version_free(command)
+                check_return(command.target)
             return
         if isinstance(app, type) and issubclass(app, (CommandGroup, Command)):
             kind = "group" if issubclass(app, CommandGroup) else "Command class"
@@ -124,6 +128,7 @@ class Main:
                 )
         self._spec: CommandSpec = get_function_spec(function)
         _check_defaults(self._spec)
+        check_return(self._spec.target)
         if self._version is not None:
             _check_version_free(self._spec)
         return
@@ -177,9 +182,11 @@ class Main:
             assert isinstance(node, CommandSpec), "a scan that isn't for help ends at a command"
             spec = node
             bound = bind_parameters(spec, scanned)
-        except (UsageProblem, ValueProblems) as problem:
-            #* Only when something went wrong: a command that runs never loads the error displays (nor rich).
+        except (UsageProblem, ValueProblems, KremyDefinitionError) as problem:
+            #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
+            #* KremyDefinitionError here is a TextTransform's parse returning what isn't its type.
             from ._errors import RunContext, error_renderer
+            from ._kremy_env import KremyEnv, env_flag
             context = RunContext(
                 argv = tuple(argv),
                 program = program,
@@ -187,16 +194,18 @@ class Main:
                 spec = spec,
                 scanned = scanned,
                 rescan = self._rescan(),
+                debug = env_flag(KremyEnv.DEBUG),
                 )
             display = error_renderer(problem, context)
             print(display.render(), end = "", file = sys.stderr)
             return display.exit_code
         try:
-            _print_result(_call(spec, bound))
+            _call(spec, bound)
         except Exception as error:
             #* The app's own exception (an InvalidDataError from its code too): its traceback from its function
-            #* down, exit 1. KeyboardInterrupt and SystemExit are no Exception: Ctrl-C gives 130, sys.exit its code.
-            from ._errors import RunContext, traceback_display
+            #* down, exit 1; Fail and UsageError, raised on purpose, their message. KeyboardInterrupt and SystemExit
+            #* are no Exception: Ctrl-C gives 130, sys.exit its code.
+            from ._errors import RunContext, error_renderer, traceback_display
             from ._kremy_env import KremyEnv, env_flag
             context = RunContext(
                 argv = tuple(argv),
@@ -206,7 +215,9 @@ class Main:
                 scanned = scanned,
                 debug = env_flag(KremyEnv.DEBUG),
                 )
-            display = traceback_display(error, context)
+            #* A result that can't be printed is a refusal (KremyDefinitionError), at the command's definition.
+            on_purpose = isinstance(error, (Fail, UsageError, KremyDefinitionError))
+            display = error_renderer(error, context) if on_purpose else traceback_display(error, context)
             print(display.render(), end = "", file = sys.stderr)
             return display.exit_code
         return EXIT_OK
@@ -402,29 +413,84 @@ def _check_defaults(spec: CommandSpec, /) -> None:
     return
 
 
-def _call(spec: CommandSpec, bound: BoundCall, /) -> object:
+def _call(spec: CommandSpec, bound: BoundCall, /) -> None:
     """
-    Call the command with its bound arguments: an `async def` through `asyncio.run`, a fresh event loop each time
-    (called from inside a running loop, `asyncio.run` refuses it, and so does kremy).
+    Run the command and print what it returns. For a class app, the objects along the path are made first, the app
+    first, each with its flags; one that is a context manager is entered as it is made, and left, in reverse, once
+    the result is printed (a generator's lines may still need what it opened). An `async def` runs through
+    `asyncio.run`, a fresh event loop each time; with an async context manager on the path, the whole run is one.
     """
-    if spec.layers:
-        #* A class app: the objects along the path, the app first, each with its flags (those typed, checked; the
-        #* class's defaults for the rest), then the command called on the last one.
-        made: object | None = None
-        app: object | None = None
-        for layer, values in zip(spec.layers, bound.layers):
-            made = layer.cls(**values)
-            attach(made, app)
-            app = app if app is not None else made
-        args, kwargs = _with_fresh_defaults(spec, (made, *bound.args), bound.kwargs)
-    else:
+    if not spec.layers:
         args, kwargs = _with_fresh_defaults(spec, bound.args, bound.kwargs)
-    result = spec.target(*args, **kwargs)
-    #* An async def gives a coroutine, a wrapped one too (functools.wraps around an async def): run it to its end.
+        _print_result(_awaited(spec.target(*args, **kwargs)), spec.target)
+        return
+    if any(_is_async_context(layer.cls) for layer in spec.layers):
+        import asyncio
+        asyncio.run(_call_async(spec, bound))
+        return
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        last: object = None
+        for made in _layers_made(spec, bound):
+            if _is_context(type(made)):
+                stack.enter_context(cast(AbstractContextManager[object], made))
+            last = made
+        args, kwargs = _with_fresh_defaults(spec, (last, *bound.args), bound.kwargs)
+        _print_result(_awaited(spec.target(*args, **kwargs)), spec.target)
+    return
+
+
+async def _call_async(spec: CommandSpec, bound: BoundCall, /) -> None:
+    """`_call` for a path with an async context manager on it: one event loop enters, runs, prints and leaves."""
+    from contextlib import AsyncExitStack
+
+    async with AsyncExitStack() as stack:
+        last: object = None
+        for made in _layers_made(spec, bound):
+            if _is_async_context(type(made)):
+                await stack.enter_async_context(cast(AbstractAsyncContextManager[object], made))
+            elif _is_context(type(made)):
+                stack.enter_context(cast(AbstractContextManager[object], made))
+            last = made
+        args, kwargs = _with_fresh_defaults(spec, (last, *bound.args), bound.kwargs)
+        result = spec.target(*args, **kwargs)
+        if inspect.iscoroutine(result):
+            result = await result
+        _print_result(result, spec.target)
+    return
+
+
+def _layers_made(spec: CommandSpec, bound: BoundCall, /) -> Iterator[object]:
+    """
+    The objects along a class app's path, made one at a time, the app first, each with its flags (those typed,
+    checked; the class's defaults for the rest) and its `self.kremy`: yielded as made, so each is entered before the
+    next is made.
+    """
+    app: object | None = None
+    for layer, values in zip(spec.layers, bound.layers):
+        made = layer.cls(**values)
+        app = app if app is not None else made
+        attach(made, app)
+        yield made
+
+
+def _awaited(result: object, /) -> object:
+    """What a command gave, run to its end when it is a coroutine (an `async def`, a wrapped one too)."""
     if inspect.iscoroutine(result):
         import asyncio                                  # only for an async command: a CLI starts for every command
-        result = asyncio.run(result)
+        return asyncio.run(result)
     return result
+
+
+def _is_context(cls: type, /) -> bool:
+    """Whether a class is a context manager (`__enter__` and `__exit__`)."""
+    return hasattr(cls, "__enter__") and hasattr(cls, "__exit__")
+
+
+def _is_async_context(cls: type, /) -> bool:
+    """Whether a class is an async context manager (`__aenter__` and `__aexit__`)."""
+    return hasattr(cls, "__aenter__") and hasattr(cls, "__aexit__")
 
 
 def _with_fresh_defaults(
@@ -473,11 +539,21 @@ def _with_fresh_defaults(
 _MUTABLE_DEFAULTS: Final = frozenset({list, dict, set, bytearray})
 
 
-def _print_result(result: object, /) -> None:
+def _print_result(result: object, target: Callable[..., object], /) -> None:
     """
-    Print what a command returned, never formatted: `print(str(result))`, nothing for `None`. If `str()` raises,
-    that is the app's bug: its traceback, exit 1.
+    Print what a command returned: nothing for `None`, a `str` as it is, anything else by `_wording`'s rules, a line
+    at a time (a generator's as it yields).
+
+    Raises:
+        KremyDefinitionError: A result whose text would be its repr, or a collection holding a collection.
     """
-    if result is not None:
-        print(str(result))
+    if result is None:
+        return
+    if isinstance(result, str):
+        print(result)
+        return
+    from ._wording import printed_lines
+
+    for line in printed_lines(result, target):
+        print(line, flush = True)
     return

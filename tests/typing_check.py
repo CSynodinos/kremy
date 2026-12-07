@@ -4,7 +4,9 @@ pyright is installed), never collected by pytest. Every `assert_type` must hold,
 `# pyright: ignore` must be an error, or pyright reports the ignore as unnecessary.
 """
 # pyright: strict, reportUnnecessaryTypeIgnoreComment=true
-from typing import assert_type
+from typing import Protocol, assert_type
+
+from dataclasses import field
 
 from kremy import BaseApp, Command, CommandGroup, flag
 
@@ -21,23 +23,32 @@ class Deploy(CommandGroup[App]):
     region: str = flag(default = "eu")
 
     def run(self, tag: str, /) -> str:
-        assert_type(self.kremy.parent, App)
-        assert_type(self.kremy.parent.verbose, bool)
+        assert_type(self.kremy.root, App)
+        assert_type(self.kremy.root.verbose, bool)
         return tag
 
 
 class Build(Command[App], name = "make"):
-    fast: bool = False
+    _cache: dict[str, str] = field(default_factory = dict[str, str])       # private state: allowed
 
-    def __call__(self, target: str = "site", /) -> None:
-        assert_type(self.kremy.parent.tags, list[str])
+    def __call__(self, target: str = "site", /, *, fast: bool = False) -> None:
+        assert_type(self.kremy.root.tags, list[str])
+
+
+class Verbose(Protocol):
+    verbose: bool
+
+
+class Cache(CommandGroup[Verbose]):
+    def clear(self) -> None:
+        assert_type(self.kremy.root, Verbose)                 # a Protocol parent gives a Protocol root
 
 
 app = App(token = "t", verbose = True)
 assert_type(app.verbose, bool)
 assert_type(app.tags, list[str])
 assert_type(Deploy(region = "us").region, str)
-assert_type(Build(fast = True).fast, bool)
+Build(fast = True)                      # pyright: ignore   (a Command's inputs are __call__'s)
 
 App()                                   # pyright: ignore
 App(token = "t")                        # every flag with a default may be left out: flag(default = ...) is read
@@ -45,6 +56,7 @@ flag(False)                             # pyright: ignore   (a default by keywor
 App("t")                                # pyright: ignore
 App(token = 3)                          # pyright: ignore
 app.kremy.parent                        # pyright: ignore
+assert_type(app.kremy.root, App)        # the app's root is itself
 
 
 class Strict(CommandGroup[App], check_return = True):   # pyright: ignore

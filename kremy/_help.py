@@ -7,6 +7,8 @@ tests assert on its fields without rendering it, and `render()` only lays it out
 never before, so a command that runs never loads it.
 """
 from ._bind import is_secret
+from ._text_transform import words_of
+from ._wording import value_wording
 from ._spec import (
     ARG_HEADINGS,
     REQUIRED,
@@ -17,6 +19,7 @@ from ._spec import (
     GroupSpec,
     Node,
     Positional,
+    forms_of,
     indent_of,
     is_transform,
     is_type_model,
@@ -38,10 +41,9 @@ from typing import (
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from enum import Enum, EnumType
+from enum import EnumType
 from pathlib import Path
 from types import UnionType
-from enforced import dispatch
 from enforced.data_types import Port, SecretStr
 import enforced.data_types
 import inspect
@@ -156,7 +158,7 @@ class HelpDisplay:
         console, terminal, buffer = drawing_console(width, colour, stderr = False)
         #* The width decides: every flag on the line while it fits, else [flags].
         usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
-        console.print(usage_grid(usage))
+        console.print(usage_grid(usage, terminal = terminal))
         for paragraph in (self.summary, self.description):
             if paragraph:
                 console.print()
@@ -228,7 +230,7 @@ def _print_section(console: "Console", section: HelpSection, /) -> None:
     from rich.text import Text
 
     if section.title:
-        console.print(Text(section.title, style = _STYLE_HEADING))
+        console.print(Text(section.title, style = _STYLE_SECTION))
     indent = "  " if section.title else ""
     if section.verbatim:
         for text_line in _example_lines(section.text, coloured = console.color_system is not None):
@@ -297,16 +299,22 @@ def style_line(text: str, /) -> "Text":
     return result
 
 
-def usage_grid(usage: str, /) -> "Table":
-    """`usage:` and the line, in two columns: a line too long for the width wraps under itself, not under `usage:`."""
+def usage_grid(usage: str, /, *, terminal: bool) -> "Table":
+    """
+    `usage:` and the line, in two columns: a line too long for the width wraps under itself, not under `usage:`. On a
+    terminal, kremy's onion before it; never in a log or a pipe, where an emoji may be drawn as `?`.
+    """
     from rich.table import Table
     from rich.text import Text
-
     line = Table.grid(padding = (0, 1))
     line.add_column(no_wrap = True)
     line.add_column(ratio = 1)
-    line.add_row(Text("usage:", style = _STYLE_HEADING), style_line(usage))
+    heading = Text.assemble(ONION if terminal else "", ("usage:", _STYLE_HEADING))
+    line.add_row(heading, style_line(usage))
     return line
+
+
+ONION: Final = "\N{ONION} "     # Emoji for kremy's mark (an onion)
 
 
 def drawn_text(buffer: "StringIO", /) -> str:
@@ -525,6 +533,8 @@ def _docstring_parts(doc: str, /) -> tuple[str, str, tuple[HelpSection, ...]]:
 #* no-break space too), from Unicode's private use, never in a display's own text.
 KEPT_SPACE: Final = ""
 _STYLE_HEADING: Final = "bold magenta"
+#* A docstring section's title (`Returns`, `Examples`): bold, quieter than the boxes' magenta titles.
+_STYLE_SECTION: Final = "bold"
 _STYLE_TYPED: Final = "bold cyan"
 _STYLE_VALUE: Final = "green"
 _STYLE_WORDING: Final = "yellow"
@@ -603,7 +613,7 @@ def _positional_row(positional: Positional, /, *, aliases: Aliases = ()) -> Help
     """A positional's row: `<name>, --name` (`<name>` by place only, `<extra>...` for `*args`)."""
     shown = f"<{without_trailing_underscore(positional.name)}>" + ("..." if positional.variadic else "")
     return HelpRow(
-        name = f"{shown}, {positional.form}" if positional.form else shown,
+        name = ", ".join((shown, *reversed(forms_of(positional)))) if positional.form else shown,
         wording = type_wording(positional.annotation, aliases = aliases),
         default = default_wording(positional.annotation, positional.default),
         required = positional.default is REQUIRED and not positional.variadic,
@@ -615,7 +625,7 @@ def _flag_row(flag: Flag, /, *, aliases: Aliases = ()) -> HelpRow:
     """A flag's row: its form (`--dry-run`), its wording (none for a switch, `repeatable ...` for a list)."""
     wording = "" if flag.kind == "switch" else type_wording(flag.annotation, aliases = aliases)
     return HelpRow(
-        name = flag.form,
+        name = ", ".join(reversed(forms_of(flag))),
         wording = f"repeatable {wording}" if flag.kind == "list" else wording,
         #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
         default = "" if flag.kind == "switch" else default_wording(flag.annotation, flag.default),
@@ -675,12 +685,14 @@ def type_wording(annotation: object, /, *, short: bool = False, aliases: Aliases
 def _class_wording(cls: type, /, *, short: bool, inner_wording: Callable[[object], str]) -> str:
     """A class the table doesn't word: an `Enum`'s values, a secret, a `TypeModel` or a `Transform` by what is typed."""
     if isinstance(cls, EnumType):
-        return ("|" if short else " | ").join(_default_wording_by_type(member) for member in cls)
+        return ("|" if short else " | ").join(value_wording(member) for member in cls)
     if is_secret(cls):
         return _TYPE_WORDS[SecretStr][0 if short else 1]
     if is_type_model(cls):
         base = typemodel_base(cls)
         return f"{cls.__name__}[{inner_wording(base)}]" if base is not None else cls.__name__
+    if (words := words_of(cls)) is not None:
+        return words[0 if short else 1]                         # a TextTransform's own wording
     if is_transform(cls):
         taken = transform_input(cls)
         return f"{cls.__name__}[{inner_wording(taken)}]" if taken is not None else cls.__name__
@@ -711,79 +723,4 @@ def default_wording(annotation: object, default: object, /) -> str:
     """
     if is_secret(annotation) or isinstance(default, SecretStr):
         return ""
-    return _default_wording_by_type(default)
-
-
-@dispatch
-def _default_wording_by_type(default: object) -> str:
-    """
-    A default as it would be typed, by its type (one version per type, chosen by `enforced.dispatch`, which matches
-    strictly: a `bool` is no `int`, a `datetime` no `date`). Each writes a default by its base type's own writer, as a
-    subclass's `str()` may be its repr (`Port(8080)`).
-
-    This one, the base, takes the rest: its `str()`, or nothing for an object with no `__str__` of its own (its
-    `str()` would be its repr), `REQUIRED`, `None` and the empty text.
-    """
-    if type(default).__str__ is object.__str__ or default is REQUIRED or default is None or default == "":
-        return ""
-    return str(default)
-
-@_default_wording_by_type.register
-def _(default: str) -> str:
-    return str.__str__(default)
-
-@_default_wording_by_type.register
-def _(default: int) -> str:
-    return int.__repr__(default)
-
-@_default_wording_by_type.register
-def _(default: float) -> str:
-    return float.__repr__(default)
-
-@_default_wording_by_type.register
-def _(default: bool) -> str:
-    return str(default)
-
-@_default_wording_by_type.register
-def _(default: Enum) -> str:
-    #* Its value as typed (enforced reads a member from that text, whatever the value's type): 1m30s, never 0:01:30.
-    return _default_wording_by_type(default.value)
-
-@_default_wording_by_type.register
-def _(default: bytes) -> str:
-    #* enforced reads text as UTF-8 bytes, so they are shown as that text: ab, never b'ab'.
-    return default.decode("utf-8", errors = "backslashreplace")
-
-@_default_wording_by_type.register
-def _(default: timedelta) -> str:
-    return _duration_wording(default)
-
-@_default_wording_by_type.register
-def _(default: date | datetime) -> str:
-    #* Both named: to enforced a datetime is no date (strict, as a bool is no int), so date alone would miss it.
-    return default.isoformat()
-
-@_default_wording_by_type.register
-def _(default: Path) -> str:
-    return default.as_posix()
-
-@_default_wording_by_type.register
-def _(default: list[object] | tuple[object, ...] | set[object] | frozenset[object]) -> str:
-    items = sorted(default, key = str) if isinstance(default, (set, frozenset)) else list(default)
-    return ", ".join(word for item in items if (word := default_wording(Any, item)))
-
-
-def _duration_wording(duration: timedelta, /) -> str:
-    """A duration as enforced reads one: `1d2h30m`, `90s` is `1m30s`, `1.5s`, `0s`; a negative one with its `-`."""
-    sign = "-" if duration < timedelta(0) else ""
-    duration = abs(duration)
-    hours, rest = divmod(duration.seconds, 3600)
-    minutes, seconds = divmod(rest, 60)
-    second_text = f"{seconds}.{duration.microseconds:06d}".rstrip("0") if duration.microseconds else str(seconds)
-    parts = [
-        f"{duration.days}d" if duration.days else "",
-        f"{hours}h" if hours else "",
-        f"{minutes}m" if minutes else "",
-        f"{second_text}s" if seconds or duration.microseconds else "",
-        ]
-    return sign + ("".join(parts) or "0s")
+    return value_wording(default)

@@ -79,12 +79,12 @@ def test_none_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr() == ("", "")
 
 
-def test_result_is_str_never_formatted(capsys: pytest.CaptureFixture[str]) -> None:
-    def data() -> dict[str, list[int]]:
-        return {"a": [1, 2]}
+def test_a_str_result_is_printed_as_it_is(capsys: pytest.CaptureFixture[str]) -> None:
+    def data() -> str:
+        return "{'a': [1, 2]}\n  indented"
 
     assert Main(data)([]) == EXIT_OK
-    assert capsys.readouterr().out == "{'a': [1, 2]}\n"
+    assert capsys.readouterr().out == "{'a': [1, 2]}\n  indented\n"
 
 
 def test_the_result_is_never_an_exit_code(capsys: pytest.CaptureFixture[str]) -> None:
@@ -478,7 +478,7 @@ def test_a_positional_typed_by_name_end_to_end(capsys: pytest.CaptureFixture[str
 def test_a_function_s_mutable_default_is_fresh_each_run(capsys: pytest.CaptureFixture[str]) -> None:
     def f(*, tags: list[str] = []) -> object:
         tags.append("x")
-        return tags
+        return repr(tags)                               # the list as Python writes it: each run's own
 
     cli = Main(f)
     assert (cli([]), cli([]), cli(["--tags", "a"])) == (0, 0, 0)
@@ -488,7 +488,7 @@ def test_a_function_s_mutable_default_is_fresh_each_run(capsys: pytest.CaptureFi
 def test_a_positional_s_mutable_default_is_fresh_and_keeps_its_place(capsys: pytest.CaptureFixture[str]) -> None:
     def f(first: str = "one", seen: list[str] = [], /) -> object:
         seen.append(first)
-        return seen
+        return repr(seen)
 
     cli = Main(f)
     assert (cli([]), cli([]), cli(["two"])) == (0, 0, 0)
@@ -501,7 +501,7 @@ def test_a_method_s_mutable_default_is_fresh(capsys: pytest.CaptureFixture[str])
     class App(BaseApp):
         def add(self, *, seen: list[str] = []) -> object:
             seen.append("m")
-            return seen
+            return repr(seen)
 
     cli = Main(App)
     assert (cli(["add"]), cli(["add"])) == (0, 0)

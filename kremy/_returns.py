@@ -1,0 +1,114 @@
+"""
+Whether what a command returns can be printed, read from its return annotation when `Main` builds: a value whose
+text would be its repr (`-> dict[str, int]`, a class with no `__str__` of its own), or a collection holding
+collections (`-> list[list[str]]`), is refused there, with the fix. What is printed, and how, is `_wording`'s.
+
+Light on purpose: every app is checked when it builds, and the wording (its `dispatch` versions) loads only when a
+result that isn't text is printed.
+"""
+from ._spec import KremyDefinitionError, annotation_name, function_label
+from collections.abc import Callable, Iterable
+from datetime import date, timedelta
+from enum import Enum
+from pathlib import PurePath
+from types import UnionType
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    TypeAliasType,
+    TypeVar,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    )
+
+
+__all__ = [
+    "NO_LINE",
+    "REPR",
+    "WORDED",
+    "check_return",
+    ]
+
+
+#* The values kremy words itself (`_wording.value_wording`'s versions): their `str()` may be a repr (`int`'s is
+#* `object`'s).
+WORDED: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum, timedelta, date, PurePath)
+#* The two refusals' fixes, the same when `Main` builds and when a command returns.
+NO_LINE: Final = (
+    "each item is printed on a line of its own, and an item that is itself a collection is no line. Format each item "
+    "as a str"
+    )
+REPR: Final = "its text would be its repr. Return a str (or something with a __str__ of its own), or format it"
+
+
+def check_return(target: Callable[..., object], /) -> None:
+    """
+    Refuse a command whose return annotation says its result can't be printed (`-> dict[str, int]`, a class with no
+    `__str__` of its own), or holds items that are collections (`-> list[list[str]]`). No annotation, `Any`,
+    `object` or a type variable is checked when the command returns.
+
+    Raises:
+        KremyDefinitionError: Naming the command and its annotation, with the fix.
+    """
+    import inspect
+
+    try:
+        annotation = get_type_hints(inspect.unwrap(target), include_extras = True).get("return", Any)
+    except NameError:
+        return                                          # an annotation kremy can't read: checked when it returns
+    label = function_label(target)
+    match _evaluate_return_annotation(annotation):
+        case None:
+            return
+        case "repr":
+            raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}, which can't be printed: {REPR}")
+        case "nested":
+            raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}: {NO_LINE}")
+
+
+#* What a command's result may be printed as, read from its annotation: a collection's items each a line.
+_ITEMS: Final = (list, tuple, set, frozenset)
+
+
+def _evaluate_return_annotation(annotation: object, /, *, item: bool = False) -> Literal["repr", "nested"] | None:
+    """Why a return annotation (or an item's, with `item`) can't be printed, or `None` when it can, or may."""
+    if annotation in (Any, object, None, type(None)) or isinstance(annotation, TypeVar):
+        return None
+    if isinstance(annotation, TypeAliasType):
+        return _evaluate_return_annotation(annotation.__value__, item = item)
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _evaluate_return_annotation(get_args(annotation)[0], item = item)
+    if origin is Literal:
+        return None
+    if origin in (Union, UnionType):
+        return next((found for member in get_args(annotation) if (found := _evaluate_return_annotation(member, item = item))), None)
+    if origin in _ITEMS or _is_iterable_abc(origin):
+        if item:
+            return "nested"
+        #* A tuple's every item; an iterator's or a generator's yield type (its first argument).
+        arguments = get_args(annotation) if origin is tuple else get_args(annotation)[:1]
+        members = [member for member in arguments if member is not Ellipsis]
+        return next((found for member in members if (found := _evaluate_return_annotation(member, item = True))), None)
+    if origin is not None:
+        return _evaluate_return_annotation(origin, item = item)
+    if not isinstance(annotation, type):
+        return None
+    if annotation in _ITEMS or _is_iterable_abc(annotation):
+        return "nested" if item else None
+    if issubclass(annotation, WORDED) or annotation.__str__ is not object.__str__:
+        return None
+    return "repr"
+
+
+def _is_iterable_abc(cls: object, /) -> bool:
+    """Whether a class is one of `collections.abc`'s iterables (`Iterator`, `Sequence`, `Generator`), never `Mapping`."""
+    from collections.abc import Mapping
+    return (
+        isinstance(cls, type) and issubclass(cls, Iterable) and cls.__module__ == "collections.abc"
+        and not issubclass(cls, Mapping) and cls is not str
+        )

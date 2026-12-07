@@ -8,6 +8,7 @@ that names what is refused and how to write it instead.
 """
 from ._classes import (
     FLAG_DOC,
+    FLAG_SHORT,
     BaseApp,
     Command,
     CommandContainer,
@@ -27,12 +28,15 @@ from ._spec import (
     Flag,
     GroupSpec,
     KremyDefinitionError,
+    annotation_name,
+    arg_docs_from_docstring,
     check_parameter,
     command_key,
     describe_object,
     every_command,
     flag_form,
     flag_kind,
+    forms_of,
     function_label,
     get_method_spec,
     )
@@ -273,8 +277,7 @@ def _collect_cls_members(cls: type, kind: ClassKind, /) -> tuple[list[tuple[str,
     private: set[str] = set()
     for name, value in members.items():
         if name == "kremy":
-            parent = " (self.kremy.parent is the app)" if kind != "app" else ""
-            raise KremyDefinitionError(f"{label}.kremy: kremy is the library's{parent}; rename it")
+            raise KremyDefinitionError(f"{label}.kremy: kremy is the library's (self.kremy.root is the app); rename it")
         if name == "__call__":
             if kind == "command":
                 continue
@@ -294,15 +297,40 @@ def _collect_cls_members(cls: type, kind: ClassKind, /) -> tuple[list[tuple[str,
         if isinstance(value, FunctionType) and kind != "command":
             methods.append((name, value))
             continue
-        _refuse_member(cls, name, value)
+        _refuse_member(cls, name, value, kind = kind)
 
     if kind == "command" and "__call__" not in members:
         raise KremyDefinitionError(f"{label} has no __call__, and a Command is run by it: def __call__(self, ...)")
+    _check_context_pairs(label, members)
 
     return methods, frozenset(private)
 
 
-def _refuse_member(cls: type, name: str, value: object, /) -> None:
+#* A context manager's two halves, each with how the missing one is written.
+_CONTEXT_PAIRS: Final = (
+    ("__enter__", "__exit__", "def __enter__(self) -> Self", "def __exit__(self, *exc: object) -> None"),
+    ("__aenter__", "__aexit__", "async def __aenter__(self) -> Self", "async def __aexit__(self, *exc: object) -> None"),
+    )
+
+
+def _check_context_pairs(label: str, members: dict[str, object], /) -> None:
+    """
+    Refuse half a context manager: kremy enters an object it makes, and leaves it when the command ends.
+
+    Raises:
+        KremyDefinitionError: `__enter__` without `__exit__`, or the other way round (and the async pair).
+    """
+    for enter, leave, enter_written, leave_written in _CONTEXT_PAIRS:
+        if (enter in members) != (leave in members):
+            has, lacks, written = (enter, leave, leave_written) if enter in members else (leave, enter, enter_written)
+            raise KremyDefinitionError(
+                f"{label} has {has} but no {lacks}: kremy enters an object it makes, and leaves it when the command "
+                f"ends. Write {written}"
+                )
+    return
+
+
+def _refuse_member(cls: type, name: str, value: object, /, *, kind: ClassKind) -> None:
     """
     A public member that is neither a flag nor a command: refused, with the fix; a plain class inside is let be.
 
@@ -338,6 +366,18 @@ def _refuse_member(cls: type, name: str, value: object, /) -> None:
             #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass
             #* bases, so it never became one of this class's flags.
             owner = next(klass for klass in cls.__mro__ if name in vars(klass))
+            if kind == "command":
+                annotation = inspect.get_annotations(owner).get(name)
+                default = _field_default(cast("Field[object]", value))
+                refusal = _attribute_on_command(
+                    cls = cls,
+                    name = name,
+                    owner = owner,
+                    annotation = annotation,
+                    default = default,
+                    )
+                refusal.about = owner
+                raise refusal
             refusal = KremyDefinitionError(
                 f"{label}.{name} is a flag of {owner.__name__}, a mixin that isn't a dataclass, so {label} can't "
                 f"take its flags. Write @dataclass(kw_only = True) above class {owner.__name__}"
@@ -345,10 +385,43 @@ def _refuse_member(cls: type, name: str, value: object, /) -> None:
             refusal.about = owner                   # its line: where the fix goes
             raise refusal
         case _:
+            if kind == "command":
+                raise _attribute_on_command(
+                    cls = cls,
+                    name = name,
+                    owner = cls,
+                    annotation = type(value),
+                    default = value,
+                    )
             raise KremyDefinitionError(
                 f"{label}.{name} has no annotation, and a flag must say its type: "
                 f"{name}: {type(value).__name__} = {value!r} (or _{name}, if it is no flag)"
                 )
+
+
+def _attribute_on_command(
+    cls: type,
+    name: str,
+    owner: type,
+    annotation: object,
+    default: object,
+    ) -> KremyDefinitionError:
+    """
+    The refusal of a public attribute on a `Command`, its own or a mixin's: a `Command` takes its inputs in
+    `__call__`, so the fix is the parameter it becomes there; a mixin's belongs on the app or a group.
+    """
+    typed = f": {annotation_name(annotation)}" if annotation is not None else ""
+    given = "" if default is REQUIRED else f" = {default!r}"
+    parameter = f"def __call__(self, ..., *, {name}{typed}{given})"
+    if owner is cls:
+        return KremyDefinitionError(
+            f"{cls.__name__}.{name} is an attribute, and a Command takes its inputs in __call__: {parameter}. Or make "
+            f"it private (_{name})"
+            )
+    return KremyDefinitionError(
+        f"{cls.__name__}.{name} is a flag of {owner.__name__}, and a Command takes no flags as attributes: its inputs "
+        f"are __call__'s parameters ({parameter}). Mix {owner.__name__} into the app or a group instead"
+        )
 
 
 def _class_layer(cls: type, /) -> LayerSpec:
@@ -389,8 +462,11 @@ def _class_layer(cls: type, /) -> LayerSpec:
             )
         check_parameter(label, parameter, annotation)
         form = flag_form(name)
-        if (other := next((flag.name for flag in flags if flag.form == form), None)) is not None:
-            raise KremyDefinitionError(f"{label}: {other} and {name} would both be typed {form}. Rename one of them")
+        short = str(found.metadata.get(FLAG_SHORT, ""))
+        mine = (form, f"-{short}") if short else (form,)
+        clash = next(((flag.name, typed) for flag in flags for typed in forms_of(flag) if typed in mine), None)
+        if clash is not None:
+            raise KremyDefinitionError(f"{label}: {clash[0]} and {name} would both be typed {clash[1]}. Rename one of them")
         flags.append(
             Flag(
                 name = name,
@@ -401,6 +477,7 @@ def _class_layer(cls: type, /) -> LayerSpec:
                 owner = label,
                 doc = str(found.metadata.get(FLAG_DOC, "")),
                 of_class = cls,
+                short = short,
                 )
             )
     return LayerSpec(cls = cls, flags = tuple(flags), check = _flags_signature(cls, tuple(flags)))
@@ -482,12 +559,14 @@ def _build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribu
 
 def _command_class(cls: CommandClass, name: str, app_layer: LayerSpec, /) -> CommandSpec:
     """
-    A command class: run by its `__call__`, whose parameters are its positionals only; its flags its attributes.
+    A command class: run by its `__call__`, whose signature is its inputs, read as a function's; its doc its class's
+    docstring, whose `Args:` describe `__call__`'s parameters. It holds no flags: its attributes are private state.
 
     Raises:
-        KremyDefinitionError: As its members and flags are refused; a flag among `__call__`'s parameters
-            (keyword-only, or a plain switch), with the fix to make it an attribute.
+        KremyDefinitionError: As its members are refused; a public attribute (its own or a mixin's); a docstring on
+            `__call__`; an `Args:` entry naming no parameter of `__call__`.
     """
+    _refuse_command_attributes(cls)
     layer = _class_layer(cls)
     _collect_cls_members(cls, "command")
     call = vars(cls).get("__call__") or next(vars(k)["__call__"] for k in cls.__mro__ if "__call__" in vars(k))
@@ -495,18 +574,64 @@ def _command_class(cls: CommandClass, name: str, app_layer: LayerSpec, /) -> Com
         raise KremyDefinitionError(
             f"{cls.__name__}.__call__ is no plain method, and a Command is run by it: def __call__(self, ...)"
             )
-    spec = get_method_spec(call, command_sequence = (name,))
-    for flag in spec.flags:
-        kind = inspect.signature(call).parameters[flag.name].kind
-        how = "is keyword-only" if kind is inspect.Parameter.KEYWORD_ONLY else "would be a switch"
-        typed = getattr(flag.annotation, "__name__", None) or str(flag.annotation)
-        default = "" if flag.default is REQUIRED else f"default = {flag.default!r}, "
+    if inspect.unwrap(call).__doc__:
         raise KremyDefinitionError(
-            f"{cls.__name__}.__call__: {flag.name} {how}; a Command's flags are its attributes: "
-            f"{flag.name}: {typed} = flag({default}doc = ...)"
+            f"{cls.__name__}.__call__ has a docstring, and a Command's doc is its class's: move it there (its Args: "
+            "describe __call__'s parameters)"
             )
-    doc = "\n\n".join(part for part in (own_doc(cls), spec.doc) if part)
-    return replace(_along_path(spec, (app_layer, layer)), doc = doc)
+    spec = get_method_spec(call, command_sequence = (name,))
+    doc = own_doc(cls)
+    docs = arg_docs_from_docstring(doc)
+    parameters = list(inspect.signature(call).parameters)[1:]
+    unknown = [entry for entry in docs if entry not in parameters]
+    if unknown:
+        raise KremyDefinitionError(
+            f"{cls.__name__}: its docstring's Args: names {unknown[0]}, and __call__ has no such parameter. Fix the "
+            "name, or remove the entry"
+            )
+    spec = replace(
+        spec,
+        positionals = tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.positionals),
+        flags = tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.flags),
+        doc = doc,
+        )
+    return _along_path(spec, (app_layer, layer))
+
+
+def _refuse_command_attributes(cls: type, /) -> None:
+    """
+    Refuse a public annotated attribute on a `Command`, its own or a mixin's: a `Command` takes its inputs in
+    `__call__`, so no inherited field can change what a word on the command line means.
+
+    Raises:
+        KremyDefinitionError: The first one, about its class (a mixin's line, for a mixin's).
+    """
+    hints = _hints_or_none(cls)
+    for found in fields(cls):
+        if found.name.startswith("_"):
+            continue
+        owner = next(
+            (klass for klass in cls.__mro__ if found.name in inspect.get_annotations(klass)),
+            cls,
+            )
+        refusal = _attribute_on_command(
+            cls = cls,
+            name = found.name,
+            owner = owner,
+            annotation = hints.get(found.name),
+            default = _field_default(found),
+            )
+        refusal.about = owner
+        raise refusal
+    return
+
+
+def _hints_or_none(cls: type, /) -> dict[str, Any]:
+    """A class's annotations, resolved; none when one can't be (the class's own checks say so after)."""
+    try:
+        return get_type_hints(cls, include_extras = True)
+    except NameError:
+        return {}
 
 
 def _class_command_name(cls: GroupClass | CommandClass, /) -> str:
@@ -553,12 +678,12 @@ def _add_command_once(holder: type, owners: dict[str, str], name: str, what: str
 def _check_parent(cls: GroupClass | CommandClass, app: type, /) -> None:
     """
     A group's or command class's parent, from its generic, against the app: a class the app is (or derives from), or
-    a runtime-checkable `Protocol` whose members the app has. A name written as text (`CommandGroup["App"]`) is
+    a `Protocol` whose members the app has (read with `get_protocol_members`: no `@runtime_checkable` needed). A name written as text (`CommandGroup["App"]`) is
     resolved where the class is defined.
 
     Raises:
-        KremyDefinitionError: No parent named; one that can't be resolved; a class the app isn't; a `Protocol` that
-            isn't runtime-checkable, or whose members the app lacks.
+        KremyDefinitionError: No parent named; one that can't be resolved; a class the app isn't; a `Protocol` whose
+            members the app lacks.
     """
     kind = "CommandGroup" if issubclass(cls, CommandGroup) else "Command"
     fix = f"class {cls.__name__}({kind}[{app.__name__}])"
@@ -577,11 +702,6 @@ def _check_parent(cls: GroupClass | CommandClass, app: type, /) -> None:
                 ) from None
     if isinstance(parent, type) and getattr(parent, "_is_protocol", False):
         name = parent.__name__
-        if not getattr(parent, "_is_runtime_protocol", False):
-            raise KremyDefinitionError(
-                f"{cls.__name__}'s parent {name} is a Protocol kremy can't check against the app. Mark it "
-                "@runtime_checkable"
-                )
         from typing import get_protocol_members
         have = set(dir(app)) | set(getattr(app, "__dataclass_fields__", {}))
         missing = sorted(member for member in get_protocol_members(parent) if member not in have)
@@ -618,9 +738,9 @@ def _check_unique_along_path(spec: CommandSpec, /, *, plugin_labels: dict[type, 
 
     own_label = function_label(inspect.unwrap(spec.target))
     entries: list[tuple[str, str]] = [
-        *((flag.form, owner_of(flag)) for layer in spec.layers for flag in layer.flags),
-        *((flag.form, flag.owner) for flag in spec.flags if flag.of_class is None),
-        *((positional.form, own_label) for positional in spec.positionals if positional.form),
+        *((typed, owner_of(flag)) for layer in spec.layers for flag in layer.flags for typed in forms_of(flag)),
+        *((typed, flag.owner) for flag in spec.flags if flag.of_class is None for typed in forms_of(flag)),
+        *((typed, own_label) for positional in spec.positionals for typed in forms_of(positional)),
         ]
 
     #* Each entry is one flag or positional, and a class's own two of one form are refused before: any form seen twice

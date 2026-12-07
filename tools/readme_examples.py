@@ -198,7 +198,34 @@ def svg(ran: list[Ran], theme: str, /) -> str:
         console.print(Text.from_ansi(one.coloured), soft_wrap = True)
     program = shlex.split(ran[0].command)
     title = next((word for word in program if not re.fullmatch(r"[A-Z_]+=.*", word)), "")
-    return console.export_svg(title = title, theme = _themes()[theme])          # type: ignore[arg-type]
+    return _drawn_onion(console.export_svg(title = title, theme = _themes()[theme]))  # type: ignore[arg-type]
+
+
+#* The onion as rich writes it: a text of its own, two cells wide, before `usage:` and `see:`.
+_ONION_TEXT = re.compile(r'<text [^>]*?x="([\d.]+)" y="([\d.]+)"[^>]*>\N{ONION}&#160;</text>')
+
+#* An onion drawn in a 24 by 24 box: the bulb and its layers, the sprout, the roots.
+_ONION_SHAPES = (
+    '<path d="M12 6C6 9 3 14 6 19C8 22 16 22 18 19C21 14 18 9 12 6Z" fill="#d4934a" stroke="#8a5a24" '
+    'stroke-width="1"/>'
+    '<path d="M12 7C9 11 9 17 11 21M12 7C15 11 15 17 13 21" fill="none" stroke="#8a5a24" stroke-width="0.9"/>'
+    '<path d="M12 6C11.5 4 11 2.5 9.5 1.5M12 6C12.5 4 13.5 2.6 15.5 2" fill="none" stroke="#4f9a3f" '
+    'stroke-width="1.6" stroke-linecap="round"/>'
+    '<path d="M10.2 21.4l-0.9 1.5M12 21.8v1.7M13.8 21.4l0.9 1.5" fill="none" stroke="#b9a27f" stroke-width="0.8" '
+    'stroke-linecap="round"/>'
+    )
+
+
+def _drawn_onion(drawn: str, /) -> str:
+    """
+    The onion drawn as shapes, in place of its emoji: an SVG shown as an image (GitHub, an editor's preview) has no
+    emoji font to fall back on, so the character would be drawn as nothing.
+    """
+    def shapes(match: re.Match[str], /) -> str:
+        x, y = float(match.group(1)), float(match.group(2))
+        return f'<g transform="translate({x + 1:g} {y - 18:g}) scale(0.92)">{_ONION_SHAPES}</g>'
+
+    return _ONION_TEXT.sub(shapes, drawn)
 
 
 def images(readme: Path = README, /) -> tuple[dict[Path, str], list[str]]:

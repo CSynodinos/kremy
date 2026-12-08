@@ -79,6 +79,8 @@ class ScannedCommand:
         placed_positionals (dict[str, str]): Which positional each word typed by place filled, in the signature's
             order (`*args` left out): kept as the scanner fills them, so the binder and the messages never work it
             out again. Derived from the rest, so left out of equality.
+        flag_forms (dict[str, list[str]]): How each flag, or positional typed by name, was typed (`-t`, `--times`), once
+            per time, in the order typed: a message names what the user wrote. Left out of equality.
     """
     command_sequence: tuple[str, ...]
     positionals: tuple[str, ...] = ()
@@ -86,6 +88,7 @@ class ScannedCommand:
     help: bool = False
     named_positionals: dict[str, str] = field(default_factory = dict[str, str])
     placed_positionals: dict[str, str] = field(default_factory = dict[str, str], compare = False)
+    flag_forms: dict[str, list[str]] = field(default_factory = dict[str, list[str]], compare = False)
 
 
 class UsageProblem(Exception):
@@ -172,6 +175,7 @@ def scan_commandspec(
     positionals: list[str] = []
     flags: dict[str, FlagText] = {}
     named_positionals: dict[str, str] = {}
+    flag_forms: dict[str, list[str]] = {}
     table = flag_table(spec)
     problems: list[UsageProblem] = []
     stopped = False                                     # once reading on would be guesswork
@@ -212,6 +216,7 @@ def scan_commandspec(
                 index = index,
                 flags = flags,
                 named_positionals = named_positionals,
+                flag_forms = flag_forms,
                 problems = problems,
                 )
             continue
@@ -260,6 +265,7 @@ def scan_commandspec(
         flags = flags,
         named_positionals = named_positionals,
         placed_positionals = dict(zip(open_slots, positionals)),
+        flag_forms = flag_forms,
         )
 
 
@@ -272,6 +278,7 @@ def _read_named(
     index: int,
     flags: dict[str, FlagText],
     named_positionals: dict[str, str],
+    flag_forms: dict[str, list[str]],
     problems: list[UsageProblem],
     ) -> int:
     """
@@ -287,6 +294,7 @@ def _read_named(
         index (int): The place after the word.
         flags (dict[str, FlagText]): The flags read so far.
         named_positionals (dict[str, str]): The positionals typed by name so far.
+        flag_forms (dict[str, list[str]]): How each was typed so far; this word's form is added.
         problems (list[UsageProblem]): The line's problems.
 
     Returns:
@@ -296,6 +304,7 @@ def _read_named(
     #* A fix keeps the form typed: -v stays -v, never --verbose.
     typed = split_flag_word(word)[0]
     spellings = typed if typed != entry.form else _flag_spellings(entry)
+    flag_forms.setdefault(entry.name, []).append(typed)
 
     def problem(kind: ProblemKind, fix: str, /) -> UsageProblem:
         return UsageProblem(
@@ -581,11 +590,13 @@ def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
     problems: list[UsageProblem] = []
     entries = _every_entry(app)
     before: dict[str, FlagText] = {}
+    before_flag_forms: dict[str, list[str]] = {}
     index = _read_flags_before_path(
         app = app,
         words = words,
         entries = entries,
         before = before,
+        before_flag_forms = before_flag_forms,
         problems = problems,
         )
     command, index = _read_path(
@@ -615,7 +626,12 @@ def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
         )
     if problems:
         raise _first_with_rest(problems)
-    return replace(scanned, flags = flags)
+    #* In the order typed: before the path, then after the command (a list's items are gathered so).
+    flag_forms = {
+        name: [*before_flag_forms.get(name, []), *scanned.flag_forms.get(name, [])]
+        for name in (*before_flag_forms, *scanned.flag_forms)
+        }
+    return replace(scanned, flags = flags, flag_forms = flag_forms)
 
 
 def _read_flags_before_path(
@@ -623,10 +639,12 @@ def _read_flags_before_path(
     words: list[str],
     entries: dict[str, Flag | Positional],
     before: dict[str, FlagText],
+    before_flag_forms: dict[str, list[str]],
     problems: list[UsageProblem],
     ) -> int:
     """
-    The app's flags before the path (only they can be there: only they mean one thing everywhere), added to `before`.
+    The app's flags before the path (only they can be there: only they mean one thing everywhere), added to `before`,
+    how each was typed to `before_flag_forms`.
 
     Returns:
         int: Where the path starts.
@@ -670,6 +688,7 @@ def _read_flags_before_path(
             index = index + 1,
             flags = before,
             named_positionals = {},
+            flag_forms = before_flag_forms,
             problems = problems,
             )
     return index

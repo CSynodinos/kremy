@@ -255,7 +255,9 @@ The rules, each checked when the app is built:
 - **A command's flags go after it, in any order.** The app's global flags may also come before the command.
 - **Every flag is unique along its path**, so `--verbose` always means one thing.
 - **Names are lowercase,** `_` typed as `-`: the method `roll_back` is `roll-back`, the class `Build` is `build`.
-  A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`).
+  A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`). A command named like
+  a builtin is written with a trailing `_`, which isn't typed: `def list_(self) -> list[str]` is `list`, where `def
+  list` would make `list[str]` in the class's annotations mean the method.
 - **A `Command` takes its inputs in `__call__`,** as a function does, and its doc is its class's docstring (whose
   `Args:` describe `__call__`'s parameters). It has no flags as attributes: the app's and a group's flags are state
   shared by everything under them, a command's are the inputs of one call. Its private attributes and methods are

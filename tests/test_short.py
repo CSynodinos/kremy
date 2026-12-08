@@ -64,7 +64,7 @@ def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
 
 def test_the_check_still_applies(capsys: pytest.CaptureFixture[str]) -> None:
     code, _, err = run(Main(greet), ["Ana", "-t", "0"], capsys)
-    assert (code, err.splitlines()[0]) == (2, 'error: --times: "0" is not an int: failed check n > 0')
+    assert (code, err.splitlines()[0]) == (2, 'error: -t: "0" is not an int: failed check n > 0')
 
 
 def test_the_help_shows_both() -> None:
@@ -149,3 +149,54 @@ def test_a_short_name_is_unique_along_the_path() -> None:
 
     assert refused(lambda: Main(App, [Quiet])) == "-v is declared by App and by Quiet.go. Rename one of them"
     assert refused(lambda: Main(Twice)) == "Twice: verbose and vast would both be typed -v. Rename one of them"
+
+
+class Shop(BaseApp):
+    level: int = flag(default = 0, short = "l")
+
+
+class Stock(CommandGroup[Shop]):
+    def add(
+        self,
+        name: Annotated[str, flag(short = "n")] = "x",
+        *,
+        count: Annotated[int, flag(short = "c")] = 1,
+        sizes: Annotated[list[int], flag(short = "s")] = [],
+        token: Annotated[str, flag(short = "k")],
+        ) -> str:
+        return "added"
+
+
+@pytest.mark.parametrize(("argv", "expected"), [
+    (["stock", "add", "-k", "t", "-c", "x"], ['error: -c: "x" is not an int']),
+    (["stock", "add", "-k", "t", "--count", "x"], ['error: --count: "x" is not an int']),
+    (["-l", "x", "stock", "add", "-k", "t"], ['error: -l: "x" is not an int']),                # before the path
+    (["stock", "add", "-k", "t", "-s", "x", "--sizes", "y"], [
+        'error: -s (the first): "x" is not an int',
+        'error: --sizes (the second): "y" is not an int',
+        ]),
+    (["stock", "add", "-c", "x"], ['error: -c: "x" is not an int', "error: --token is required"]),   # nothing typed: long
+    ])
+def test_a_value_problem_names_the_form_typed(
+    argv: list[str],
+    expected: list[str],
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    code, _, err = run(Main(Shop, [Stock]), argv, capsys)
+    assert code == 2
+    assert err.splitlines()[:len(expected)] == expected
+
+
+def test_a_list_typed_before_and_after_the_path_keeps_each_form(capsys: pytest.CaptureFixture[str]) -> None:
+    class Tagged(BaseApp):
+        tags: list[int] = flag(default_factory = list[int], short = "t")
+
+        def go(self) -> str:
+            return "gone"
+
+    code, _, err = run(Main(Tagged), ["-t", "1", "go", "--tags", "x", "-t", "y"], capsys)
+    assert code == 2
+    assert err.splitlines()[:2] == [
+        'error: --tags (the second): "x" is not an int',
+        'error: -t (the third): "y" is not an int',
+        ]

@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+import sys
+
 import pytest
 
 from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag
@@ -667,3 +669,60 @@ def test_a_flag_mixed_into_the_app_and_a_group_clashes() -> None:
     with pytest.raises(KremyDefinitionError) as caught:
         build_app_spec(Both, [Ship])
     assert str(caught.value) == "--retries is declared by Both and by Ship. Rename one of them"
+
+
+# ── a member named like a builtin ──────────────────────────────────────────────────────────────
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason = "before 3.14 Python raises it when the class is made")
+def test_a_member_shadowing_a_builtin_its_annotations_use_is_refused() -> None:
+    class Shelf(BaseApp):
+        def list(self) -> list[str]:
+            return []
+
+    class Store(BaseApp):
+        def check(self) -> str:
+            return "ok"
+
+    class Stock(CommandGroup[Store]):
+        @classmethod
+        def type(cls) -> str:
+            return "stock"
+
+        def low(self, *, kinds: type[int] = int) -> str:
+            return "low"
+
+    assert refused(Shelf) == (
+        "Shelf.list is named like Python's list, so in Shelf's body list is this member, and an annotation such as "
+        "list[str] can't use the builtin. Name it list_: it is still typed list"
+        )
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(Store, [Stock])
+    assert str(caught.value).startswith("Stock.type is named like Python's type, so in Stock's body type is this")
+    assert caught.value.about is Stock
+
+
+def test_a_member_named_like_a_builtin_its_annotations_don_t_use_builds(capsys: pytest.CaptureFixture[str]) -> None:
+    class Shelf(BaseApp):
+        def list(self) -> str:
+            return "a, b"
+
+    class Renamed(BaseApp):
+        def list_(self) -> list[str]:
+            return ["a", "b"]
+
+    assert Main(Shelf)(["list"]) == 0
+    assert Main(Renamed)(["list"]) == 0
+    assert capsys.readouterr().out == "a, b\na\nb\n"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason = "annotations are evaluated when the class is made before 3.14")
+def test_another_type_error_in_an_annotation_is_left_as_it_is() -> None:
+    class Shop(BaseApp):
+        def open(self) -> str:
+            return "open"
+
+        def stock(self, *, count: "int" | None = None) -> str:     # pyright: ignore[reportGeneralTypeIssues]
+            return "stock"
+
+    with pytest.raises(TypeError, match = "unsupported operand"):
+        Main(Shop)

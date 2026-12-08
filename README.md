@@ -91,6 +91,20 @@ kremy needs Python 3.13 or later. It installs as `kremy-cli` and imports as `kre
 pip install kremy-cli
 ```
 
+The examples import each name (`from kremy import run`). To keep kremy's names under one, import it as `km`, so the
+module never reads like `self.kremy`, the attribute every class has:
+
+<!-- not run -->
+```python
+import kremy as km
+
+
+class Shop(km.BaseApp):
+    verbose: bool = km.flag(default = False)
+
+ShopGroup = km.CommandGroup[Shop]
+```
+
 The examples below are shown as installed scripts (`greet`); a file run by hand is `python3 greet.py`, and kremy
 names it that way in its messages.
 
@@ -241,13 +255,76 @@ The rules, each checked when the app is built:
 - **A command's flags go after it, in any order.** The app's global flags may also come before the command.
 - **Every flag is unique along its path**, so `--verbose` always means one thing.
 - **Names are lowercase,** `_` typed as `-`: the method `roll_back` is `roll-back`, the class `Build` is `build`.
-  A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`).
+  A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`). A command named like
+  a builtin is written with a trailing `_`, which isn't typed: `def list_(self) -> list[str]` is `list`, where `def
+  list` would make `list[str]` in the class's annotations mean the method.
 - **A `Command` takes its inputs in `__call__`,** as a function does, and its doc is its class's docstring (whose
   `Args:` describe `__call__`'s parameters). It has no flags as attributes: the app's and a group's flags are state
   shared by everything under them, a command's are the inputs of one call. Its private attributes and methods are
   its own, for the steps of a longer job.
 - A name starting with `_` is never on the command line: keep the app's own state and helpers there.
 - `async def` commands are run, too.
+
+### Naming the app once
+
+With several groups, `CommandGroup[Shop]` is written in each. Name it once, as an alias, and every group and command
+reads as part of the app; `self.kremy.root` is still typed:
+
+<!-- file: store -->
+```python
+from kremy import BaseApp, Command, CommandGroup, flag, run
+
+
+class Store(BaseApp):
+    """Run the store."""
+
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+
+StoreGroup = CommandGroup[Store]
+StoreCommand = Command[Store]
+
+
+class Orders(StoreGroup):
+    """Look after the orders."""
+
+    def count(self) -> str:
+        """How many orders are open."""
+        return "3 open" + (" (of 10)" if self.kremy.root.verbose else "")
+
+
+class Stock(StoreGroup):
+    """Look after the stock."""
+
+    def low(self) -> list[str]:
+        """What is running out."""
+        return ["onions", "garlic"]
+
+
+class Ping(StoreCommand):
+    """Check that the store answers."""
+
+    def __call__(self) -> str:
+        return "pong"
+
+
+run(Store, [Orders, Stock, Ping])
+```
+
+```console
+$ store orders count --verbose
+3 open (of 10)
+$ store stock low
+onions
+garlic
+$ store ping
+pong
+```
+
+When the groups share more than their parent, make the alias a class of its own, and put what they share there:
+`class StoreGroup(CommandGroup[Store])`, with a private helper (`def _say(self, text: str) -> str`) every group can
+call. Write the alias as a plain assignment: one made with `type` (`type StoreGroup = CommandGroup[Store]`) can't be
+a base class, and Python says so with an unhelpful `TypeError`.
 
 ### Sharing with mixins
 

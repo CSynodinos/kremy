@@ -11,7 +11,7 @@ from ._failures import Fail, UsageError
 from ._text_transform import TextTransform
 from ._spec import KremyDefinitionError
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__: list[str] = [
     "BaseApp", "Command", "CommandGroup", "Fail", "KremyDefinitionError", "Main", "TextTransform", "UsageError",
     "flag", "from_distribution", "run",

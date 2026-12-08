@@ -48,8 +48,9 @@ REPR: Final = "its text would be its repr. Return a str (or something with a __s
 def check_return(target: Callable[..., object], /) -> None:
     """
     Refuse a command whose return annotation says its result can't be printed (`-> dict[str, int]`, a class with no
-    `__str__` of its own), or holds items that are collections (`-> list[list[str]]`). No annotation, `Any`,
-    `object` or a type variable is checked when the command returns.
+    `__str__` of its own), or holds items that are collections (`-> list[list[str]]`). A union is refused only when
+    none of it can be (`-> str | dict[str, int]` is left to the check when the command returns). No annotation,
+    `Any`, `object` or a type variable is checked when the command returns.
 
     Raises:
         KremyDefinitionError: Naming the command and its annotation, with the fix.
@@ -86,7 +87,13 @@ def _evaluate_return_annotation(annotation: object, /, *, item: bool = False) ->
     if origin is Literal:
         return None
     if origin in (Union, UnionType):
-        return next((found for member in get_args(annotation) if (found := _evaluate_return_annotation(member, item = item))), None)
+        #* Refused only when nothing it allows can be printed (`None` aside, which prints nothing): `str | dict` may
+        #* return the str, and a dict returned is refused when it comes.
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        reasons: list[Literal["repr", "nested"] | None] = [
+            _evaluate_return_annotation(member, item = item) for member in members
+            ]
+        return reasons[0] if all(reasons) else None
     if origin in _ITEMS or _is_iterable_abc(origin):
         if item:
             return "nested"

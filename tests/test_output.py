@@ -152,6 +152,33 @@ def test_a_return_annotation_that_can_be_printed_builds() -> None:
         Main(command)
 
 
+def test_a_union_is_refused_only_when_none_of_it_can_be_printed(capsys: pytest.CaptureFixture[str]) -> None:
+    def maybe(text: bool = False) -> str | dict[str, int]:
+        return "fine" if text else {"a": 1}
+
+    def items() -> list[str | dict[str, int]]:
+        return ["fine"]
+
+    def counts() -> dict[str, int] | None: ...
+
+    def both() -> dict[str, int] | Report: ...
+
+    cli = Main(maybe)                                   # builds: it may return the str
+    assert cli(["--text"]) == 0
+    assert capsys.readouterr().out == "fine\n"
+    assert cli([]) == 1                                 # the dict, refused when it comes
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "KremyDefinitionError: maybe returned an object of type dict, which can't be printed: its text would be its "
+        "repr. Return a str (or something with a __str__ of its own), or format it"
+        )
+    Main(items)
+    assert refused(counts) == (                         # None prints nothing: the rest is a dict
+        "counts returns dict[str, int] | None, which can't be printed: its text would be its repr. Return a str (or "
+        "something with a __str__ of its own), or format it"
+        )
+    assert refused(both).startswith("both returns dict[str, int] | ")
+
+
 def test_a_class_app_s_command_is_checked_too() -> None:
     class App(BaseApp):
         def counts(self) -> dict[str, int]: ...

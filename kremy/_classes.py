@@ -94,7 +94,12 @@ class KremyContext[RootT]:
 
     @property
     def root(self) -> RootT:
-        """The app: `self.kremy.root.verbose`, wherever it is read (a mixin shared by the app and a group too)."""
+        """
+        The app: `self.kremy.root.verbose`, wherever it is read (a mixin shared by the app and a group too).
+
+        Attributes:
+            root (RootT): The root app instance.
+        """
         return self._root
 
 
@@ -171,7 +176,12 @@ class CommandContainer[ParentT](KremyBase):
 
     @property
     def kremy(self) -> KremyContext[ParentT]:
-        """kremy's run-time state: `self.kremy.root` is the app."""
+        """
+        kremy's run-time state: `self.kremy.root` is the app.
+
+        Attributes:
+            root: The root app instance.
+        """
         return _context_of(self)
 
 

@@ -117,10 +117,15 @@ def build_app_spec(
         raise
 
 
-def _about[T](cls: type, make: Callable[[], T], /) -> T:
-    """`make()`, a refusal from it marked as being about `cls` (unless it names a class already)."""
+def _run_build_step[T](cls: type, step: Callable[[], T]) -> T:
+    """
+    Run one step of building the app for `cls`, and return what it returns.
+
+    A `KremyDefinitionError` from the step that names no class yet is marked as about `cls`, so its display points at
+    that class's line (`at shop.py:12, in Deploy`).
+    """
     try:
-        return make()
+        return step()
     except KremyDefinitionError as error:
         if error.about is None:
             error.about = cls
@@ -145,6 +150,8 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
         placed.append((_resolve_item_type(plugin.loaded, plugin.label), plugin.label, plugin.distribution))
 
     #* 2. Each class by the rules of its kind, and against the app as its parent.
+    for layer in (app, *(placed_class for placed_class, _, _ in placed)):
+        _run_build_step(layer, lambda: _check_shadowed_builtins(layer))
     app_layer = _class_layer(app)
     app_methods, app_private = _collect_cls_members(app, "app")
     commands: dict[str, CommandSpec | GroupSpec] = {}
@@ -154,11 +161,11 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
         _add_command_once(app, owners, command_key(method_name), f"{app.__name__}.{method_name}")
         commands[command_key(method_name)] = _method_command(method, (command_key(method_name),), (app_layer,))
     for cls, plugin_label, distribution in placed:
-        _about(cls, lambda: _check_parent(cls, app))
-        name = _about(cls, lambda: _class_command_name(cls))
+        _run_build_step(cls, lambda: _check_parent(cls, app))
+        name = _run_build_step(cls, lambda: _class_command_name(cls))
         kind = "group" if issubclass(cls, CommandGroup) else "command"
-        _about(cls, lambda: _add_command_once(app, owners, name, plugin_label or f"the {kind} {cls.__name__}"))
-        commands[name] = _about(cls, lambda: (
+        _run_build_step(cls, lambda: _add_command_once(app, owners, name, plugin_label or f"the {kind} {cls.__name__}"))
+        commands[name] = _run_build_step(cls, lambda: (
             _build_group_spec(cls, name, app_layer, distribution) if issubclass(cls, CommandGroup)
             else _command_class(cls, name, app_layer)
             ))
@@ -173,7 +180,7 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
     labels: dict[type, str] = {cls: label for cls, label, _ in placed if label}
     for command in every_command(commands):
         #* A clash is about the class along the path that brought the later name: the innermost.
-        _about(command.layers[-1].cls, lambda: _check_unique_along_path(command, plugin_labels = labels))
+        _run_build_step(command.layers[-1].cls, lambda: _check_unique_along_path(command, plugin_labels = labels))
 
     return AppSpec(
         target = app,
@@ -184,6 +191,64 @@ def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] 
         layers = (app_layer,),
         plugins = plugin_of,
         )
+
+
+def _check_shadowed_builtins(cls: type) -> None:
+    """
+    Refuse a class whose public member is named like a builtin its annotations use: in the class's body the name is
+    the member (`def list(self) -> list[str]`: `list[str]` subscripts the method), and Python's `TypeError` says
+    nothing of why. Read only for a class that has such a member; another `TypeError` is left as it is. (Before 3.14
+    Python raises it itself, when the class is made.)
+
+    Refusal Examples:
+    ```python
+    class Example1:
+        list: list[str]  # Error: named like Python's builtin `list`
+
+    class Example2:
+        dict: dict[str, int]  # Error: named like Python's builtin `dict`
+    ```
+
+    Raises:
+        KremyDefinitionError: Naming the member, with the fix: a trailing `_`, which kremy leaves out of the name typed.
+    """
+    import builtins
+
+    shadowing = [name for name in vars(cls) if not name.startswith("_") and hasattr(builtins, name)]
+    if not shadowing:
+        return
+    owners: list[type | Callable[..., object]] = [cls]
+    for member in vars(cls).values():
+        function: object = getattr(member, "__func__", member)             # a classmethod's or staticmethod's own
+        if inspect.isfunction(function):
+            owners.append(function)
+    for owner in owners:
+        try:
+            inspect.get_annotations(owner)
+        except TypeError:
+            name = _shadowing_in(owner, shadowing)
+            if name is None:
+                raise
+            raise KremyDefinitionError(
+                f"{cls.__name__}.{name} is named like Python's {name}, so in {cls.__name__}'s body {name} is this "
+                f"member, and an annotation such as {name}[str] can't use the builtin. Name it {name}_: it is still "
+                f"typed {name}"
+                ) from None
+
+    return
+
+
+def _shadowing_in(owner: type | Callable[..., object], shadowing: list[str]) -> str | None:
+    """Which of the shadowing names an owner's annotations use, as their text shows; `None` when none is."""
+    if sys.version_info < (3, 14):
+        return None                                     # before 3.14 the class itself fails, before kremy reads it
+    import annotationlib
+    try:
+        texts = annotationlib.get_annotations(owner, format = annotationlib.Format.STRING).values()
+    except (TypeError, NameError):
+        return None
+    used = " ".join(str(text) for text in texts)
+    return next((name for name in shadowing if re.search(rf"\b{name}\b", used)), None)
 
 
 def _plugin_group(app: type, /) -> str:

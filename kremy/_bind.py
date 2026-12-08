@@ -306,6 +306,14 @@ def _record_spec(spec: CommandSpec, scanned: ScannedCommand, /, *, has_self: boo
         }
 
 
+def _determine_flag_format(parameter: Positional | Flag, scanned: ScannedCommand, item: int | None) -> str:
+    """Answers: was it `-t` or `--times` in the terminal?"""
+    flag_forms = scanned.flag_forms.get(parameter.name, [])
+    if not flag_forms:
+        return parameter.form
+    return flag_forms[item] if item is not None and item < len(flag_forms) else flag_forms[0]
+
+
 def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned: ScannedCommand, /) -> ValueProblem | None:
     """
     One of enforced's problems in terms of what was typed: `loc` read against the spec (`['tags', 1]` is the second
@@ -324,17 +332,17 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
         )
     if parameter is None:
         return None
-    #* As the help names it: <times> typed by place, --times typed by name.
-    by_name = isinstance(parameter, Flag) or name in scanned.named_positionals
-    typed_as = parameter.form if by_name else f"<{without_trailing_underscore(name)}>"
     item = loc[1] if len(loc) > 1 and isinstance(loc[1], int) else None
+    #* As the user typed it: <times> by place, -t or --times by name (a list's item by its own word's form).
+    by_name = isinstance(parameter, Flag) or name in scanned.named_positionals
+    flag_format = _determine_flag_format(parameter, scanned, item) if by_name else f"<{without_trailing_underscore(name)}>"
     typed = problem.get("input")
     #* A secret is never echoed back, whatever was wrong with it.
     text = typed if isinstance(typed, str) and not is_secret(parameter.annotation) else None
     context = problem.get("ctx") or {}
     return ValueProblem(
         name = name,
-        typed_as = typed_as,
+        typed_as = flag_format,
         item = item,
         kind = str(problem.get("type", "")),
         text = text,

@@ -89,7 +89,7 @@ class _Parsed:
     """What `parse` made, through `transform` to enforced's check, with nothing left to raise on the way."""
     __slots__ = ("value",)
 
-    def __init__(self, value: object, /) -> None:
+    def __init__(self, value: object) -> None:
         self.value = value
 
 
@@ -97,11 +97,11 @@ class _Parsed:
 _NO_PARSE: Final = getattr(TextTransform.parse, "__func__")
 
 
-def _two_words(words: object, /) -> bool:
+def _two_words(words: object) -> bool:
     """Whether `words` is the help's two wordings: a tuple of two texts, neither empty."""
     return isinstance(words, tuple) and len(words) == 2 and all(isinstance(word, str) and word for word in words)  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
 
 
-def words_of(cls: type, /) -> tuple[str, str] | None:
+def words_of(cls: type) -> tuple[str, str] | None:
     """A `TextTransform`'s help wording (short, long), or `None` for any other class, or one that gives none."""
     return cls.words if issubclass(cls, TextTransform) else None

@@ -673,7 +673,7 @@ def test_the_traceback_starts_at_the_app_s_function() -> None:
     def deep(n: int) -> None:
         raise RuntimeError(f"no {n}")
 
-    def command(n: int, /) -> None:
+    def command(n: int) -> None:
         deep(n)
 
     text = _app_traceback(_raised(command, 3), command, debug = False)
@@ -701,7 +701,7 @@ def test_an_async_app_s_traceback_starts_at_its_coroutine() -> None:
 
 
 def test_a_wrapped_app_s_traceback_starts_at_its_wrapper() -> None:
-    def inner(n: int, /) -> None:
+    def inner(n: int) -> None:
         raise RuntimeError("wrapped")
 
     @functools.wraps(inner)

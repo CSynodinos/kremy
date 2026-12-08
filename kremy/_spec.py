@@ -246,7 +246,7 @@ class AppSpec:
     command_sequence: tuple[str, ...] = ()
     positionals: tuple[Positional, ...] = ()
 
-    def node(self, path: tuple[str, ...], /) -> "AppSpec | GroupSpec | CommandSpec":
+    def node(self, path: tuple[str, ...]) -> "AppSpec | GroupSpec | CommandSpec":
         """What a path the scanner read reaches: the app for `()`, a group, or a command."""
         found: AppSpec | GroupSpec | CommandSpec = self
         for name in path:
@@ -259,7 +259,7 @@ class AppSpec:
 type Node = CommandSpec | GroupSpec | AppSpec
 
 
-def every_command(commands: dict[str, CommandSpec | GroupSpec], /) -> list[CommandSpec]:
+def every_command(commands: dict[str, CommandSpec | GroupSpec]) -> list[CommandSpec]:
     """Every command of a class app, in the order declared: the app's own and its command classes, each group's."""
     found: list[CommandSpec] = []
     for entry in commands.values():
@@ -267,7 +267,7 @@ def every_command(commands: dict[str, CommandSpec | GroupSpec], /) -> list[Comma
     return found
 
 
-def without_trailing_underscore(name: str, /) -> str:
+def without_trailing_underscore(name: str) -> str:
     """
     A name as it is typed and shown: one trailing `_` dropped (`from_` is `from`), PEP 8's way around a keyword that
     nobody types.
@@ -275,7 +275,7 @@ def without_trailing_underscore(name: str, /) -> str:
     return name[:-1] if name.endswith("_") and len(name) > 1 else name
 
 
-def forms_of(entry: "Flag | Positional", /) -> tuple[str, ...]:
+def forms_of(entry: "Flag | Positional") -> tuple[str, ...]:
     """Every way a flag, or a positional typed by name, is typed: its form, then its short one (`--verbose`, `-v`)."""
     if not entry.form:
         return ()
@@ -297,7 +297,7 @@ def flag_form(name: str) -> str:
     return f"-{formatted_name}" if len(name) == 1 else f"--{formatted_name}"
 
 
-def command_key(name: str, /) -> str:
+def command_key(name: str) -> str:
     """
     A command's name as the scanner looks it up, by the flags' rules: one trailing `_` dropped, `_` read as `-`
     (`deploy_all` and `deploy-all` are one command).
@@ -305,7 +305,7 @@ def command_key(name: str, /) -> str:
     return without_trailing_underscore(name).replace("_", "-")
 
 
-def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
+def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
     """
     The `CommandSpec` of a function given to `Main(fn)`, read through `__wrapped__`.
 
@@ -328,7 +328,7 @@ def get_function_spec(fn: Callable[..., object], /) -> CommandSpec:
     return _build_command_spec(fn, all_parameters, command_sequence = ())
 
 
-def get_method_spec(method: Callable[..., object], /, *, command_sequence: tuple[str, ...]) -> CommandSpec:
+def get_method_spec(method: Callable[..., object], *, command_sequence: tuple[str, ...]) -> CommandSpec:
     """
     The `CommandSpec` of a method that is a command (`Deploy.run`), its `self` left out.
 
@@ -369,7 +369,6 @@ def get_method_spec(method: Callable[..., object], /, *, command_sequence: tuple
 def _build_command_spec(
     fn: Callable[..., object],
     parameters: list[inspect.Parameter],
-    /,
     *,
     command_sequence: tuple[str, ...],
     ) -> CommandSpec:
@@ -462,7 +461,7 @@ def _build_command_spec(
         )
 
 
-def _without_marker(label: str, name: str, annotation: object, /) -> tuple[object, str]:
+def _without_marker(label: str, name: str, annotation: object) -> tuple[object, str]:
     """
     An annotation with kremy's `flag()` marker taken out of its `Annotated` (`Annotated[bool, flag(short = "l")]` is
     `bool`, so a switch is still exactly `bool`), and the marker's short name, or empty.
@@ -493,7 +492,7 @@ def _without_marker(label: str, name: str, annotation: object, /) -> tuple[objec
     return cleaned, str(marker.metadata[FLAG_SHORT])
 
 
-def _is_marker(extra: object, /) -> bool:
+def _is_marker(extra: object) -> bool:
     """Whether an `Annotated` extra is kremy's `flag()` (a field holding a short name)."""
     return isinstance(extra, Field) and FLAG_SHORT in cast("Field[object]", extra).metadata
 
@@ -533,7 +532,7 @@ def check_parameter(label: str, parameter: inspect.Parameter, annotation: object
 _PRIVATE_NAME_REASON: Final = "and a private name is never read from the command line"
 
 
-def _check_private(label: str, parameter: inspect.Parameter, /) -> None:
+def _check_private(label: str, parameter: inspect.Parameter) -> None:
     """A private parameter is never typed: keyword-only, with a default."""
     name = parameter.name
     if parameter.kind is parameter.KEYWORD_ONLY:
@@ -549,14 +548,14 @@ def _check_private(label: str, parameter: inspect.Parameter, /) -> None:
         )
 
 
-def _refuse_double_underscore(label: str, parameter: inspect.Parameter, /) -> None:
+def _refuse_double_underscore(label: str, parameter: inspect.Parameter) -> None:
     """`dry__run` would be typed `--dry--run`."""
     if "__" in parameter.name:
         single = re.sub(r"_{2,}", "_", parameter.name)
         raise KremyDefinitionError(f"{label}: {parameter.name} has a double underscore. Use one: {single}")
 
 
-def _refuse_fixed_tuple(label: str, parameter: inspect.Parameter, annotation: object, /) -> None:
+def _refuse_fixed_tuple(label: str, parameter: inspect.Parameter, annotation: object) -> None:
     """Each word is one value, and a repeated flag only gathers in order: nothing can say "these two words"."""
     if _fixed_tuple(annotation):
         raise KremyDefinitionError(
@@ -565,7 +564,7 @@ def _refuse_fixed_tuple(label: str, parameter: inspect.Parameter, annotation: ob
             )
 
 
-def _refuse_help_form(label: str, parameter: inspect.Parameter, annotation: object, /) -> None:
+def _refuse_help_form(label: str, parameter: inspect.Parameter, annotation: object) -> None:
     """Nothing typed by name may be `--help` or `-h`; before `/` or `*args`, `h` and `help` are typed by place."""
     kind = parameter.kind
     if kind in (parameter.KEYWORD_ONLY, parameter.POSITIONAL_OR_KEYWORD) and (form := flag_form(parameter.name)) in ("--help", "-h"):
@@ -575,7 +574,7 @@ def _refuse_help_form(label: str, parameter: inspect.Parameter, annotation: obje
         raise KremyDefinitionError(f"{label}: {parameter.name} would be typed {form}, which kremy keeps for the help. {fix}")
 
 
-def _refuse_unreadable_enum(label: str, parameter: inspect.Parameter, annotation: object, /) -> None:
+def _refuse_unreadable_enum(label: str, parameter: inspect.Parameter, annotation: object) -> None:
     """An `Enum` member no command line can type: only its default could ever reach it."""
     if (unreadable := _unreadable_enum_member(annotation)) is not None:
         enum_name, member, value = unreadable
@@ -585,7 +584,7 @@ def _refuse_unreadable_enum(label: str, parameter: inspect.Parameter, annotation
             )
 
 
-def _refuse_unreadable_type(label: str, parameter: inspect.Parameter, annotation: object, /) -> None:
+def _refuse_unreadable_type(label: str, parameter: inspect.Parameter, annotation: object) -> None:
     """A type no text makes: the app would build, then refuse every value typed."""
     if (unreadable := _unreadable_type(annotation)) is not None:
         shown_type = annotation_name(unreadable)
@@ -598,7 +597,7 @@ def _refuse_unreadable_type(label: str, parameter: inspect.Parameter, annotation
             )
 
 
-def _check_bool_positional(label: str, parameter: inspect.Parameter, annotation: object, /) -> None:
+def _check_bool_positional(label: str, parameter: inspect.Parameter, annotation: object) -> None:
     """
     `bool` in a positional: read from text where no switch could say it (an item of `*args`, a required one); never
     in a union, and never with a default before `/`, where it could only be a switch, which is given by name.
@@ -618,7 +617,7 @@ def _check_bool_positional(label: str, parameter: inspect.Parameter, annotation:
             )
 
 
-def _check_switch(label: str, parameter: inspect.Parameter, annotation: object, /) -> None:
+def _check_switch(label: str, parameter: inspect.Parameter, annotation: object) -> None:
     """A switch is exactly `bool`, defaults to `False`: typing it always sets True."""
     name = parameter.name
     match _how_bool_appears(annotation):
@@ -645,7 +644,7 @@ def _check_switch(label: str, parameter: inspect.Parameter, annotation: object, 
             pass                                            # no bool in it: a value flag
 
 
-def _unreadable_enum_member(annotation: object, /) -> tuple[str, str, object] | None:
+def _unreadable_enum_member(annotation: object) -> tuple[str, str, object] | None:
     """
     The first `Enum` member in an annotation whose value no text can be read as (a tuple, an object, `None`), as
     (the `Enum`'s name, the member's name, its value); `None` when every member can be typed. A member is read from
@@ -673,17 +672,17 @@ def _unreadable_enum_member(annotation: object, /) -> tuple[str, str, object] | 
 _TYPE_MODEL: Final = cast(type, TypeModel)
 
 
-def is_type_model(cls: type, /) -> bool:
+def is_type_model(cls: type) -> bool:
     """Whether a class is a `TypeModel` (`Email`, `Port`, an app's own)."""
     return issubclass(cls, _TYPE_MODEL)
 
 
-def is_transform(cls: type, /) -> bool:
+def is_transform(cls: type) -> bool:
     """Whether a class is a `Transform`."""
     return issubclass(cls, Transform)
 
 
-def typemodel_base(model: type, /) -> type | None:
+def typemodel_base(model: type) -> type | None:
     """
     The builtin a `TypeModel` is made from, what the user types (`str` for `Email`, `int` for `Port`): the first class
     of its MRO that is no `TypeModel` and no part of `typing`.
@@ -697,7 +696,7 @@ def typemodel_base(model: type, /) -> type | None:
         )
 
 
-def transform_input(transform: type, /) -> object | None:
+def transform_input(transform: type) -> object | None:
     """What a `Transform[In, Out]` takes, what the user types (`int` for `Seconds(Transform[int, int])`)."""
     for klass in transform.__mro__:
         for base in getattr(klass, "__orig_bases__", ()):
@@ -706,7 +705,7 @@ def transform_input(transform: type, /) -> object | None:
     return None
 
 
-def _unreadable_type(annotation: object, /) -> object | None:
+def _unreadable_type(annotation: object) -> object | None:
     """
     The part of an annotation no text can be read as, or `None` when a command line can type it.
 
@@ -748,17 +747,17 @@ def _unreadable_type(annotation: object, /) -> object | None:
     return annotation
 
 
-def _is_read_from_text(cls: type, /) -> bool:
+def _is_read_from_text(cls: type) -> bool:
     """Whether text is read as a class: one of `_READABLE_FROM_TEXT`, an `Enum`, or a bare collection (of text)."""
     return cls in _REPEATED or issubclass(cls, (*_READABLE_FROM_TEXT, Enum))
 
 
-def _is_abstract_collection(cls: object, /) -> bool:
+def _is_abstract_collection(cls: object) -> bool:
     """Whether a class is one of `collections.abc`'s collections (`Sequence`, `Iterable`, ...)."""
     return isinstance(cls, type) and issubclass(cls, Iterable) and cls.__module__ == "collections.abc"
 
 
-def annotation_name(annotation: object, /) -> str:
+def annotation_name(annotation: object) -> str:
     """An annotation as a refusal names it, as it is written: `Pos`, `dict[str, str]`, never with `typing.`."""
     if isinstance(annotation, type) and get_origin(annotation) is None:
         return annotation.__name__
@@ -771,7 +770,7 @@ _READABLE_FROM_TEXT: Final = (
     )
 
 
-def _is_plain_switch(parameter: inspect.Parameter, annotation: object, /) -> bool:
+def _is_plain_switch(parameter: inspect.Parameter, annotation: object) -> bool:
     """
     Whether a plain parameter (neither before `/` nor after `*`) is a flag: with `bool` in its annotation and a
     default it can only be a switch (`verbose: bool = False`), and is checked as one.
@@ -803,7 +802,7 @@ def function_label(fn: Callable[..., object]) -> str:
     return qualname.rsplit("<locals>.", 1)[-1]
 
 
-def describe_object(obj: object, /) -> str:
+def describe_object(obj: object) -> str:
     """
     An object as a message names it, never by its `repr` (which holds an address, so a message could not be asserted
     whole): `the class Deploy`, `an object of type int`.
@@ -819,7 +818,7 @@ class _Refused(NamedTuple):
     fix: str
 
 
-def _describe_refused_callable(obj: object, /) -> _Refused:
+def _describe_refused_callable(obj: object) -> _Refused:
     """A callable `Main` refuses, by its kind (`a lambda`, `the builtin print`), with the fix."""
     match obj:
         case FunctionType():

@@ -88,7 +88,7 @@ class KremyContext[RootT]:
     """
     __slots__ = ("_root",)
 
-    def __init__(self, root: RootT, /) -> None:
+    def __init__(self, root: RootT) -> None:
         self._root: RootT = root
         return
 
@@ -121,7 +121,7 @@ class KremyBase(Enforced, deep = True):
         return
 
 
-def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str, /) -> None:
+def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str) -> None:
     """
     Refuse class keywords a kind doesn't take, `Enforced`'s among them, with what it takes instead.
 
@@ -185,7 +185,7 @@ class CommandContainer[ParentT](KremyBase):
         return _context_of(self)
 
 
-def _context_of(instance: object, /) -> Any:
+def _context_of(instance: object) -> Any:
     """
     The context kremy attached to an object it made.
 
@@ -222,34 +222,34 @@ class Command[ParentT](CommandContainer[ParentT]):
     __slots__ = ()
 
 
-def is_command_class(cls: type, /) -> bool:
+def is_command_class(cls: type) -> bool:
     """Whether a class is a `Command` class (whose flags are a command's own)."""
     return issubclass(cls, Command)
 
 
-def class_name_keyword(cls: type, /) -> str | None:
+def class_name_keyword(cls: type) -> str | None:
     """The `name = ...` a group or command class gave itself, `None` when it gave none (a subclass inherits none)."""
     return vars(cls).get(_NAME)
 
 
-def plugins_keyword(cls: type, /) -> object:
+def plugins_keyword(cls: type) -> object:
     """The `plugins = ...` an app gave itself or its base app, as given (`Main` checks it); `None` when none did."""
     return getattr(cls, _PLUGINS, None)
 
 
-def own_doc(cls: type, /) -> str:
+def own_doc(cls: type) -> str:
     """A class's own docstring, cleaned, or empty: never its base's, nor the one dataclass writes."""
     import inspect
     return inspect.cleandoc(vars(cls).get(_DOC) or "")
 
 
-def attach(instance: object, root: object, /) -> None:
+def attach(instance: object, root: object) -> None:
     """Give an object kremy made its run-time state: `self.kremy`, its `root` the app (the app itself for the app)."""
     object.__setattr__(instance, _CONTEXT, KremyContext(root))
     return
 
 
-def declared_parent(cls: type, /) -> object | None:
+def declared_parent(cls: type) -> object | None:
     """
     The parent a group or command class names in its generic, as written: `App` for `CommandGroup[App]`, the text
     `"App"` (or a `ForwardRef`) for `CommandGroup["App"]`, resolved by `Main` when it builds (a class may be made

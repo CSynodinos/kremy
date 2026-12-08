@@ -89,7 +89,6 @@ class Plugin:
 def build_app_spec(
     app: type,
     items: Iterable[object] | None = None,
-    /,
     *,
     plugins: Iterable[Plugin] | None = None,
     ) -> AppSpec:
@@ -132,7 +131,7 @@ def _run_build_step[T](cls: type, step: Callable[[], T]) -> T:
         raise
 
 
-def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] | None, /) -> AppSpec:
+def _build(app: type, items: Iterable[object] | None, plugins: Iterable[Plugin] | None) -> AppSpec:
     """`build_app_spec`'s work, in `Main`'s order."""
     if plugins is None:
         group = _plugin_group(app)
@@ -251,7 +250,7 @@ def _shadowing_in(owner: type | Callable[..., object], shadowing: list[str]) -> 
     return next((name for name in shadowing if re.search(rf"\b{name}\b", used)), None)
 
 
-def _plugin_group(app: type, /) -> str:
+def _plugin_group(app: type) -> str:
     """
     The entry-point group an app's plugins are read from: `class App(BaseApp, plugins = "mycli")` gives
     `mycli.plugins`; empty when it names none.
@@ -273,7 +272,7 @@ def _plugin_group(app: type, /) -> str:
 
 # ── 1. resolving Main's list ──────────────────────────────────────────────────────────────────
 
-def _resolve_item_type(item: object, place: str, /) -> GroupClass | CommandClass:
+def _resolve_item_type(item: object, place: str) -> GroupClass | CommandClass:
     """
     A group or command class from an item of `Main`'s list or an entry point: a class as it is (a class is callable
     too, so this is asked first), anything else callable called once, with no arguments.
@@ -310,7 +309,7 @@ def _resolve_item_type(item: object, place: str, /) -> GroupClass | CommandClass
         )
 
 
-def _is_group_or_command_class(obj: object, /) -> bool:
+def _is_group_or_command_class(obj: object) -> bool:
     """Whether an object is a `CommandGroup` or a `Command` class."""
     return isinstance(obj, type) and issubclass(obj, (CommandGroup, Command))
 
@@ -321,7 +320,7 @@ def _is_group_or_command_class(obj: object, /) -> bool:
 _KREMY_BASES: Final = frozenset({*KremyBase.__mro__, BaseApp, CommandContainer, CommandGroup, Command})
 
 
-def _collect_cls_members(cls: type, kind: ClassKind, /) -> tuple[list[tuple[str, FunctionType]], frozenset[str]]:
+def _collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, FunctionType]], frozenset[str]]:
     """
     A class's public methods (its commands, in the order declared, its bases' first) and its private methods'
     names, every other member checked against the rules of its kind.
@@ -378,7 +377,7 @@ _CONTEXT_PAIRS: Final = (
     )
 
 
-def _check_context_pairs(label: str, members: dict[str, object], /) -> None:
+def _check_context_pairs(label: str, members: dict[str, object]) -> None:
     """
     Refuse half a context manager: kremy enters an object it makes, and leaves it when the command ends.
 
@@ -395,7 +394,7 @@ def _check_context_pairs(label: str, members: dict[str, object], /) -> None:
     return
 
 
-def _refuse_member(cls: type, name: str, value: object, /, *, kind: ClassKind) -> None:
+def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> None:
     """
     A public member that is neither a flag nor a command: refused, with the fix; a plain class inside is let be.
 
@@ -489,7 +488,7 @@ def _attribute_on_command(
         )
 
 
-def _class_layer(cls: type, /) -> LayerSpec:
+def _class_layer(cls: type) -> LayerSpec:
     """
     A class's flags (its public annotated attributes, every flag rule applied as for a keyword-only parameter) and
     the stand-in `validate_record` checks their values against.
@@ -548,7 +547,7 @@ def _class_layer(cls: type, /) -> LayerSpec:
     return LayerSpec(cls = cls, flags = tuple(flags), check = _flags_signature(cls, tuple(flags)))
 
 
-def _field_default(found: Field[Any], /) -> object:
+def _field_default(found: Field[Any]) -> object:
     """A field's default: its value, what its factory makes (made once, for the help and the check), or `REQUIRED`."""
     if found.default is not MISSING:
         return found.default
@@ -557,7 +556,7 @@ def _field_default(found: Field[Any], /) -> object:
     return REQUIRED
 
 
-def _flags_signature(cls: type, flags: tuple[Flag, ...], /) -> Callable[..., object]:
+def _flags_signature(cls: type, flags: tuple[Flag, ...]) -> Callable[..., object]:
     """
     A stand-in whose signature is a class's flags (keyword-only, with their defaults and annotations), named as the
     class: `validate_record` checks the values typed for the class against it as it checks a function's call, so a
@@ -580,18 +579,18 @@ def _flags_signature(cls: type, flags: tuple[Flag, ...], /) -> Callable[..., obj
     return check
 
 
-def _method_command(method: FunctionType, path: tuple[str, ...], layers: tuple[LayerSpec, ...], /) -> CommandSpec:
+def _method_command(method: FunctionType, path: tuple[str, ...], layers: tuple[LayerSpec, ...]) -> CommandSpec:
     """A method's command: its own spec, then the flags of every class along its path."""
     return _along_path(get_method_spec(method, command_sequence = path), layers)
 
 
-def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...], /) -> CommandSpec:
+def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...]) -> CommandSpec:
     """A command's spec with its path's classes: their flags after its own, the innermost first."""
     path_flags = tuple(flag for layer in reversed(layers) for flag in layer.flags)
     return replace(spec, flags = (*spec.flags, *path_flags), layers = layers)
 
 
-def _build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribution: str, /) -> GroupSpec:
+def _build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribution: str) -> GroupSpec:
     """
     A group: its flags, its methods as commands (each with the group's and the app's flags), its private names.
 
@@ -622,7 +621,7 @@ def _build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribu
         )
 
 
-def _command_class(cls: CommandClass, name: str, app_layer: LayerSpec, /) -> CommandSpec:
+def _command_class(cls: CommandClass, name: str, app_layer: LayerSpec) -> CommandSpec:
     """
     A command class: run by its `__call__`, whose signature is its inputs, read as a function's; its doc its class's
     docstring, whose `Args:` describe `__call__`'s parameters. It holds no flags: its attributes are private state.
@@ -663,7 +662,7 @@ def _command_class(cls: CommandClass, name: str, app_layer: LayerSpec, /) -> Com
     return _along_path(spec, (app_layer, layer))
 
 
-def _refuse_command_attributes(cls: type, /) -> None:
+def _refuse_command_attributes(cls: type) -> None:
     """
     Refuse a public annotated attribute on a `Command`, its own or a mixin's: a `Command` takes its inputs in
     `__call__`, so no inherited field can change what a word on the command line means.
@@ -691,7 +690,7 @@ def _refuse_command_attributes(cls: type, /) -> None:
     return
 
 
-def _hints_or_none(cls: type, /) -> dict[str, Any]:
+def _hints_or_none(cls: type) -> dict[str, Any]:
     """A class's annotations, resolved; none when one can't be (the class's own checks say so after)."""
     try:
         return get_type_hints(cls, include_extras = True)
@@ -699,7 +698,7 @@ def _hints_or_none(cls: type, /) -> dict[str, Any]:
         return {}
 
 
-def _class_command_name(cls: GroupClass | CommandClass, /) -> str:
+def _class_command_name(cls: GroupClass | CommandClass) -> str:
     """
     A group's or command class's name: its `name = ...`, else its class name in lower case (`DeployAll` is
     `deployall`), read by the flags' rules (`command_key`).
@@ -721,7 +720,7 @@ def _class_command_name(cls: GroupClass | CommandClass, /) -> str:
     return command_key(name)
 
 
-def _add_command_once(holder: type, owners: dict[str, str], name: str, what: str, /) -> None:
+def _add_command_once(holder: type, owners: dict[str, str], name: str, what: str) -> None:
     """
     Take a command name in a set (the app's, or a group's), refusing one already taken.
 
@@ -740,7 +739,7 @@ def _add_command_once(holder: type, owners: dict[str, str], name: str, what: str
     return
 
 
-def _check_parent(cls: GroupClass | CommandClass, app: type, /) -> None:
+def _check_parent(cls: GroupClass | CommandClass, app: type) -> None:
     """
     A group's or command class's parent, from its generic, against the app: a class the app is (or derives from), or
     a `Protocol` whose members the app has (read with `get_protocol_members`: no `@runtime_checkable` needed). A name written as text (`CommandGroup["App"]`) is
@@ -783,7 +782,7 @@ def _check_parent(cls: GroupClass | CommandClass, app: type, /) -> None:
 
 # ── 3. unique along every path ───────────────────────────────────────────────────────────────
 
-def _check_unique_along_path(spec: CommandSpec, /, *, plugin_labels: dict[type, str]) -> None:
+def _check_unique_along_path(spec: CommandSpec, *, plugin_labels: dict[type, str]) -> None:
     """
     Every name typed after a command means one thing: the app's flags, the group's, the command's own flags and its
     positionals typed by name, compared in their typed form.

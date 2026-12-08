@@ -109,7 +109,7 @@ class EnforcedProblem(TypedDict):
     ctx: NotRequired[dict[str, object]]
 
 
-def _problems_of(error: InvalidDataError, /) -> list[EnforcedProblem]:
+def _problems_of(error: InvalidDataError) -> list[EnforcedProblem]:
     """enforced's problems, typed by their shape."""
     return cast(list[EnforcedProblem], error.errors())
 
@@ -118,7 +118,7 @@ def _problems_of(error: InvalidDataError, /) -> list[EnforcedProblem]:
 type _Found = tuple[EnforcedProblem, LayerSpec | None, InvalidDataError]
 
 
-def bind_parameters(spec: CommandSpec, scanned: ScannedCommand, /) -> BoundCall:
+def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
     """
     Turn what was typed into the arguments of the command, through enforced.
 
@@ -159,7 +159,7 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand, /) -> BoundCall:
         )
 
 
-def check_layer_defaults(layer: LayerSpec, /) -> None:
+def check_layer_defaults(layer: LayerSpec) -> None:
     """
     Check a class's defaults once, when `Main` builds.
 
@@ -180,12 +180,12 @@ def check_layer_defaults(layer: LayerSpec, /) -> None:
     return
 
 
-def _problem_name(problem: EnforcedProblem, /) -> object:
+def _problem_name(problem: EnforcedProblem) -> object:
     """The parameter a problem is about, as `loc` names it, or `?`."""
     return problem["loc"][0] if problem.get("loc") else "?"
 
 
-def _validate_layer(layer: LayerSpec, scanned: ScannedCommand, /) -> dict[str, Any]:
+def _validate_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]:
     """
     The values typed for one class along the path, checked against its stand-in (its flags as a signature).
 
@@ -209,7 +209,7 @@ def _validate_layer(layer: LayerSpec, scanned: ScannedCommand, /) -> dict[str, A
     return dict(values)
 
 
-def _raise_problems(found: list[_Found], spec: CommandSpec, scanned: ScannedCommand, /) -> None:
+def _raise_problems(found: list[_Found], spec: CommandSpec, scanned: ScannedCommand) -> None:
     """
     enforced's problems, of every layer, as kremy reports them: a default its annotation refuses is the developer's;
     the rest every value typed wrong, at once, in the order of the parameters.
@@ -239,7 +239,7 @@ def _raise_problems(found: list[_Found], spec: CommandSpec, scanned: ScannedComm
     raise ValueProblems(tuple(value_problems), spec)
 
 
-def _target_has_self(spec: CommandSpec, /) -> bool:
+def _target_has_self(spec: CommandSpec) -> bool:
     """
     Whether the command's target takes `self` first: a method stored in its class, unbound. Its first parameter is
     then positional and neither a positional nor a flag of the command.
@@ -250,7 +250,7 @@ def _target_has_self(spec: CommandSpec, /) -> bool:
     return parameters[0].name not in {parameter.name for parameter in (*spec.positionals, *spec.flags)}
 
 
-def _record(spec: CommandSpec, /) -> dict[str, object]:
+def _record(spec: CommandSpec) -> dict[str, object]:
     """Each positional's and own flag's annotation by name, `Any` for an unannotated one (the text, unchecked)."""
     parameters: list[Positional | Flag] = [*spec.positionals, *_own_flags(spec)]
     return {
@@ -259,7 +259,7 @@ def _record(spec: CommandSpec, /) -> dict[str, object]:
         }
 
 
-def _record_spec(spec: CommandSpec, scanned: ScannedCommand, /, *, has_self: bool) -> dict[str, Any]:
+def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) -> dict[str, Any]:
     """
     What `validate_record` checks: the target, the record, the positionals and typed flags as text, and the options.
 
@@ -314,7 +314,7 @@ def _determine_flag_format(parameter: Positional | Flag, scanned: ScannedCommand
     return flag_forms[item] if item is not None and item < len(flag_forms) else flag_forms[0]
 
 
-def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned: ScannedCommand, /) -> ValueProblem | None:
+def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned: ScannedCommand) -> ValueProblem | None:
     """
     One of enforced's problems in terms of what was typed: `loc` read against the spec (`['tags', 1]` is the second
     `--tags`, `['rest', 1]` the second word of `*rest`).
@@ -352,17 +352,17 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
         )
 
 
-def _own_flags(spec: CommandSpec, /) -> tuple[Flag, ...]:
+def _own_flags(spec: CommandSpec) -> tuple[Flag, ...]:
     """The command's own flags: its keyword-only parameters (and plain switches), never a class's attribute."""
     return tuple(flag for flag in spec.flags if flag.of_class is None)
 
 
-def _parameter_order(spec: CommandSpec, /) -> dict[str, int]:
+def _parameter_order(spec: CommandSpec) -> dict[str, int]:
     """Each parameter's place: the positionals first, then the flags (keyword-only always come after)."""
     return {parameter.name: index for index, parameter in enumerate((*spec.positionals, *spec.flags))}
 
 
-def is_secret(annotation: object, /) -> bool:
+def is_secret(annotation: object) -> bool:
     """Whether an annotation is, or holds, a `SecretStr` (inside `Annotated`, a union, or a collection's items)."""
     if annotation is SecretStr or (isinstance(annotation, type) and issubclass(annotation, SecretStr)):
         return True

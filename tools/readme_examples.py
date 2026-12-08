@@ -49,7 +49,7 @@ class Block:
     marks: dict[str, str] = field(default_factory = dict)
 
 
-def blocks(text: str, /) -> list[Block]:
+def blocks(text: str) -> list[Block]:
     """Every fenced block, with the markers just before it (HTML lines between them are skipped)."""
     found: list[Block] = []
     lines = text.splitlines()
@@ -70,7 +70,7 @@ def blocks(text: str, /) -> list[Block]:
     return found
 
 
-def commands(block: Block, /) -> list[tuple[str, str]]:
+def commands(block: Block) -> list[tuple[str, str]]:
     """A ```console block's `$ command` lines, each with the output under it."""
     found: list[tuple[str, list[str]]] = []
     for line in block.source.splitlines():
@@ -98,7 +98,7 @@ class Outcome:
     failures: list[str] = field(default_factory = list)
 
 
-def run_readme(readme: Path = README, /, *, colours: bool = False) -> Outcome:
+def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
     """Every block, in order: the apps written, the distributions installed, the commands run."""
     outcome = Outcome()
     with tempfile.TemporaryDirectory() as folder:
@@ -133,7 +133,7 @@ def run_readme(readme: Path = README, /, *, colours: bool = False) -> Outcome:
     return outcome
 
 
-def _install(project: dict, site: Path, /) -> None:
+def _install(project: dict, site: Path) -> None:
     """A pyproject.toml's distribution, as pip leaves it: its metadata and entry points (its code is in the apps)."""
     name, version = project["project"]["name"], project["project"]["version"]
     info = site / f"{re.sub(r'[-.]+', '_', name)}-{version}.dist-info"
@@ -147,7 +147,7 @@ def _install(project: dict, site: Path, /) -> None:
         )
 
 
-def _run(command: str, apps: Path, site: Path, /, *, colour: bool) -> str:
+def _run(command: str, apps: Path, site: Path, *, colour: bool) -> str:
     """One `$ command`: `NAME=value` words set its environment, `python3 x.py` runs a script, `greet` the file."""
     words = shlex.split(command)
     env = {key: value for key, value in os.environ.items()
@@ -185,7 +185,7 @@ def _themes() -> dict[str, object]:
         }
 
 
-def svg(ran: list[Ran], theme: str, /) -> str:
+def svg(ran: list[Ran], theme: str) -> str:
     """A rendered block's commands and their coloured output, drawn by rich as a terminal window."""
     from rich.console import Console
     from rich.text import Text
@@ -216,19 +216,19 @@ _ONION_SHAPES = (
     )
 
 
-def _drawn_onion(drawn: str, /) -> str:
+def _drawn_onion(drawn: str) -> str:
     """
     The onion drawn as shapes, in place of its emoji: an SVG shown as an image (GitHub, an editor's preview) has no
     emoji font to fall back on, so the character would be drawn as nothing.
     """
-    def shapes(match: re.Match[str], /) -> str:
+    def shapes(match: re.Match[str]) -> str:
         x, y = float(match.group(1)), float(match.group(2))
         return f'<g transform="translate({x + 1:g} {y - 18:g}) scale(0.92)">{_ONION_SHAPES}</g>'
 
     return _ONION_TEXT.sub(shapes, drawn)
 
 
-def images(readme: Path = README, /) -> tuple[dict[Path, str], list[str]]:
+def images(readme: Path = README) -> tuple[dict[Path, str], list[str]]:
     """Every image the README asks for (path -> SVG), and what didn't print as the README says."""
     outcome = run_readme(readme, colours = True)
     by_name: dict[str, list[Ran]] = {}

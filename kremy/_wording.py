@@ -90,7 +90,7 @@ def _(value: list[object] | tuple[object, ...] | set[object] | frozenset[object]
     return ", ".join(word for item in items if (word := "" if isinstance(item, SecretStr) else value_wording(item)))
 
 
-def duration_wording(duration: timedelta, /) -> str:
+def duration_wording(duration: timedelta) -> str:
     """A duration as enforced reads one: `1d2h30m`, `90s` is `1m30s`, `1.5s`, `0s`; a negative one with its `-`."""
     sign = "-" if duration < timedelta(0) else ""
     duration = abs(duration)
@@ -110,7 +110,7 @@ def duration_wording(duration: timedelta, /) -> str:
 _COLLECTIONS: Final[tuple[type, ...]] = (list, tuple, set, frozenset)
 
 
-def printed_lines(result: object, target: Callable[..., object], /) -> Iterator[str]:
+def printed_lines(result: object, target: Callable[..., object]) -> Iterator[str]:
     """
     The lines a command's result is printed as, one at a time (a generator's as it yields them).
 
@@ -139,27 +139,27 @@ def printed_lines(result: object, target: Callable[..., object], /) -> Iterator[
         yield _line(item, label, f"returned a {kind} holding {_described(item)}")
 
 
-def _is_lines(value: object, /) -> bool:
+def _is_lines(value: object) -> bool:
     """Whether a result is printed one item per line: a list, tuple, set or generator."""
     return isinstance(value, (*_COLLECTIONS, GeneratorType))
 
 
-def _is_generator(value: object, /) -> bool:
+def _is_generator(value: object) -> bool:
     """Whether a result is a generator (its items printed as it yields them)."""
     return isinstance(value, GeneratorType)
 
 
-def _is_unordered(value: object, /) -> bool:
+def _is_unordered(value: object) -> bool:
     """Whether a result is a set, whose items are printed sorted (by their text), the same at every run."""
     return isinstance(value, (set, frozenset))
 
 
-def _is_collection(value: object, /) -> bool:
+def _is_collection(value: object) -> bool:
     """Whether a value is printed as several lines, or would be (a mapping): never one line of a collection."""
     return isinstance(value, (*_COLLECTIONS, GeneratorType, dict))
 
 
-def _line(value: object, label: str, what: str, /) -> str:
+def _line(value: object, label: str, what: str) -> str:
     """One value as a line: worded by kremy, else its own `__str__`."""
     if isinstance(value, WORDED):
         return value_wording(value) if not isinstance(value, str) else value
@@ -168,6 +168,6 @@ def _line(value: object, label: str, what: str, /) -> str:
     raise KremyDefinitionError(f"{label} {what}, which can't be printed: {REPR}")
 
 
-def _described(value: object, /) -> str:
+def _described(value: object) -> str:
     """A value as a refusal names it: `None`, `an object of type Report`, `the class Report`."""
     return "None" if value is None else describe_object(value)

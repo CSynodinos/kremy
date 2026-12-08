@@ -142,7 +142,6 @@ class UsageProblem(Exception):
 def scan_commandspec(
     spec: CommandSpec,
     argv: list[str],
-    /,
     *,
     elsewhere: dict[str, Flag | Positional] | None = None,
     ) -> ScannedCommand:
@@ -306,7 +305,7 @@ def _read_named(
     spellings = typed if typed != entry.form else _flag_spellings(entry)
     flag_forms.setdefault(entry.name, []).append(typed)
 
-    def problem(kind: ProblemKind, fix: str, /) -> UsageProblem:
+    def problem(kind: ProblemKind, fix: str) -> UsageProblem:
         return UsageProblem(
             kind = kind,
             word = word,
@@ -344,7 +343,7 @@ def _read_named(
     return index
 
 
-def _first_with_rest(problems: list[UsageProblem], /) -> UsageProblem:
+def _first_with_rest(problems: list[UsageProblem]) -> UsageProblem:
     """A line's first problem, carrying every one after it (`also`): the one to raise."""
     first = problems[0]
     first.also = tuple(problems[1:])
@@ -379,7 +378,7 @@ def _would_guess(
     return is_switch(meant) and index < len(words) and words[index] != "--" and not looks_like_flag(words[index])
 
 
-def _value_word_count(entry: Flag | Positional, value: str | None, words: list[str], index: int, /) -> int:
+def _value_word_count(entry: Flag | Positional, value: str | None, words: list[str], index: int) -> int:
     """
     How many words after a flag word are its value: none for a switch or a value after `=`, else the next word
     unless there is none or it looks like a flag.
@@ -389,7 +388,7 @@ def _value_word_count(entry: Flag | Positional, value: str | None, words: list[s
     return 1 if index < len(words) and not looks_like_flag(words[index]) else 0
 
 
-def _closest_name(word: str, candidates: Iterable[str], /) -> str:
+def _closest_name(word: str, candidates: Iterable[str]) -> str:
     """
     The candidate closest to a word typed, ignoring case (`CONFIG` finds `config`), or empty. The names stay
     case-sensitive: the match is a fix, never a second spelling.
@@ -414,7 +413,7 @@ _HELP: Final = ("--help", "-h")
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
 
 
-def flag_table(spec: Node, /) -> dict[str, Flag | Positional]:
+def flag_table(spec: Node) -> dict[str, Flag | Positional]:
     """
     Everything that can be typed by name, by its form (`--dry-run`, `--name`): every flag, and every positional that
     can be typed by name.
@@ -423,7 +422,7 @@ def flag_table(spec: Node, /) -> dict[str, Flag | Positional]:
     return {typed: entry for entry in (*named, *spec.flags) for typed in forms_of(entry)}
 
 
-def split_flag_word(word: str, /) -> tuple[str, str | None]:
+def split_flag_word(word: str) -> tuple[str, str | None]:
     """
     A flag word taken apart: its name in flag form, the dashes as typed (`--dry_run=x` is `("--dry-run", "x")`,
     `-n` is `("-n", None)`), and the value after `=`, if any (`--name=` gives the empty text).
@@ -433,17 +432,17 @@ def split_flag_word(word: str, /) -> tuple[str, str | None]:
     return f"{dashes}{without_trailing_underscore(name).replace('_', '-')}", (value if equals else None)
 
 
-def looks_like_flag(word: str, /) -> bool:
+def looks_like_flag(word: str) -> bool:
     """Whether a word is read as a flag: it starts with `-`, and is neither `-` alone nor like a negative number."""
     return word.startswith("-") and word != "-" and _NUMBER_LIKE.fullmatch(word) is None
 
 
-def is_switch(entry: Flag | Positional, /) -> bool:
+def is_switch(entry: Flag | Positional) -> bool:
     """Whether what a name was typed for takes no value. A positional typed by name always takes one."""
     return isinstance(entry, Flag) and entry.kind == "switch"
 
 
-def _flag_spellings(entry: Flag | Positional, /) -> str:
+def _flag_spellings(entry: Flag | Positional) -> str:
     """How a flag can be typed, for a fix: `--dry-run or --dry_run`, `--from or --from_`, `--verbose`, `-n`."""
     as_written = f"--{entry.name}"
     if len(entry.form) > 2 and as_written != entry.form:
@@ -451,13 +450,13 @@ def _flag_spellings(entry: Flag | Positional, /) -> str:
     return entry.form
 
 
-def _with_value(spelling: str, entry: Flag | Positional, word: str, /) -> str:
+def _with_value(spelling: str, entry: Flag | Positional, word: str) -> str:
     """A spelling with the value typed after `=` in `word` kept, unless the flag is a switch, which takes none."""
     _, equals, value = word.partition("=")
     return f"{spelling}={value}" if equals and not is_switch(entry) else spelling
 
 
-def _dash_count_fix(entry: Flag | Positional, word: str, /) -> str:
+def _dash_count_fix(entry: Flag | Positional, word: str) -> str:
     """
     The word to write for a flag typed with the wrong number of dashes, a value after `=` kept (`-region=eu` gives
     `--region=eu`), except for a switch, which takes none.
@@ -539,7 +538,6 @@ def _check_positional_count(
     spec: CommandSpec,
     positionals: list[str],
     named_positionals: dict[str, str],
-    /,
     ) -> None:
     """
     Refuse too few or too many words typed by place. They fill the positionals not typed by name, in order (Python
@@ -563,7 +561,7 @@ def _check_positional_count(
     return
 
 
-def scan_app(app: AppSpec, argv: list[str], /) -> ScannedCommand:
+def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
     """
     Read a class app's command line: the app's flags before the path, the path to a command, then the command's own
     words (`scan_commandspec`, with every flag of its path).
@@ -928,7 +926,7 @@ def _misplaced_flag(
     return _Skipped(problem, count)
 
 
-def _every_entry(app: AppSpec, /) -> dict[str, Flag | Positional]:
+def _every_entry(app: AppSpec) -> dict[str, Flag | Positional]:
     """Everything the app lets be typed by name anywhere, by form: the app's, every group's and every command's."""
     entries: dict[str, Flag | Positional] = {}
     for node in _every_node(app):
@@ -937,7 +935,7 @@ def _every_entry(app: AppSpec, /) -> dict[str, Flag | Positional]:
     return entries
 
 
-def _every_node(app: AppSpec, /) -> list[Node]:
+def _every_node(app: AppSpec) -> list[Node]:
     """The app, then each group and each command, in the order declared."""
     nodes: list[Node] = [app]
     for entry in app.commands.values():
@@ -947,7 +945,7 @@ def _every_node(app: AppSpec, /) -> list[Node]:
     return nodes
 
 
-def _owners_of(app: AppSpec, command: CommandSpec, word: str, /) -> tuple[str, ...]:
+def _owners_of(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
     """
     The groups and commands whose own flag a word names, when the command it was typed after has none of that name:
     `("deploy",)` for a group's flag, `("deploy run",)` for a command's. The app's are every command's, so never
@@ -963,7 +961,7 @@ def _owners_of(app: AppSpec, command: CommandSpec, word: str, /) -> tuple[str, .
     return tuple(dict.fromkeys(owners))
 
 
-def _own_entries(node: CommandSpec | GroupSpec, /) -> list[Flag | Positional]:
+def _own_entries(node: CommandSpec | GroupSpec) -> list[Flag | Positional]:
     """
     What a group or a command declares itself, typed by name: a group's attributes; a command's keyword-only
     parameters, its positionals typed by name, and a command class's attributes.
@@ -980,7 +978,7 @@ def _own_entries(node: CommandSpec | GroupSpec, /) -> list[Flag | Positional]:
         ]
 
 
-def _help_path(app: AppSpec, words: list[str], /) -> tuple[str, ...]:
+def _help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
     """
     How far the path goes on a line asking for help: every word that names the next group or command, flags (and
     their values) skipped, until a command is reached (`mycli deploy -h` is deploy's help). A word before the command

@@ -5,6 +5,30 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.2.1] - 2026-12-08
+
+### Fixed
+
+- **A value problem names the flag as it was typed:** `-t 0` gives `-t: "0" is not ...`, no longer `--times`. A
+  list's item is named by its own word's form (`-s x --sizes y`), the app's flags typed before the command too; a
+  flag that wasn't typed (`--token is required`) is named by its long form, as before.
+- **A return annotation is refused only when nothing it allows can be printed.** `-> str | dict[str, int]` builds,
+  and a `dict` it returns is refused when it comes (exit 1, with the same fix); `-> dict[str, int] | None` is still
+  refused when the app is built.
+- **A member named like a builtin that its class's annotations use is refused, with the fix.** `def list(self) ->
+  list[str]` made `list[str]` mean the method, and failed with Python's `TypeError: 'function' object is not
+  subscriptable`, from deep in kremy. Now: `Shelf.list is named like Python's list, ... Name it list_: it is still
+  typed list`. On Python 3.13 the class statement itself fails, before kremy sees it; the README's naming rule says
+  to write such a command with a trailing `_`.
+
+### Added
+
+- **The README shows how to name the app once** for several groups and commands (`StoreGroup = CommandGroup[Store]`),
+  and when to make that a base class of its own.
+- **The README shows `import kremy as km`** for those who keep kremy's names under one: the module then never reads
+  like `self.kremy`.
+- **The README's naming rule covers a command named like a builtin** (`def list_(self)` is `list`).
+
 ## [0.2.0] - 2026-12-08
 
 Three breaking changes, shipped together so that an app migrates once:
@@ -216,6 +240,7 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.2.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.1
 [0.2.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.0
 [0.1.3]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.3
 [0.1.2]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.2

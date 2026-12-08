@@ -240,10 +240,12 @@ def _check_shadowed_builtins(cls: type) -> None:
 
 def _shadowing_in(owner: type | Callable[..., object], shadowing: list[str]) -> str | None:
     """Which of the shadowing names an owner's annotations use, as their text shows; `None` when none is."""
+    if sys.version_info < (3, 14):
+        return None                                     # before 3.14 the class itself fails, before kremy reads it
+    import annotationlib
     try:
-        import annotationlib
         texts = annotationlib.get_annotations(owner, format = annotationlib.Format.STRING).values()
-    except (ImportError, TypeError, NameError):
+    except (TypeError, NameError):
         return None
     used = " ".join(str(text) for text in texts)
     return next((name for name in shadowing if re.search(rf"\b{name}\b", used)), None)

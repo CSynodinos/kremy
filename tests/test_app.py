@@ -688,7 +688,7 @@ def test_a_member_shadowing_a_builtin_its_annotations_use_is_refused() -> None:
         def type(cls) -> str:
             return "stock"
 
-        def low(self, *, kinds: type[int] = int) -> str:
+        def low(self, *, kinds: type[int] = int) -> str:   # pyright: ignore[reportGeneralTypeIssues]   (on purpose)
             return "low"
 
     assert refused(Shelf) == (

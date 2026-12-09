@@ -8,7 +8,7 @@ never before, so a command that runs never loads it.
 """
 from ._bind import is_secret
 from ._text_transform import words_of
-from ._wording import value_wording
+from ._wording import value_wording_maker
 from ._spec import (
     ARG_HEADINGS,
     REQUIRED,
@@ -690,7 +690,7 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
 def _class_wording(cls: type, *, short: bool, inner_wording: Callable[[object], str]) -> str:
     """A class the table doesn't word: an `Enum`'s values, a secret, a `TypeModel` or a `Transform` by what is typed."""
     if isinstance(cls, EnumType):
-        return ("|" if short else " | ").join(value_wording(member) for member in cls)
+        return ("|" if short else " | ").join(value_wording_maker(member) for member in cls)
     if is_secret(cls):
         return _TYPE_WORDS[SecretStr][0 if short else 1]
     if is_type_model(cls):
@@ -728,4 +728,4 @@ def default_wording(annotation: object, default: object) -> str:
     """
     if is_secret(annotation) or isinstance(default, SecretStr):
         return ""
-    return value_wording(default)
+    return value_wording_maker(default)

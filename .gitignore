@@ -22,3 +22,6 @@ out/
 
 # the site mkdocs builds (mkdocs.yml)
 site/
+coverage.xml
+.coverage
+htmlcov/

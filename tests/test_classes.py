@@ -82,6 +82,15 @@ def test_an_object_built_or_assigned_from_python_is_checked() -> None:
         app.port = "x"                                              # type: ignore[assignment]
 
 
+def test_an_attribute_given_in_code_is_never_parsed_from_text() -> None:
+    #* Only a value typed on the command line is parsed: in code, "8080" for an int is a mistake.
+    with pytest.raises(InvalidDataError):
+        App(token = "t", port = "8080")                             # type: ignore[arg-type]
+    app = App(token = "t")
+    with pytest.raises(InvalidDataError):
+        app.port = "8080"                                           # type: ignore[assignment]
+
+
 def test_a_command_method_is_checked_when_python_calls_it() -> None:
     deploy = Deploy()
     attach(deploy, App(token = "t"))

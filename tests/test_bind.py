@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
+from types import SimpleNamespace
 
 import pytest
 from enforced import InvalidDataError, Transform
@@ -389,7 +390,7 @@ def test_a_problem_about_the_call_itself_is_not_a_value_problem(monkeypatch: pyt
         monkeypatch.setattr(error, "errors", lambda: [{"type": "binding", "loc": [], "msg": "can't bind"}])
         raise error
 
-    monkeypatch.setattr(bind_module, "validate_record", broken)
+    monkeypatch.setattr(bind_module, "_DeepLaxValidator", SimpleNamespace(validate_record = broken))
 
     def command(n: int, /) -> None: ...
 

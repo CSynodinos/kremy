@@ -39,6 +39,12 @@ def test_import_kremy_loads_no_rich() -> None:
     assert (done.returncode, done.stdout) == (0, "[]\n")
 
 
+def test_import_kremy_loads_no_test_runner() -> None:
+    code = "import sys, kremy; print('kremy.testing' in sys.modules)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
+    assert (done.returncode, done.stdout) == (0, "False\n")
+
+
 def test_a_command_that_runs_loads_no_rich(tmp_path: Path) -> None:
     assert _run(tmp_path, "Ana", "2") == (0, "Hello Ana Hello Ana\n", "loaded: -")
 

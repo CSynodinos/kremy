@@ -30,7 +30,8 @@ def test_every_command_prints_what_the_readme_says(made: tuple[dict[Path, str], 
 def test_the_readme_runs_its_examples() -> None:
     found = examples.blocks(examples.README.read_text(encoding = "utf-8"))
     assert sum(len(examples.commands(block)) for block in found if block.kind == "console") >= 15
-    assert all("file" in block.marks or "not run" in block.marks for block in found if block.kind == "python")
+    assert all({"file", "test", "not run"} & block.marks.keys() for block in found if block.kind == "python")
+    assert any("test" in block.marks for block in found), "the test runner's example is never run"
 
 
 def test_the_images_are_what_the_examples_print(made: tuple[dict[Path, str], list[str]]) -> None:
@@ -58,3 +59,15 @@ def test_a_wrong_output_is_caught(tmp_path: Path) -> None:
     assert len(failures) == 2
     assert any(failure.startswith("README line 17: a python block needs") for failure in failures)
     assert any("--- the README says:\nhello\n--- it prints:\nhi" in failure for failure in failures)
+
+
+def test_a_failing_test_is_caught(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "<!-- test: test_x.py -->\n```python\ndef test_ok():\n    pass\n\n\ndef test_bad():\n    assert 1 == 2\n```\n",
+        encoding = "utf-8",
+        )
+    [failure] = examples.run_readme(readme).failures
+    assert failure.startswith("README line 3: test_x.py fails\ntest_bad:\nTraceback (most recent call last):\n")
+    assert failure.endswith("\nAssertionError")
+    assert "test_ok" not in failure

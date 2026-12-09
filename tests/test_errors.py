@@ -24,6 +24,7 @@ from enforced import Check
 from enforced.data_types import Email, Port, PositiveInt, SecretStr
 
 from kremy import Main
+from kremy.testing import Runner, plain_text
 from kremy._bind import ValueProblems, bind_parameters
 from kremy._errors import (
     ErrorDisplay,
@@ -583,22 +584,28 @@ def test_a_fix_line_wider_than_the_box_goes_under_it_whole() -> None:
         )
 
 
-def test_through_main_on_stderr_with_exit_2(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    ) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
+def test_through_main_on_stderr_with_exit_2(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setenv("COLUMNS", "200")
-    monkeypatch.delenv("FORCE_COLOR", raising = False)
-    monkeypatch.delenv("TTY_COMPATIBLE", raising = False)
-    assert Main(greet)(["Ana", "--lod"]) == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert err.splitlines()[:2] == [
+    result = Runner(Main(greet), program = "app.py").invoke(["Ana", "--lod"], width = 200)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert result.stderr.splitlines()[:2] == [
         "error: --lod is not a flag of app.py",
         "write: python3 app.py Ana --loud",
         ]
+
+
+def test_through_main_boxed_on_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    result = Runner(Main(greet), program = "app.py").invoke(["Ana", "--lod"], terminal = True, width = 70)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert plain_text(result.stderr) == (
+        "╭─ Error ────────────────────────────────────────────────────────────╮\n"
+        "│ --lod is not a flag of app.py                                      │\n"
+        "│ write: python3 app.py Ana --loud                                   │\n"
+        "╰────────────────────────────────────────────────────────────────────╯\n"
+        "\N{ONION} usage: python3 app.py <name: text> [<times: int>] [flags]\n"
+        "\N{ONION} see: python3 app.py --help\n"
+        )
 
 
 #* Nothing of the stand-ins: no kind's code name, no Python type, no capitals for a positional.

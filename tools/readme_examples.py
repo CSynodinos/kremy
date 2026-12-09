@@ -6,7 +6,9 @@ The README's fenced blocks, in order, after a marker (an HTML comment, which Git
 
     <!-- file: greet -->         the ```python block after it is written to that file, an app run by the
                                 ```console blocks below it (a name without .py is shown as an installed script)
-    <!-- not run -->            the ```python block after it is only compiled (a fragment, a test)
+    <!-- not run -->            the ```python block after it is only compiled (a fragment)
+    <!-- test: test_x.py -->    the ```python block after it is written to that file, and each of its `test_`
+                                functions called, in a fresh interpreter: one that fails is a failure
     <!-- install -->            the ```toml block after it, a pyproject.toml, is installed as its distribution: its
                                 name, version and entry points, so a plugin is found as pip would leave it
     <!-- render: NAME -->       the ```console block after it is also drawn, coloured, as on a terminal:
@@ -115,8 +117,15 @@ def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
                     continue
                 if "file" in block.marks:
                     (apps / block.marks["file"]).write_text(block.source + "\n", encoding = "utf-8")
+                elif "test" in block.marks:
+                    (apps / block.marks["test"]).write_text(block.source + "\n", encoding = "utf-8")
+                    failed = _run_tests(block.marks["test"], apps, site)
+                    if failed:
+                        outcome.failures.append(f"{where}: {block.marks['test']} fails\n{failed}")
                 elif "not run" not in block.marks:
-                    outcome.failures.append(f"{where}: a python block needs <!-- file: NAME --> or <!-- not run -->")
+                    outcome.failures.append(
+                        f"{where}: a python block needs <!-- file: NAME -->, <!-- test: NAME --> or <!-- not run -->"
+                        )
             elif block.kind == "toml" and "install" in block.marks:
                 _install(tomllib.loads(block.source), site)
             elif block.kind == "console":
@@ -131,6 +140,39 @@ def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
                             )
                     outcome.ran.append(ran)
     return outcome
+
+
+#* Each `test_` function of the module, called: no pytest, since a test of a kremy app needs no fixture.
+_CALL_TESTS = """
+import importlib, sys, traceback
+module = importlib.import_module(sys.argv[1])
+failed = 0
+for name, test in vars(module).items():
+    if name.startswith("test_") and callable(test):
+        try:
+            test()
+        except Exception:
+            failed += 1
+            print(f"{name}:", traceback.format_exc(), sep = "\\n")
+sys.exit(1 if failed else 0)
+"""
+
+
+def _run_tests(file: str, apps: Path, site: Path) -> str:
+    """A test module's `test_` functions, called in a fresh interpreter: what failed, or nothing."""
+    env = {key: value for key, value in os.environ.items() if key not in ("FORCE_COLOR", "NO_COLOR", "KREMY_DEBUG")}
+    env |= {"PYTHONPATH": os.pathsep.join([str(apps), str(site)]), "PYTHONIOENCODING": "utf-8"}
+    done = subprocess.run(
+        [sys.executable, "-c", _CALL_TESTS, file.removesuffix(".py")],
+        cwd = apps,
+        env = env,
+        stdout = subprocess.PIPE,
+        stderr = subprocess.STDOUT,
+        text = True,
+        encoding = "utf-8",
+        timeout = 60,
+        )
+    return "" if done.returncode == 0 else done.stdout.rstrip()
 
 
 def _install(project: dict, site: Path) -> None:

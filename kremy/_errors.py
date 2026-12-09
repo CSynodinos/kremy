@@ -10,6 +10,7 @@ something went wrong, so a command that runs never pays for either.
 from ._bind import ValueProblem, ValueProblems
 from ._entrypoint import program_word
 from ._failures import Fail, UsageError
+from ._text_transform import Words
 from ._help import (
     KEPT_SPACE,
     ONION,
@@ -44,7 +45,7 @@ from ._spec import (
     )
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Annotated, Any, Final, get_args, get_origin
 from enforced import dispatch
 import re
 import shlex
@@ -72,6 +73,7 @@ _STYLE_SEE: Final = "bold cyan"
 #* A refusal's name, and where the refused definition is.
 _STYLE_REFUSAL: Final = "bold red"
 _STYLE_PLACE: Final = "dim"
+_STYLE_CHANGED: Final = "bold"                          # added to a fix line's own styles: the words it corrected
 
 
 @dataclass(frozen = True, slots = True)
@@ -84,9 +86,11 @@ class ErrorLine:
             no Python type, positionals as the help names them.
         fix (str): The whole command line to write, quoted for the shell, a placeholder (`<name>`) where the value is
             the user's to choose; empty when there is nothing to offer. Shown as `write: ...` under the sentence.
+        typed (str): The line as typed, quoted as `fix` is: what `fix` changes in it is drawn bold.
     """
     text: str
     fix: str = ""
+    typed: str = field(default = "", compare = False)
 
 
 @dataclass(frozen = True, slots = True)
@@ -130,9 +134,12 @@ class ErrorDisplay:
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
 
-        def written(fix: str) -> Text:
+        def written(problem: ErrorLine) -> Text:
             #* A fix line is never wrapped where it can be helped: it is copied whole, by a person or a log tool.
-            return Text.assemble(("write:", _STYLE_WRITE), " ", style_line(fix))
+            line = style_line(problem.fix)
+            for start, end in changed_words(problem.typed, problem.fix):
+                line.stylize(_STYLE_CHANGED, start, end)        # what was corrected (`report` for `reprt`)
+            return Text.assemble(("write:", _STYLE_WRITE), " ", line)
 
         def sentence(text: str) -> str:
             #* A quoted name ("mycli deploy run") is never split by a wrap: it is read, and searched for, whole.
@@ -146,7 +153,7 @@ class ErrorDisplay:
             for problem in self.problems:
                 lines.append(Text(sentence(problem.text)))
                 if problem.fix and inside:
-                    lines.append(written(problem.fix))
+                    lines.append(written(problem))
             console.print(
                 Panel(
                     renderable = Group(*lines),
@@ -159,12 +166,12 @@ class ErrorDisplay:
                 )
             for problem in self.problems:
                 if problem.fix and not inside:
-                    console.print(written(problem.fix), soft_wrap = True)
+                    console.print(written(problem), soft_wrap = True)
         else:
             for problem in self.problems:
                 console.print(Text.assemble(("error:", _STYLE_ERROR), " ", sentence(problem.text)))
                 if problem.fix:
-                    console.print(written(problem.fix), soft_wrap = True)
+                    console.print(written(problem), soft_wrap = True)
         #* The width decides, as in the help: every flag while the line fits, else [flags].
         usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
         console.print(usage_grid(usage, terminal = terminal))
@@ -338,7 +345,8 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
             if words is not None and _reads_clean(ctx, words):
                 combined = _shell_line(ctx, words)
         lines = tuple(
-            ErrorLine(text, combined if position == len(worded) - 1 else "")
+            ErrorLine(text, combined, _shell_line(ctx, list(ctx.argv))) if position == len(worded) - 1 and combined
+            else ErrorLine(text)
             for position, (text, _) in enumerate(worded)
             )
     return _error_display(problems = lines, spec = problems[-1].spec, ctx = ctx)
@@ -408,7 +416,7 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
         words = _apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
     if words is None or not _reads_clean(ctx, words):
         return ErrorLine(text)
-    return ErrorLine(text, _shell_line(ctx, words))
+    return ErrorLine(text, _shell_line(ctx, words), _shell_line(ctx, list(ctx.argv)))
 
 
 class Placeholder(str):
@@ -662,6 +670,26 @@ def _index_of(ctx: RunContext, word: str, start: int = 0) -> int:
     return len(ctx.argv)
 
 
+def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:
+    """
+    Where a fix line differs from the line typed: the spans of its words (as split at spaces) that replace or add to
+    the words typed, compared in order (`report` in `app report --help` for `app reprt --help`; of words moved, one
+    side). None when nothing was typed to compare with.
+    """
+    from difflib import SequenceMatcher
+
+    if not typed:
+        return []
+    spans = [match.span() for match in re.finditer(r"\S+", fix)]
+    words = [fix[start:end] for start, end in spans]
+    matcher = SequenceMatcher(a = typed.split(), b = words, autojunk = False)
+    return [
+        spans[index]
+        for tag, _, _, first, last in matcher.get_opcodes() if tag in ("replace", "insert")
+        for index in range(first, last)
+        ]
+
+
 def _shell_line(ctx: RunContext, words: list[str]) -> str:
     """The program, then the words quoted for the shell (`_shell_join`)."""
     joined = _shell_join(words)
@@ -740,6 +768,11 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     match problem.kind:
         case "type":
             sentence = f"{head}: {typed} is not {_as_a(wording)}"
+            if (reason := _refusal_of(annotation, problem.text)) is not None:
+                sentence = f"{sentence}: {reason}"          # a checked path's own reason (`it is a folder`)
+        case "invalid" if problem.reason.startswith("failed check ") and _has_words(annotation):
+            #* A check's own source (`failed check x > 0`) is no reason for a user: the type's wording says it.
+            sentence = f"{head}: {typed} is not {_as_a(wording)}"
         case "invalid":
             sentence = f"{head}: {typed} is not {_as_a(wording)}: {_reason_after_verdict(problem.reason)}"
         case "missing":
@@ -749,6 +782,36 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
     return ErrorLine(f"{sentence} {hint}" if hint else sentence)
+
+
+def _refusal_of(annotation: object, text: str | None) -> str | None:
+    """
+    The reason a type that checks what it is made of refused the text (`kremy.models`' paths: `it is a folder`), read
+    by asking it again: enforced reports only that the text made none. `None` when no such type is in the annotation,
+    or more than one is (which refused is unknown), or nothing was typed.
+    """
+    if text is None:
+        return None
+    found = _refusing_types(annotation)
+    if len(found) != 1:
+        return None
+    return found[0].__kremy_refusal__(text)
+
+
+def _has_words(annotation: object) -> bool:
+    """Whether an annotation is worded by a `Words` in its metadata (`kremy.models.PositiveInt`), through a union."""
+    if get_origin(annotation) is Annotated:
+        return any(isinstance(item, Words) for item in get_args(annotation)[1:])
+    return any(_has_words(member) for member in get_args(annotation))
+
+
+def _refusing_types(annotation: object) -> list[Any]:
+    """The classes with a `__kremy_refusal__` in an annotation: through `Annotated`, a union and a collection's items."""
+    if isinstance(annotation, type):
+        return [annotation] if hasattr(annotation, "__kremy_refusal__") else []
+    if get_origin(annotation) is Annotated:
+        return _refusing_types(get_args(annotation)[0])
+    return [found for member in get_args(annotation) for found in _refusing_types(member)]
 
 
 def _reason_after_verdict(reason: str) -> str:
@@ -769,7 +832,7 @@ def _as_a(wording: str) -> str:
     """
     if " | " in wording:
         return f"one of {wording}"
-    if wording.startswith(("a ", "an ")) or wording in ("text", "secret text"):
+    if wording.startswith(("a ", "an ", "text ", "text,")) or wording in ("text", "secret text"):
         return wording
     return f"{'an' if wording[:1].lower() in 'aeiou' else 'a'} {wording}"
 

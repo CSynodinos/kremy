@@ -4,12 +4,15 @@
 own: `error:`, the usage line, `see:`, exit 2.
 """
 from datetime import date
+from typing import Any
 import sys
 
 import pytest
+from enforced import InvalidDataError
 
 from kremy import BaseApp, Command, CommandGroup, Fail, Main, UsageError, flag
 from kremy._errors import FailDisplay
+from kremy.testing import Runner
 
 
 @pytest.fixture(autouse = True)
@@ -18,10 +21,9 @@ def _program(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KREMY_DEBUG", raising = False)
 
 
-def run(cli: Main, argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
-    code = cli(argv)
-    out, err = capsys.readouterr()
-    return code, out, err
+def run(cli: Main, argv: list[str]) -> tuple[int, str, str]:
+    result = Runner(cli, program = "app.py").invoke(argv)
+    return result.exit_code, result.stdout, result.stderr
 
 
 def deploy(release: str, /) -> str:
@@ -38,21 +40,21 @@ def report(*, since: date, until: date) -> str:
     return f"{since} to {until}"
 
 
-def test_fail_is_its_message_and_1(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(Main(deploy), ["v9"], capsys) == (1, "", "error: release v9 not found\n")
-    assert run(Main(deploy), ["v1.4"], capsys) == (0, "deployed v1.4\n", "")
+def test_fail_is_its_message_and_1() -> None:
+    assert run(Main(deploy), ["v9"]) == (1, "", "error: release v9 not found\n")
+    assert run(Main(deploy), ["v1.4"]) == (0, "deployed v1.4\n", "")
 
 
-def test_fail_with_debug_shows_its_traceback(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fail_with_debug_shows_its_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KREMY_DEBUG", "1")
-    code, out, err = run(Main(deploy), ["v9"], capsys)
+    code, out, err = run(Main(deploy), ["v9"])
     assert (code, out) == (1, "")
     assert err.startswith("error: release v9 not found\n\nTraceback (most recent call last):\n")
     assert err.endswith("kremy.Fail: release v9 not found\n")
 
 
-def test_usage_error_is_worded_as_kremy_s_own(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(Main(report), ["--since", "2026-12-07", "--until", "2026-12-01"], capsys) == (
+def test_usage_error_is_worded_as_kremy_s_own() -> None:
+    assert run(Main(report), ["--since", "2026-12-07", "--until", "2026-12-01"]) == (
         2,
         "",
         "error: --since is after --until: swap them\n"
@@ -66,8 +68,8 @@ async def wait(seconds: int, /) -> None:
     raise Fail(f"won't wait {seconds}s")
 
 
-def test_fail_from_an_async_command(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(Main(wait), ["3"], capsys) == (1, "", "error: won't wait 3s\n")
+def test_fail_from_an_async_command() -> None:
+    assert run(Main(wait), ["3"]) == (1, "", "error: won't wait 3s\n")
 
 
 class App(BaseApp):
@@ -84,10 +86,10 @@ class Report(Command[App]):
         raise UsageError("--since is after --until: swap them")
 
 
-def test_a_class_app_fails_and_refuses_too(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_class_app_fails_and_refuses_too() -> None:
     cli = Main(App, [Deploy, Report])
-    assert run(cli, ["deploy", "run", "v9"], capsys) == (1, "", "error: release v9 not found\n")
-    assert run(cli, ["report", "--since", "2026-12-07", "--until", "2026-12-01"], capsys) == (
+    assert run(cli, ["deploy", "run", "v9"]) == (1, "", "error: release v9 not found\n")
+    assert run(cli, ["report", "--since", "2026-12-07", "--until", "2026-12-01"]) == (
         2,
         "",
         "error: --since is after --until: swap them\n"
@@ -108,3 +110,30 @@ def test_a_fail_s_box_on_a_terminal() -> None:
 def test_fail_and_usage_error_are_kremy_s() -> None:
     assert (Fail.__module__, UsageError.__module__) == ("kremy", "kremy")
     assert Fail("x").message == "x" and isinstance(UsageError("y"), Exception)
+
+
+# ── what the app passes in: enforced checks the message ───────────────────────────────────────
+
+@pytest.mark.parametrize("kind", [Fail, UsageError])
+@pytest.mark.parametrize("message", [3, None, ["a"], "", "   "])
+def test_a_failure_s_message_is_non_empty_text(kind: type[Exception], message: Any) -> None:
+    with pytest.raises(InvalidDataError) as caught:
+        kind(message)
+    assert "message" in str(caught.value) and kind.__name__ in str(caught.value)
+
+
+@pytest.mark.parametrize("kind", [Fail, UsageError])
+def test_a_failure_still_carries_its_message_and_pickles(kind: type[Fail | UsageError]) -> None:
+    import pickle
+
+    failure = pickle.loads(pickle.dumps(kind("release v9 not found")))
+    assert (type(failure), failure.message, str(failure)) == (kind, "release v9 not found", "release v9 not found")
+
+
+def test_a_command_that_raises_a_failure_with_no_text_is_the_app_s_bug(capsys: pytest.CaptureFixture[str]) -> None:
+    def deploy() -> str:
+        raise Fail("")
+
+    assert Main(deploy)([]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "InvalidDataError" in err and not err.startswith("error:")

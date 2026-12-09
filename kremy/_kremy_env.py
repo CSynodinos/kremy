@@ -27,7 +27,7 @@ class KremyEnv(StrEnum):
     DEBUG = "KREMY_DEBUG"
 
 
-def env_flag(variable: KremyEnv, /) -> bool:
+def env_flag(variable: KremyEnv) -> bool:
     """
     Whether a variable that is a switch is on: its value in enforced's eight bool spellings (`1`, `true`, `yes`,
     ...), unset or empty off.

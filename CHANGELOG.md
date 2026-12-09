@@ -5,6 +5,62 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.3.0] - Unreleased
+
+### Added
+
+- **A test runner, `kremy.testing`.** `Runner(Main(app)).invoke(["deploy", "run", "v1.4"])` runs a command line in
+  the test's process and returns a `Result`: `exit_code`, `stdout`, `stderr`, and `output` (both, in the order
+  written). For the run, the streams, `stdin` (`stdin = "..."`), the environment (`env = {...}`, `None` removes a
+  variable) and the program's name (`program = "app"`, what messages call it) are its own, and are put back after,
+  whatever happened. A run is a pipe, plain text, unless `terminal = True` (`width = 80`): boxed and coloured, the
+  colours taken out by `kremy.testing.plain_text(t)`. `sys.exit(n)` in the app is the code `n`. No test framework
+  needed; not thread-safe. Its arguments are checked by enforced (`InvalidDataError`). `import kremy` doesn't load it.
+  The README's "Testing an app" shows it, and its example is run by the README's tests.
+
+- **A `dict` flag, typed as `KEY=VALUE` pairs.** `def deploy(*, env: dict[str, str] = {}, limit: dict[str, int] = {})`
+  is typed `--env REGION=eu --env DEBUG= --limit cpu=2`: repeated, one pair a word, split at the first `=` (a value may
+  hold `=`, or be empty), the dict in the order typed. Keys are text (`dict[int, str]` is refused when the app is
+  built); the value is read through enforced as any value is (`dict[str, int]`, `dict[str, timedelta]`), text for a
+  bare `dict`; a value that is a collection, a type no text makes, `Mapping`, `defaultdict` and a `dict` that is not a
+  flag (a positional, `*args`) are refused with their fix. New usage problems, each with its fix line: `--env needs
+  KEY=VALUE: "REGION" has no =`, `--env needs a key before the =: "=eu"`, `--env gives A twice: type it once`. A
+  value problem names its key, in the form typed (`--limit cpu: "x" is not an int`). The help: `[--env <KEY=VALUE>]...`
+  and `repeatable KEY=VALUE` (`KEY=int` for a typed value), a default shown as typed (`A=1, B=2`). Works on an
+  app's and a group's flags too, with `short`. Before this, a `dict` flag was refused as a type no text makes.
+
+### Changed
+
+- **The entry points code calls are checked by enforced.** A wrong argument is now an `InvalidDataError` at the call
+  (naming the parameter and what was expected), where it was accepted silently or crashed deep inside with a Python
+  error: `cli("Ana")` (a text was split into letters) and `cli(["Ana", 3])` (`'int' object has no attribute
+  'startswith'`); `Main(App, Deploy)` (`'type' object is not iterable`); `from_distribution(3)` (a `TypeError` when
+  `--version` was typed); `raise Fail(3)` (a `TypeError` while the error was drawn); `flag(short = 5)` (`object of type
+  'int' has no len()`) and `flag(default_factory = 3)` (when the first object was made). What changes for working
+  code: `Main`'s list is a list (a tuple is refused: it was accepted); a `Fail` or `UsageError` message, and a
+  distribution's name, are non-empty text (`Fail("")` printed a bare `error:`); `flag(short = None)` is refused, and
+  `flag(default_factory = None)` means no factory. What describes the app, and so what a terminal shows, is still
+  kremy's own `KremyDefinitionError`, with its fix: the app, the version, the items of `Main`'s list, the class keywords.
+- **A class's `name = ...` that isn't text is refused with `KremyDefinitionError`,** as `plugins = ...` is
+  (`G: name = an object of type int must be the command as typed, in text: name = "make"`); it was a `TypeError`
+  from a regular expression.
+- **Requires enforced 0.3.0** (was 0.2.3). A `TextTransform`'s `transform` that returns a number of another kind is
+  converted as a return value is: `10` for a `TextTransform[float]` is held as `10.0`, where it was refused as the
+  app's bug. Text is still never parsed: `"10"` for a `TextTransform[int]` is refused. A `transform` that returns the
+  wrong type is refused through enforced's documented hook (`Transform.wrong_output`), whether the value is made
+  directly, by a command or as an item of a list.
+- **Breaking: a `TextTransform` is written with enforced's own hook, `transform`, as `Transform` is; `parse` is gone.**
+  Rename `def parse(cls, text)` to `def transform(cls, raw)`. The refusals name it: `Workers.transform returned an
+  object of type str, and Workers is a TextTransform[int]: make transform return its int, ...`, and `Workers has no
+  transform, which makes it from the word typed: ...`. (`parse` only stood in front of an internal hook enforced now
+  has a documented one for.)
+
+- **Internal: the `/` that did nothing is gone from every function of the library and its tools** (209 of them, most
+  of one parameter). A `/` is kept only where it means something: an app's own command signature, where it is a
+  positional typed by place only. No behaviour changes; a parameter that could only be given by place (`Main(app,
+  commands)`, `run(...)`, `from_distribution(name)`, `Fail(message)`, `UsageError(message)`) may now also be given by
+  name. A test fails on a new one in `kremy/` or `tools/`.
+
 ## [0.2.1] - 2026-12-08
 
 ### Fixed
@@ -240,6 +296,7 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.3.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.3.0
 [0.2.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.1
 [0.2.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.0
 [0.1.3]: https://github.com/CSynodinos/kremy/releases/tag/v0.1.3

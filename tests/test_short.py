@@ -12,6 +12,7 @@ from enforced import Check
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._help import get_help_display
 from kremy._spec import get_function_spec
+from kremy.testing import Runner
 
 
 @pytest.fixture(autouse = True)
@@ -41,17 +42,16 @@ def person(name: Annotated[str, flag(short = "n")], *, polite: bool = False) -> 
     return f"{'Dear ' if polite else ''}{name}"
 
 
-def run(cli: Main, argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
-    code = cli(argv)
-    out, err = capsys.readouterr()
-    return code, out, err
+def run(cli: Main, argv: list[str]) -> tuple[int, str, str]:
+    result = Runner(cli, program = "app").invoke(argv)
+    return result.exit_code, result.stdout, result.stderr
 
 
-def test_a_short_name_is_typed_as_the_long_one(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_short_name_is_typed_as_the_long_one() -> None:
     cli = Main(greet)
-    assert run(cli, ["Ana", "-l", "-t", "2"], capsys) == (0, "HELLO ANA HELLO ANA\n", "")
-    assert run(cli, ["Ana", "--loud", "--times=2"], capsys) == (0, "HELLO ANA HELLO ANA\n", "")
-    assert run(Main(person), ["-n", "Ana", "--polite"], capsys) == (0, "Dear Ana\n", "")
+    assert run(cli, ["Ana", "-l", "-t", "2"]) == (0, "HELLO ANA HELLO ANA\n", "")
+    assert run(cli, ["Ana", "--loud", "--times=2"]) == (0, "HELLO ANA HELLO ANA\n", "")
+    assert run(Main(person), ["-n", "Ana", "--polite"]) == (0, "Dear Ana\n", "")
 
 
 def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
@@ -62,8 +62,8 @@ def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
     assert str(times.annotation).startswith("typing.Annotated[int, ")          # the check kept, the marker gone
 
 
-def test_the_check_still_applies(capsys: pytest.CaptureFixture[str]) -> None:
-    code, _, err = run(Main(greet), ["Ana", "-t", "0"], capsys)
+def test_the_check_still_applies() -> None:
+    code, _, err = run(Main(greet), ["Ana", "-t", "0"])
     assert (code, err.splitlines()[0]) == (2, 'error: -t: "0" is not an int: failed check n > 0')
 
 
@@ -82,8 +82,8 @@ def test_the_help_shows_both() -> None:
     (["Ana", "-t5"], "error: -t5: a flag's value is a word of its own\nwrite: app Ana -t 5"),
     (["Ana", "-l", "--loud"], "error: --loud is given twice: type it once"),
     ])
-def test_a_mistake_s_fix_keeps_the_form_typed(argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]) -> None:
-    code, _, err = run(Main(greet), argv, capsys)
+def test_a_mistake_s_fix_keeps_the_form_typed(argv: list[str], expected: str) -> None:
+    code, _, err = run(Main(greet), argv)
     assert code == 2
     assert "\n".join(err.splitlines()[:len(expected.splitlines())]) == expected
 
@@ -99,11 +99,11 @@ class Deploy(CommandGroup[App]):
         return f"{tag} {self.region} verbose={self.kremy.root.verbose} dry={dry_run}"
 
 
-def test_a_class_app_s_short_names(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_class_app_s_short_names() -> None:
     cli = Main(App, [Deploy])
-    assert run(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"], capsys) == (0, "v1 us verbose=True dry=True\n", "")
-    assert run(cli, ["deploy", "run", "v1", "-v"], capsys) == (0, "v1 eu verbose=True dry=False\n", "")
-    code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"], capsys)
+    assert run(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"]) == (0, "v1 us verbose=True dry=True\n", "")
+    assert run(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
+    code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"])
     assert (code, err.splitlines()[0]) == (2, "error: --verbose is given twice: type it once")
     rows = get_help_display(cli._app.node(("deploy", "run")), program = "app")            # pyright: ignore[reportPrivateUsage, reportOptionalMemberAccess]
     assert [row.name for row in rows.flags] == ["-d, --dry-run"]
@@ -180,21 +180,20 @@ class Stock(CommandGroup[Shop]):
 def test_a_value_problem_names_the_form_typed(
     argv: list[str],
     expected: list[str],
-    capsys: pytest.CaptureFixture[str],
     ) -> None:
-    code, _, err = run(Main(Shop, [Stock]), argv, capsys)
+    code, _, err = run(Main(Shop, [Stock]), argv)
     assert code == 2
     assert err.splitlines()[:len(expected)] == expected
 
 
-def test_a_list_typed_before_and_after_the_path_keeps_each_form(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_list_typed_before_and_after_the_path_keeps_each_form() -> None:
     class Tagged(BaseApp):
         tags: list[int] = flag(default_factory = list[int], short = "t")
 
         def go(self) -> str:
             return "gone"
 
-    code, _, err = run(Main(Tagged), ["-t", "1", "go", "--tags", "x", "-t", "y"], capsys)
+    code, _, err = run(Main(Tagged), ["-t", "1", "go", "--tags", "x", "-t", "y"])
     assert code == 2
     assert err.splitlines()[:2] == [
         'error: --tags (the second): "x" is not an int',

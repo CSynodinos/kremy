@@ -6,6 +6,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/kremy-cli)](https://pypi.org/project/kremy-cli/)
 [![tests](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml/badge.svg)](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml)
+[![codecov](https://codecov.io/gh/CSynodinos/kremy/graph/badge.svg)](https://codecov.io/gh/CSynodinos/kremy)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776ab)
 ![Dependencies: enforced, rich](https://img.shields.io/badge/dependencies-enforced%20%7C%20rich-2ea44f)
 ![Typed](https://img.shields.io/badge/typed-pyright-blue)
@@ -572,9 +573,57 @@ backing up /data every 1:30:00, level BEST, without tmp, cache
 A secret's value is never shown, not even its default. A default of a refined type is written as that type,
 `Port(5432)`, so type checkers agree with the annotation.
 
+### Pairs: a `dict` flag
+
+A flag annotated `dict` is typed as `KEY=VALUE` pairs, one a word, the flag repeated for each. Keys are text; the
+value is read as the annotation says (`dict[str, int]`), text for a bare `dict`. A pair is split at the first `=`, so
+a value may hold more of them, or be empty (`--env DEBUG=` is `""`):
+
+<!-- file: pairs -->
+```python
+from kremy import run
+
+
+def show(*, env: dict[str, str] = {}, limit: dict[str, int] = {"cpu": 1}) -> str:
+    """
+    Show what was given.
+
+    Args:
+        env: A variable; repeat to add several.
+        limit: A limit, as a number.
+    """
+    variables = ", ".join(f"{key}={value!r}" for key, value in env.items()) or "none"
+    return f"env: {variables}; limits: {limit}"
+
+
+run(show)
+```
+
+```console
+$ pairs --env REGION=eu --env URL=https://x.io/?a=b --limit mem=512
+env: REGION='eu', URL='https://x.io/?a=b'; limits: {'mem': 512}
+$ pairs --env REGION
+error: --env needs KEY=VALUE: "REGION" has no =
+write: pairs --env REGION=VALUE
+usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
+see: pairs --help
+$ pairs --env A=1 --env A=2
+error: --env gives A twice: type it once
+usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
+see: pairs --help
+$ pairs --limit cpu=many
+error: --limit cpu: "many" is not an int
+usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
+see: pairs --help
+```
+
+A key typed twice is refused, since which value was meant is yours to say. Only `dict` is read (not `Mapping`, not
+`defaultdict`), only as a flag (a positional is one word), and a value is one thing, never a list. A command that
+wants to print a `dict` returns text.
+
 ### Your own types
 
-A value typed as one word but read as something of your own is a `TextTransform`: `parse` makes it from the word,
+A value typed as one word but read as something of your own is a `TextTransform`: `transform` makes it from the word,
 or raises `ValueError` with the reason, and `words` is how the help names it. The command is given the object, and
 reads `.value`:
 
@@ -583,18 +632,18 @@ reads `.value`:
 from kremy import TextTransform, run
 
 
-class KeyValue(TextTransform[tuple[str, str]]):
+class KeyValueFlag(TextTransform[tuple[str, str]]):
     words = ("key=value", "a KEY=VALUE pair")
 
     @classmethod
-    def parse(cls, text: str) -> tuple[str, str]:
-        key, sep, value = text.partition("=")
+    def transform(cls, raw: str) -> tuple[str, str]:
+        key, sep, value = raw.partition("=")
         if not sep or not key:
             raise ValueError("write it as KEY=VALUE")
         return key, value
 
 
-def release(*, env: list[KeyValue] = []) -> str:
+def release(*, env: list[KeyValueFlag] = []) -> str:
     """
     Release, with the variables given.
 
@@ -843,27 +892,46 @@ added to the app's top level only, never into one of the app's groups.
 
 ## Testing an app
 
-`run(...)` is `Main(...)()`: build the app once, then call it. Called with a list, it reads that list instead of
-`sys.argv` and returns the exit code instead of exiting. Keep `run(...)` under `if __name__ == "__main__":`, so a
-test can import the app without running it:
+`kremy.testing.Runner` runs a command line as a user would type it, in the test's own process, and returns what
+happened: the exit code and what was written to `stdout` and `stderr`. Keep `run(...)` under `if __name__ ==
+"__main__":`, so a test can import the app without running it (here the app is written in the test, to stay short):
 
-<!-- not run -->
+<!-- test: test_greet.py -->
 ```python
 from kremy import Main
-
-from greet import greet
-
-
-def test_greet(capsys):
-    cli = Main(greet)
-    assert cli(["Ana", "--times", "2"]) == 0
-    assert capsys.readouterr().out == "Hello, Ana! Hello, Ana!\n"
+from kremy.testing import Runner, plain_text
 
 
-def test_a_typo(capsys):
-    assert Main(greet)(["Ana", "--tims", "2"]) == 2
-    assert "error: --tims is not a flag" in capsys.readouterr().err
+def greet(name: str, /, *, times: int = 1) -> str:
+    """Say hello."""
+    return " ".join([f"Hello, {name}!"] * times)
+
+
+runner = Runner(Main(greet), program = "greet")
+
+
+def test_greet():
+    result = runner.invoke(["Ana", "--times", "2"])
+    assert result.exit_code == 0
+    assert result.stdout == "Hello, Ana! Hello, Ana!\n"
+
+
+def test_a_typo():
+    result = runner.invoke("Ana --tims 2")                   # a text is split as a shell splits it
+    assert result.exit_code == 2
+    assert result.stderr.splitlines()[:2] == ["error: --tims is not a flag of greet", "write: greet Ana --times 2"]
+
+
+def test_on_a_terminal():
+    result = runner.invoke("Ana --tims 2", terminal = True, width = 60)
+    assert plain_text(result.stderr).startswith("╭─ Error ─")    # boxed and coloured; plain_text() takes the colours out
 ```
+
+For one run, `stdout`, `stderr`, `stdin` (`stdin = "Ana\n"`), the environment (`env = {"KREMY_DEBUG": "1"}`; a value
+of `None` removes a variable) and the program's name are the run's own, and are put back afterwards. A run is a pipe
+unless `terminal = True`: plain text, as a log shows it, whatever the shell running the tests has set. `result.output`
+is both streams in the order they were written; `sys.exit(3)` in the app is the exit code 3. It needs no test
+framework (pytest, `unittest` or a script), and it isn't thread-safe: the streams belong to the process.
 
 ## Compared with Typer, Click and Fire
 

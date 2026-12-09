@@ -24,6 +24,8 @@ from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Final, NoReturn, cast
+from enforced import validate
+from enforced.data_types import NonEmptyStr
 import inspect
 import sys
 
@@ -50,16 +52,20 @@ class FromDistribution:
     name: str
 
 
-def from_distribution(name: str, /) -> FromDistribution:
+@validate
+def from_distribution(name: NonEmptyStr) -> FromDistribution:
     """
     The version of an installed distribution, for `Main(..., version = from_distribution("mycli"))`: read from its
     metadata when `--version` is typed, so the version is written once, in `pyproject.toml`.
 
     Args:
-        name (str): The distribution's name (`mycli`).
+        name (NonEmptyStr): The distribution's name (`mycli`).
 
     Returns:
         FromDistribution: What `Main` reads the version from.
+
+    Raises:
+        InvalidDataError: A name that isn't text, or is empty or only whitespace (enforced checks it).
     """
     return FromDistribution(name)
 
@@ -87,16 +93,17 @@ class Main:
     Raises:
         KremyDefinitionError: The app is refused, a list is given with a function, a default doesn't fit its
             annotation, the version is neither text nor `from_distribution`, or a flag would be typed `--version`.
+        InvalidDataError: `commands` isn't a list (enforced checks it, as it checks `cli(argv)`'s list of text).
     """
 
     def __init__(
         self,
         app: Callable[..., object] | type[BaseApp],
         commands: list[object] | None = None,
-        /,
         *,
         version: str | FromDistribution | None = None,
         ) -> None:
+        self._check_commands(commands)
         self._app: AppSpec | None = None
         self._version: str | FromDistribution | None = _checked_version(version)
         if isinstance(app, type) and issubclass(app, BaseApp):
@@ -131,9 +138,17 @@ class Main:
         check_return(self._spec.target)
         if self._version is not None:
             _check_version_free(self._spec)
+
         return
 
-    def __call__(self, argv: list[str] | None = None, /) -> int:
+    @staticmethod
+    @validate
+    def _check_commands(commands: list[object] | None) -> None:
+        """`Main`'s list, checked by enforced: a list, or none (the classes in it are checked by `Main` itself)."""
+        return
+
+    @validate(deep = True)
+    def __call__(self, argv: list[str] | None = None) -> int:
         """
         Run one command line.
 
@@ -156,7 +171,7 @@ class Main:
             sys.exit(code)
         return code
 
-    def _run(self, argv: list[str], /) -> int:
+    def _run(self, argv: list[str]) -> int:
         """Scan, bind, call and print for one command line, and the exit code: the part of `__call__` that never exits."""
         #* Only kremy's own steps are inside the try: an exception from the app's code is never taken for a usage one.
         scanned: ScannedCommand | None = None
@@ -184,7 +199,7 @@ class Main:
             bound = bind_parameters(spec, scanned)
         except (UsageProblem, ValueProblems, KremyDefinitionError) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
-            #* KremyDefinitionError here is a TextTransform's parse returning what isn't its type.
+            #* KremyDefinitionError here is a TextTransform's transform returning what isn't its type.
             from ._errors import RunContext, error_renderer
             from ._kremy_env import KremyEnv, env_flag
             context = RunContext(
@@ -222,7 +237,7 @@ class Main:
             return display.exit_code
         return EXIT_OK
 
-    def _rescan(self, /) -> Callable[[list[str]], object]:
+    def _rescan(self) -> Callable[[list[str]], object]:
         """How a fix line is read again before it is shown: as this app reads a line, `--version` first."""
         app, has_version = self._app, self._version is not None
         scan: Callable[[list[str]], object]
@@ -232,12 +247,12 @@ class Main:
             spec = self._spec
             scan = lambda words: scan_commandspec(spec, words)
 
-        def rescan(words: list[str], /) -> object:
+        def rescan(words: list[str]) -> object:
             return None if has_version and _asks_for_version(words) else scan(words)
 
         return rescan
 
-    def _show_version(self, argv: list[str], program: str, /) -> int:
+    def _show_version(self, argv: list[str], program: str) -> int:
         """
         Print the version (`mycli 1.4.0`) and give 0; a distribution that isn't installed is the developer's to fix:
         a refusal, 1.
@@ -262,11 +277,11 @@ class Main:
         print(f"{program_word(program)} {text}")
         return EXIT_OK
 
-    def _target(self, /) -> Callable[..., object]:
+    def _target(self) -> Callable[..., object]:
         """What the app is: its function, or its class (a refusal's place)."""
         return self._app.target if self._app is not None else self._spec.target
 
-    def _fallback_name(self, /) -> str:
+    def _fallback_name(self) -> str:
         """The program's name when `sys` can't tell: the function's name, or the app class's in lower case."""
         if self._app is not None:
             return self._app.target.__name__.lower()
@@ -276,7 +291,6 @@ class Main:
 def run(
     app: Callable[..., object] | type[BaseApp],
     commands: list[object] | None = None,
-    /,
     *,
     version: str | FromDistribution | None = None,
     ) -> NoReturn:
@@ -337,13 +351,13 @@ def program_name() -> str:
     return path.name
 
 
-def program_word(program: str, /) -> str:
+def program_word(program: str) -> str:
     """The program as a sentence names it: its last word's file name (`mycli`, `app.py`, `mytool` of `-m mytool`)."""
     last = program.split()[-1] if program.split() else program
     return (PureWindowsPath(last) if sys.platform == "win32" else PurePosixPath(last)).name or last
 
 
-def _checked_version(version: object, /) -> str | FromDistribution | None:
+def _checked_version(version: object) -> str | FromDistribution | None:
     """
     `Main`'s `version`, checked: text that says something, `from_distribution(...)`, or `None`.
 
@@ -359,7 +373,7 @@ def _checked_version(version: object, /) -> str | FromDistribution | None:
         )
 
 
-def _check_version_free(spec: CommandSpec, /) -> None:
+def _check_version_free(spec: CommandSpec) -> None:
     """
     Refuse a flag, or a positional typed by name, that would be typed `--version` while the app has a version.
 
@@ -376,14 +390,14 @@ def _check_version_free(spec: CommandSpec, /) -> None:
     return
 
 
-def _asks_for_version(argv: list[str], /) -> bool:
+def _asks_for_version(argv: list[str]) -> bool:
     """Whether `--version` is typed before `--`, ahead of any help word (the first of them wins)."""
     end = argv.index("--") if "--" in argv else len(argv)
     asked = next((word for word in argv[:end] if word in (_VERSION, "--help", "-h")), None)
     return asked == _VERSION
 
 
-def _refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec, /) -> None:
+def _refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec) -> None:
     """
     `--version=x` before `--`, refused as `--help=x` is: it takes no value.
 
@@ -397,7 +411,7 @@ def _refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec, /) -> No
     return
 
 
-def _check_defaults(spec: CommandSpec, /) -> None:
+def _check_defaults(spec: CommandSpec) -> None:
     """
     Check every default against its annotation once, when `Main` builds.
 
@@ -413,7 +427,7 @@ def _check_defaults(spec: CommandSpec, /) -> None:
     return
 
 
-def _call(spec: CommandSpec, bound: BoundCall, /) -> None:
+def _call(spec: CommandSpec, bound: BoundCall) -> None:
     """
     Run the command and print what it returns. For a class app, the objects along the path are made first, the app
     first, each with its flags; one that is a context manager is entered as it is made, and left, in reverse, once
@@ -441,7 +455,7 @@ def _call(spec: CommandSpec, bound: BoundCall, /) -> None:
     return
 
 
-async def _call_async(spec: CommandSpec, bound: BoundCall, /) -> None:
+async def _call_async(spec: CommandSpec, bound: BoundCall) -> None:
     """`_call` for a path with an async context manager on it: one event loop enters, runs, prints and leaves."""
     from contextlib import AsyncExitStack
 
@@ -461,7 +475,7 @@ async def _call_async(spec: CommandSpec, bound: BoundCall, /) -> None:
     return
 
 
-def _layers_made(spec: CommandSpec, bound: BoundCall, /) -> Iterator[object]:
+def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
     """
     The objects along a class app's path, made one at a time, the app first, each with its flags (those typed,
     checked; the class's defaults for the rest) and its `self.kremy`: yielded as made, so each is entered before the
@@ -475,7 +489,7 @@ def _layers_made(spec: CommandSpec, bound: BoundCall, /) -> Iterator[object]:
         yield made
 
 
-def _awaited(result: object, /) -> object:
+def _awaited(result: object) -> object:
     """What a command gave, run to its end when it is a coroutine (an `async def`, a wrapped one too)."""
     if inspect.iscoroutine(result):
         import asyncio                                  # only for an async command: a CLI starts for every command
@@ -483,12 +497,12 @@ def _awaited(result: object, /) -> object:
     return result
 
 
-def _is_context(cls: type, /) -> bool:
+def _is_context(cls: type) -> bool:
     """Whether a class is a context manager (`__enter__` and `__exit__`)."""
     return hasattr(cls, "__enter__") and hasattr(cls, "__exit__")
 
 
-def _is_async_context(cls: type, /) -> bool:
+def _is_async_context(cls: type) -> bool:
     """Whether a class is an async context manager (`__aenter__` and `__aexit__`)."""
     return hasattr(cls, "__aenter__") and hasattr(cls, "__aexit__")
 
@@ -497,7 +511,6 @@ def _with_fresh_defaults(
     spec: CommandSpec,
     args: tuple[object, ...],
     kwargs: dict[str, object],
-    /,
     ) -> tuple[tuple[object, ...], dict[str, object]]:
     """
     The arguments of a call with a copy of each mutable default not typed: left out, Python hands every run of one
@@ -539,7 +552,7 @@ def _with_fresh_defaults(
 _MUTABLE_DEFAULTS: Final = frozenset({list, dict, set, bytearray})
 
 
-def _print_result(result: object, target: Callable[..., object], /) -> None:
+def _print_result(result: object, target: Callable[..., object]) -> None:
     """
     Print what a command returned: nothing for `None`, a `str` as it is, anything else by `_wording`'s rules, a line
     at a time (a generator's as it yields).

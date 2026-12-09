@@ -6,6 +6,10 @@ Kept apart from the displays, which load rich: an app imports these at start-up,
 for a display.
 """
 
+from enforced import validate
+from enforced.data_types import NonEmptyStr
+
+
 __all__ = [
     "Fail",
     "UsageError",
@@ -22,9 +26,13 @@ class Fail(Exception):
         ...         raise Fail(f"release {release} not found")
 
     Args:
-        message (str): What went wrong, as the user should read it.
+        message (NonEmptyStr): What went wrong, as the user should read it.
+
+    Raises:
+        InvalidDataError: A message that isn't text, or is empty or only whitespace (enforced checks it).
     """
-    def __init__(self, message: str, /) -> None:
+    @validate
+    def __init__(self, message: NonEmptyStr) -> None:
         super().__init__(message)
         self.message: str = message
         return
@@ -37,9 +45,13 @@ class UsageError(Exception):
     for a mistake kremy finds, exit 2.
 
     Args:
-        message (str): What is wrong with the command line, and how to fix it.
+        message (NonEmptyStr): What is wrong with the command line, and how to fix it.
+
+    Raises:
+        InvalidDataError: A message that isn't text, or is empty or only whitespace (enforced checks it).
     """
-    def __init__(self, message: str, /) -> None:
+    @validate
+    def __init__(self, message: NonEmptyStr) -> None:
         super().__init__(message)
         self.message: str = message
         return

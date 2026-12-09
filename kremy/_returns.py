@@ -45,7 +45,7 @@ NO_LINE: Final = (
 REPR: Final = "its text would be its repr. Return a str (or something with a __str__ of its own), or format it"
 
 
-def check_return(target: Callable[..., object], /) -> None:
+def check_return(target: Callable[..., object]) -> None:
     """
     Refuse a command whose return annotation says its result can't be printed (`-> dict[str, int]`, a class with no
     `__str__` of its own), or holds items that are collections (`-> list[list[str]]`). A union is refused only when
@@ -75,7 +75,7 @@ def check_return(target: Callable[..., object], /) -> None:
 _ITEMS: Final = (list, tuple, set, frozenset)
 
 
-def _evaluate_return_annotation(annotation: object, /, *, item: bool = False) -> Literal["repr", "nested"] | None:
+def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Literal["repr", "nested"] | None:
     """Why a return annotation (or an item's, with `item`) can't be printed, or `None` when it can, or may."""
     if annotation in (Any, object, None, type(None)) or isinstance(annotation, TypeVar):
         return None
@@ -112,7 +112,7 @@ def _evaluate_return_annotation(annotation: object, /, *, item: bool = False) ->
     return "repr"
 
 
-def _is_iterable_abc(cls: object, /) -> bool:
+def _is_iterable_abc(cls: object) -> bool:
     """Whether a class is one of `collections.abc`'s iterables (`Iterator`, `Sequence`, `Generator`), never `Mapping`."""
     from collections.abc import Mapping
     return (

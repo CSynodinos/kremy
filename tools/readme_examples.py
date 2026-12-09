@@ -6,7 +6,9 @@ The README's fenced blocks, in order, after a marker (an HTML comment, which Git
 
     <!-- file: greet -->         the ```python block after it is written to that file, an app run by the
                                 ```console blocks below it (a name without .py is shown as an installed script)
-    <!-- not run -->            the ```python block after it is only compiled (a fragment, a test)
+    <!-- not run -->            the ```python block after it is only compiled (a fragment)
+    <!-- test: test_x.py -->    the ```python block after it is written to that file, and each of its `test_`
+                                functions called, in a fresh interpreter: one that fails is a failure
     <!-- install -->            the ```toml block after it, a pyproject.toml, is installed as its distribution: its
                                 name, version and entry points, so a plugin is found as pip would leave it
     <!-- render: NAME -->       the ```console block after it is also drawn, coloured, as on a terminal:
@@ -49,7 +51,7 @@ class Block:
     marks: dict[str, str] = field(default_factory = dict)
 
 
-def blocks(text: str, /) -> list[Block]:
+def blocks(text: str) -> list[Block]:
     """Every fenced block, with the markers just before it (HTML lines between them are skipped)."""
     found: list[Block] = []
     lines = text.splitlines()
@@ -70,7 +72,7 @@ def blocks(text: str, /) -> list[Block]:
     return found
 
 
-def commands(block: Block, /) -> list[tuple[str, str]]:
+def commands(block: Block) -> list[tuple[str, str]]:
     """A ```console block's `$ command` lines, each with the output under it."""
     found: list[tuple[str, list[str]]] = []
     for line in block.source.splitlines():
@@ -98,7 +100,7 @@ class Outcome:
     failures: list[str] = field(default_factory = list)
 
 
-def run_readme(readme: Path = README, /, *, colours: bool = False) -> Outcome:
+def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
     """Every block, in order: the apps written, the distributions installed, the commands run."""
     outcome = Outcome()
     with tempfile.TemporaryDirectory() as folder:
@@ -115,8 +117,15 @@ def run_readme(readme: Path = README, /, *, colours: bool = False) -> Outcome:
                     continue
                 if "file" in block.marks:
                     (apps / block.marks["file"]).write_text(block.source + "\n", encoding = "utf-8")
+                elif "test" in block.marks:
+                    (apps / block.marks["test"]).write_text(block.source + "\n", encoding = "utf-8")
+                    failed = _run_tests(block.marks["test"], apps, site)
+                    if failed:
+                        outcome.failures.append(f"{where}: {block.marks['test']} fails\n{failed}")
                 elif "not run" not in block.marks:
-                    outcome.failures.append(f"{where}: a python block needs <!-- file: NAME --> or <!-- not run -->")
+                    outcome.failures.append(
+                        f"{where}: a python block needs <!-- file: NAME -->, <!-- test: NAME --> or <!-- not run -->"
+                        )
             elif block.kind == "toml" and "install" in block.marks:
                 _install(tomllib.loads(block.source), site)
             elif block.kind == "console":
@@ -133,7 +142,40 @@ def run_readme(readme: Path = README, /, *, colours: bool = False) -> Outcome:
     return outcome
 
 
-def _install(project: dict, site: Path, /) -> None:
+#* Each `test_` function of the module, called: no pytest, since a test of a kremy app needs no fixture.
+_CALL_TESTS = """
+import importlib, sys, traceback
+module = importlib.import_module(sys.argv[1])
+failed = 0
+for name, test in vars(module).items():
+    if name.startswith("test_") and callable(test):
+        try:
+            test()
+        except Exception:
+            failed += 1
+            print(f"{name}:", traceback.format_exc(), sep = "\\n")
+sys.exit(1 if failed else 0)
+"""
+
+
+def _run_tests(file: str, apps: Path, site: Path) -> str:
+    """A test module's `test_` functions, called in a fresh interpreter: what failed, or nothing."""
+    env = {key: value for key, value in os.environ.items() if key not in ("FORCE_COLOR", "NO_COLOR", "KREMY_DEBUG")}
+    env |= {"PYTHONPATH": os.pathsep.join([str(apps), str(site)]), "PYTHONIOENCODING": "utf-8"}
+    done = subprocess.run(
+        [sys.executable, "-c", _CALL_TESTS, file.removesuffix(".py")],
+        cwd = apps,
+        env = env,
+        stdout = subprocess.PIPE,
+        stderr = subprocess.STDOUT,
+        text = True,
+        encoding = "utf-8",
+        timeout = 60,
+        )
+    return "" if done.returncode == 0 else done.stdout.rstrip()
+
+
+def _install(project: dict, site: Path) -> None:
     """A pyproject.toml's distribution, as pip leaves it: its metadata and entry points (its code is in the apps)."""
     name, version = project["project"]["name"], project["project"]["version"]
     info = site / f"{re.sub(r'[-.]+', '_', name)}-{version}.dist-info"
@@ -147,7 +189,7 @@ def _install(project: dict, site: Path, /) -> None:
         )
 
 
-def _run(command: str, apps: Path, site: Path, /, *, colour: bool) -> str:
+def _run(command: str, apps: Path, site: Path, *, colour: bool) -> str:
     """One `$ command`: `NAME=value` words set its environment, `python3 x.py` runs a script, `greet` the file."""
     words = shlex.split(command)
     env = {key: value for key, value in os.environ.items()
@@ -185,7 +227,7 @@ def _themes() -> dict[str, object]:
         }
 
 
-def svg(ran: list[Ran], theme: str, /) -> str:
+def svg(ran: list[Ran], theme: str) -> str:
     """A rendered block's commands and their coloured output, drawn by rich as a terminal window."""
     from rich.console import Console
     from rich.text import Text
@@ -216,19 +258,19 @@ _ONION_SHAPES = (
     )
 
 
-def _drawn_onion(drawn: str, /) -> str:
+def _drawn_onion(drawn: str) -> str:
     """
     The onion drawn as shapes, in place of its emoji: an SVG shown as an image (GitHub, an editor's preview) has no
     emoji font to fall back on, so the character would be drawn as nothing.
     """
-    def shapes(match: re.Match[str], /) -> str:
+    def shapes(match: re.Match[str]) -> str:
         x, y = float(match.group(1)), float(match.group(2))
         return f'<g transform="translate({x + 1:g} {y - 18:g}) scale(0.92)">{_ONION_SHAPES}</g>'
 
     return _ONION_TEXT.sub(shapes, drawn)
 
 
-def images(readme: Path = README, /) -> tuple[dict[Path, str], list[str]]:
+def images(readme: Path = README) -> tuple[dict[Path, str], list[str]]:
     """Every image the README asks for (path -> SVG), and what didn't print as the README says."""
     outcome = run_readme(readme, colours = True)
     by_name: dict[str, list[Ran]] = {}

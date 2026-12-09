@@ -37,6 +37,7 @@ from ._spec import (
     KremyDefinitionError,
     Node,
     Positional,
+    dict_types,
     flag_form,
     forms_of,
     without_trailing_underscore,
@@ -110,7 +111,7 @@ class ErrorDisplay:
     program: str
     exit_code: int = field(default = 2, init = False)
 
-    def render(self, /, *, width: int | None = None, colour: bool | None = None) -> str:
+    def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
         """
         The error as text to print on stderr, laid out by rich as the help is, width and colour read from stderr.
 
@@ -129,11 +130,11 @@ class ErrorDisplay:
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
 
-        def written(fix: str, /) -> Text:
+        def written(fix: str) -> Text:
             #* A fix line is never wrapped where it can be helped: it is copied whole, by a person or a log tool.
             return Text.assemble(("write:", _STYLE_WRITE), " ", style_line(fix))
 
-        def sentence(text: str, /) -> str:
+        def sentence(text: str) -> str:
             #* A quoted name ("mycli deploy run") is never split by a wrap: it is read, and searched for, whole.
             return re.sub(r'"[^"]*"', lambda match: match.group().replace(" ", KEPT_SPACE), text)
 
@@ -185,7 +186,7 @@ class TracebackDisplay:
     text: str
     exit_code: int = field(default = 1, init = False)
 
-    def render(self, /) -> str:
+    def render(self) -> str:
         """The traceback as printed on stderr, as Python wrote it, ending in a newline."""
         return self.text if self.text.endswith("\n") else f"{self.text}\n"
 
@@ -207,7 +208,7 @@ class LibTracebackDisplay:
     traceback: str = ""
     exit_code: int = field(default = 1, init = False)
 
-    def render(self, /, *, width: int | None = None, colour: bool | None = None) -> str:
+    def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
         """
         The refusal as text to print on stderr, by rich; never wrapped, as it is copied into an editor or a search.
 
@@ -242,7 +243,7 @@ class FailDisplay:
     traceback: str = ""
     exit_code: int = field(default = 1, init = False)
 
-    def render(self, /, *, width: int | None = None, colour: bool | None = None) -> str:
+    def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
         """
         The failure as text to print on stderr, by rich, width and colour read from stderr.
 
@@ -302,7 +303,7 @@ class RunContext:
     rescan: Callable[[list[str]], object] | None = None
 
 
-def traceback_display(error: BaseException, ctx: RunContext, /) -> TracebackDisplay:
+def traceback_display(error: BaseException, ctx: RunContext) -> TracebackDisplay:
     """
     The app's own exception, whatever it is, as its traceback from the app's function down (whole with
     `KREMY_DEBUG`): only kremy's own steps give an `ErrorDisplay`.
@@ -311,7 +312,7 @@ def traceback_display(error: BaseException, ctx: RunContext, /) -> TracebackDisp
 
 
 @dispatch
-def error_renderer(e: BaseException, ctx: RunContext, /) -> KremyIssueDisplay:
+def error_renderer(e: BaseException, ctx: RunContext) -> KremyIssueDisplay:
     """
     The display for what went wrong, by its kind (`enforced.dispatch`: one version per kind, registered below).
 
@@ -320,7 +321,7 @@ def error_renderer(e: BaseException, ctx: RunContext, /) -> KremyIssueDisplay:
     return traceback_display(e, ctx)
 
 @error_renderer.register
-def _(e: UsageProblem, ctx: RunContext, /) -> KremyIssueDisplay:
+def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
     """
     The usage problems of a line (the first, and those it carries in `also`), a line each, in the order typed. One
     problem has its own fix; several share one `write:` line, under the last, every fix made at once, and shown only
@@ -343,7 +344,7 @@ def _(e: UsageProblem, ctx: RunContext, /) -> KremyIssueDisplay:
     return _error_display(problems = lines, spec = problems[-1].spec, ctx = ctx)
 
 @error_renderer.register
-def _(e: ValueProblems, ctx: RunContext, /) -> KremyIssueDisplay:
+def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
     """Every value enforced refused, a line each (`value_problem_line`), in their order."""
     return _error_display(
         problems = tuple(value_problem_line(problem, ctx) for problem in e.problems),
@@ -352,19 +353,19 @@ def _(e: ValueProblems, ctx: RunContext, /) -> KremyIssueDisplay:
         )
 
 @error_renderer.register
-def _(e: Fail, ctx: RunContext, /) -> KremyIssueDisplay:
+def _(e: Fail, ctx: RunContext) -> KremyIssueDisplay:
     """The app failed on purpose: its message, and its traceback only with `KREMY_DEBUG`."""
     traceback = _app_traceback(e, ctx.target, debug = True) if ctx.debug else ""
     return FailDisplay(message = e.message, traceback = traceback)
 
 @error_renderer.register
-def _(e: UsageError, ctx: RunContext, /) -> KremyIssueDisplay:
+def _(e: UsageError, ctx: RunContext) -> KremyIssueDisplay:
     """A command line only the app could see is wrong: its message, the usage line of the command that ran."""
     assert ctx.spec is not None, "a UsageError comes from a command that ran"
     return _error_display(problems = (ErrorLine(e.message),), spec = ctx.spec, ctx = ctx)
 
 @error_renderer.register
-def _(e: KremyDefinitionError, ctx: RunContext, /) -> KremyIssueDisplay:
+def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:
     """kremy refused the app: the place of the definition refused, the class it is about, else the app's."""
     import traceback
     return LibTracebackDisplay(
@@ -388,7 +389,7 @@ def _error_display(problems: tuple[ErrorLine, ...], spec: Node, ctx: RunContext)
         )
 
 
-def usage_problem_line(problem: UsageProblem, ctx: RunContext, /) -> ErrorLine:
+def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
     """
     A usage problem worded (`--lod is not a flag of greet.py`), with its fix as a whole command line: the line typed,
     its word replaced (a value typed after `=` kept); a placeholder where the value is the user's to choose
@@ -437,7 +438,7 @@ class _Fix:
     whole_line: tuple[str, ...] | None = None
 
 
-def _apply_edits(argv: tuple[str, ...], edits: list[_Edit], /) -> list[str] | None:
+def _apply_edits(argv: tuple[str, ...], edits: list[_Edit]) -> list[str] | None:
     """
     The words typed with every edit made, or `None` when two touch the same word (no single line makes both).
 
@@ -457,7 +458,7 @@ def _apply_edits(argv: tuple[str, ...], edits: list[_Edit], /) -> list[str] | No
     return words
 
 
-def _reads_clean(ctx: RunContext, words: list[str], /) -> bool:
+def _reads_clean(ctx: RunContext, words: list[str]) -> bool:
     """
     Whether a fix line reads clean, as the run read its own line; a placeholder stands for a value the user chooses
     (`<eu|us>` read as `eu`). True when the run gave no way to read it.
@@ -475,7 +476,7 @@ def _reads_clean(ctx: RunContext, words: list[str], /) -> bool:
     return True
 
 
-def _word_index(problem: UsageProblem, ctx: RunContext, /) -> int:
+def _word_index(problem: UsageProblem, ctx: RunContext) -> int:
     """The place of a problem's word in argv: as the scanner found it, else looked for (a problem made by hand)."""
     return problem.at if problem.at >= 0 else _index_of(ctx, problem.word, problem.start)
 
@@ -485,7 +486,15 @@ def _replace_word(problem: UsageProblem, ctx: RunContext, *words: str) -> _Fix:
     return _Fix((_Edit(_word_index(problem, ctx), 1, words),))
 
 
-def _word_problem(problem: UsageProblem, ctx: RunContext, /) -> tuple[str, _Fix]:
+def _replace_value(problem: UsageProblem, ctx: RunContext, value: str) -> _Fix:
+    """The fix that replaces the value typed after a flag: in its own word, or after the `=` of the flag's."""
+    word = problem.word
+    if split_flag_word(word)[1] is not None:
+        return _replace_word(problem, ctx, f"{word.partition('=')[0]}={value}")
+    return _Fix((_Edit(_word_index(problem, ctx) + 1, 1, (value,)),))
+
+
+def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
     """A usage problem's sentence, by its kind, and its fix."""
     spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
     command = _command_name(ctx, spec)
@@ -528,6 +537,18 @@ def _word_problem(problem: UsageProblem, ctx: RunContext, /) -> tuple[str, _Fix]
             return f"{shown} needs a value", _replace_word(problem, ctx, word, Placeholder(f"<{kind}>"))
         case "given_twice":
             return f"{shown} is given twice: type it once", _Fix()
+        case "pair_no_equals":
+            return (
+                f'{shown} needs KEY=VALUE: "{problem.value}" has no =',
+                _replace_value(problem, ctx, f"{problem.value}=VALUE"),
+                )
+        case "pair_no_key":
+            return (
+                f'{shown} needs a key before the =: "{problem.value}"',
+                _replace_value(problem, ctx, f"KEY{problem.value}"),
+                )
+        case "pair_key_twice":
+            return f"{shown} gives {problem.value} twice: type it once", _Fix()
         case "too_few":
             missing = fix.split()
             return f"{command} needs {_listed(missing)}", _Fix((_Edit(len(ctx.argv), 0, tuple(map(Placeholder, missing))),))
@@ -579,7 +600,7 @@ def _word_problem(problem: UsageProblem, ctx: RunContext, /) -> tuple[str, _Fix]
             return f'"{word}" is a private method of {command}: it can\'t be run from the command line', _Fix()
 
 
-def _typed_form(word: str, /) -> str:
+def _typed_form(word: str) -> str:
     """
     A flag word as a sentence shows it: its form (`--dry_rnu` is `--dry-rnu`, a value after `=` left out); a name
     that starts with `_` as typed (`--_version`), since its form would add a dash (`---version`).
@@ -590,7 +611,7 @@ def _typed_form(word: str, /) -> str:
     return split_flag_word(word)[0]
 
 
-def _command_name(ctx: RunContext, spec: Node | None = None, /, *, path: tuple[str, ...] | None = None) -> str:
+def _command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
     """
     The command as a sentence names it: the program's file name alone (`greet.py` for `python3 examples/greet.py`);
     for a group or a command of a class app, with its path, quoted (`"mycli deploy run"`).
@@ -605,12 +626,12 @@ def _command_name(ctx: RunContext, spec: Node | None = None, /, *, path: tuple[s
     return f'"{name} {" ".join(words)}"' if words else name
 
 
-def _first_spelling(fix: str, /) -> str:
+def _first_spelling(fix: str) -> str:
     """The first of a fix's spellings (`--dry-run` of `--dry-run or --dry_run`): the one a fix line writes."""
     return fix.split(" or ")[0]
 
 
-def _keep_value(spec: Node, word: str, spelling: str, /) -> str:
+def _keep_value(spec: Node, word: str, spelling: str) -> str:
     """A flag's spelling with the value typed after `=` kept (`--regoin=eu` is `--region=eu`), unless it is a switch."""
     _, equals, value = word.partition("=")
     entry = flag_table(spec).get(spelling)
@@ -619,12 +640,12 @@ def _keep_value(spec: Node, word: str, spelling: str, /) -> str:
     return f"{spelling}={value}"
 
 
-def _listed(names: list[str], /) -> str:
+def _listed(names: list[str]) -> str:
     """Names in a sentence: `<a>`, `<a> and <b>`, `<a>, <b> and <c>`."""
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _index_of(ctx: RunContext, word: str, start: int = 0, /) -> int:
+def _index_of(ctx: RunContext, word: str, start: int = 0) -> int:
     """
     Where a word is in argv: its first place before `--` (a flag word never comes after it), from `start` (where the
     command's own words start); the end of argv when it isn't there (an empty word: `too_few`).
@@ -636,7 +657,7 @@ def _index_of(ctx: RunContext, word: str, start: int = 0, /) -> int:
     return len(ctx.argv)
 
 
-def _shell_line(ctx: RunContext, words: list[str], /) -> str:
+def _shell_line(ctx: RunContext, words: list[str]) -> str:
     """The program, then the words quoted for the shell (`_shell_join`)."""
     joined = _shell_join(words)
     return f"{ctx.program} {joined}".rstrip() if joined else ctx.program
@@ -693,7 +714,7 @@ def _positional_in_place(
     return [*head, *rest[:at], value, *rest[at:]]
 
 
-def value_problem_line(problem: ValueProblem, ctx: RunContext, /) -> ErrorLine:
+def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     """
     A value problem worded, by enforced's `type`, the type in the help's words: `--times: "two" is not an int`, an
     invalid value with enforced's reason, `--token is required`, an item by its place (`--tag (the second)`), any
@@ -705,7 +726,12 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext, /) -> ErrorLine:
     head = problem.typed_as if problem.item is None else f"{problem.typed_as} ({_ordinal(problem.item)})"
     #* A secret's text is never shown (ValueProblem.text is None for one): "the value typed" stands for it.
     typed = "the value typed" if problem.text is None else f'"{problem.text}"'
-    wording = type_wording(parameter.annotation, aliases = named_aliases(spec))
+    annotation = parameter.annotation
+    if problem.key is not None:
+        #* A dict's value problem names its key, and says what the value is: `--limit cpu: "x" is not an int`.
+        head = f"{problem.typed_as} {problem.key}"
+        annotation = dict_types(annotation)[1]
+    wording = type_wording(annotation, aliases = named_aliases(spec))
     match problem.kind:
         case "type":
             sentence = f"{head}: {typed} is not {_as_a(wording)}"
@@ -720,7 +746,7 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext, /) -> ErrorLine:
     return ErrorLine(f"{sentence} {hint}" if hint else sentence)
 
 
-def _reason_after_verdict(reason: str, /) -> str:
+def _reason_after_verdict(reason: str) -> str:
     """
     enforced's reason without a verdict of its own at its start (`not a duration: write it as "30s", ...` is `write it
     as "30s", ...`): kremy's sentence has said it already. A reason that is only a verdict is kept.
@@ -731,7 +757,7 @@ def _reason_after_verdict(reason: str, /) -> str:
     return reason
 
 
-def _as_a(wording: str, /) -> str:
+def _as_a(wording: str) -> str:
     """
     A type's wording as the end of `... is not ...`: `one of casual | formal` for a choice, as it is where it has its
     article (`a port (1-65535)`), `text` bare, else with `a` or `an` (`an int`, `a PositiveInt[int]`).
@@ -743,7 +769,7 @@ def _as_a(wording: str, /) -> str:
     return f"{'an' if wording[:1].lower() in 'aeiou' else 'a'} {wording}"
 
 
-def _shell_join(words: list[str], /) -> str:
+def _shell_join(words: list[str]) -> str:
     """
     Words as one command line a shell reads back as the same words: `shlex.join` on POSIX, `subprocess.list2cmdline`
     on Windows. A placeholder (`<name>`) stays as the help writes it: it is replaced by hand, never run as it is.
@@ -755,7 +781,7 @@ def _shell_join(words: list[str], /) -> str:
     return " ".join(word if keep else shlex.quote(word) for word, keep in zip(words, placeholder))
 
 
-def _ordinal(index: int, /) -> str:
+def _ordinal(index: int) -> str:
     """An item's place in words: `the first`, `the second`, ..., `the 21st` past twenty (0 for the first)."""
     if index < len(_ORDINALS):
         return f"the {_ORDINALS[index]}"
@@ -771,7 +797,7 @@ _ORDINALS: Final = (
     )
 
 
-def _filled_hint(problem: ValueProblem, context: RunContext, /) -> str:
+def _filled_hint(problem: ValueProblem, context: RunContext) -> str:
     """
     How a word typed by place came to fill a positional, when a positional before it was typed by name: `(Ana was
     typed by place, and filled <times> because --name was given by name)`. Made from the scanner's record alone,
@@ -794,7 +820,7 @@ def _filled_hint(problem: ValueProblem, context: RunContext, /) -> str:
     return f"({typed} was typed by place, and filled <{shown}> because {names} {verb} given by name)"
 
 
-def _definition_place(target: Callable[..., object], /) -> str:
+def _definition_place(target: Callable[..., object]) -> str:
     """
     Where a function or class is defined, as a developer looks it up: `examples/app.py:5, in wait` (the file relative
     to the working directory when it is under it). Empty for what has none (a builtin, a `functools.partial`).
@@ -821,7 +847,7 @@ def _definition_place(target: Callable[..., object], /) -> str:
     return f"{shown}:{line}, in {name}"
 
 
-def _own_codes(target: Callable[..., object], /) -> tuple[object, ...]:
+def _own_codes(target: Callable[..., object]) -> tuple[object, ...]:
     """
     The code of every layer of the app's function, outermost first, through `__wrapped__` (an app's own decorator
     included: the traceback then starts at it), except the wrapper enforced generates for a checked function (its
@@ -843,7 +869,7 @@ def _own_codes(target: Callable[..., object], /) -> tuple[object, ...]:
 _ENFORCED_WRAPPER: Final = "<enforced wrapper>"
 
 
-def _app_traceback(error: BaseException, target: Callable[..., object], /, *, debug: bool) -> str:
+def _app_traceback(error: BaseException, target: Callable[..., object], *, debug: bool) -> str:
     """
     The traceback of the app's exception in Python's format, from the first frame of the app's function down: kremy's
     frames above it are left out. Where the app's function has no frame in it (the app's object raised in its

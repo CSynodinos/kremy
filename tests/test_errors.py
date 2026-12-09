@@ -24,6 +24,7 @@ from enforced import Check
 from enforced.data_types import Email, Port, PositiveInt, SecretStr
 
 from kremy import Main
+from kremy.testing import Runner, plain_text
 from kremy._bind import ValueProblems, bind_parameters
 from kremy._errors import (
     ErrorDisplay,
@@ -67,6 +68,9 @@ def copy(src: str, dest: str = "-", *rest: str, v: bool = False, q: bool = False
 
 
 def none() -> None: ...
+
+
+def tagged(*, env: dict[str, str] = {}) -> None: ...
 
 
 def problem_of(fn: Callable[..., object], argv: list[str]) -> tuple[UsageProblem, RunContext]:
@@ -129,6 +133,15 @@ USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
      "times is typed by place, never by name", "python3 app.py Ana 3"),
     (copy, ["a", "--rest", "z", "b"], "positional_as_flag",
      "rest is typed by place, never by name", "python3 app.py a b z"),
+    #* a dict flag's word is KEY=VALUE: the fix keeps the key typed, in the word it was typed in
+    (tagged, ["--env", "REGION"], "pair_no_equals",
+     '--env needs KEY=VALUE: "REGION" has no =', "python3 app.py --env REGION=VALUE"),
+    (tagged, ["--env=REGION"], "pair_no_equals",
+     '--env needs KEY=VALUE: "REGION" has no =', "python3 app.py --env=REGION=VALUE"),
+    (tagged, ["--env", "=eu"], "pair_no_key",
+     '--env needs a key before the =: "=eu"', "python3 app.py --env KEY=eu"),
+    (tagged, ["--env", "A=1", "--env", "A=2"], "pair_key_twice", "--env gives A twice: type it once", ""),
+    (tagged, ["--env"], "missing_value", "--env needs a value", "python3 app.py --env <KEY=VALUE>"),
     ]
 
 
@@ -144,17 +157,17 @@ def test_usage_problem_worded(fn: Callable[..., object], argv: list[str], kind: 
 
 
 def test_every_kind_has_a_case() -> None:
-    #* The function app's eleven kinds; the five path kinds wait for the class app.
+    #* The function app's kinds (a dict flag's three included); the five path kinds wait for the class app.
     assert {case[2] for case in USAGE_CASES} == {
         "unknown_flag", "dash_count", "bundled", "glued_value", "switch_value", "help_value", "missing_value",
-        "given_twice", "too_few", "too_many", "positional_as_flag",
+        "given_twice", "too_few", "too_many", "positional_as_flag", "pair_no_equals", "pair_no_key", "pair_key_twice",
         }
 
 
 # ── every fix works ───────────────────────────────────────────────────────────────────────────
 
 #* A placeholder's stand-in: the value a user would type there.
-_SAMPLES = {"<name>": "Ana", "<src>": "a.txt", "<eu|us>": "us", "<int>": "4"}
+_SAMPLES = {"<name>": "Ana", "<src>": "a.txt", "<eu|us>": "us", "<int>": "4", "<KEY=VALUE>": "A=1"}
 
 
 _FIXED = [case for case in USAGE_CASES if case[4] and case[2] != "help_value"]
@@ -583,22 +596,28 @@ def test_a_fix_line_wider_than_the_box_goes_under_it_whole() -> None:
         )
 
 
-def test_through_main_on_stderr_with_exit_2(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    ) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
+def test_through_main_on_stderr_with_exit_2(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setenv("COLUMNS", "200")
-    monkeypatch.delenv("FORCE_COLOR", raising = False)
-    monkeypatch.delenv("TTY_COMPATIBLE", raising = False)
-    assert Main(greet)(["Ana", "--lod"]) == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert err.splitlines()[:2] == [
+    result = Runner(Main(greet), program = "app.py").invoke(["Ana", "--lod"], width = 200)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert result.stderr.splitlines()[:2] == [
         "error: --lod is not a flag of app.py",
         "write: python3 app.py Ana --loud",
         ]
+
+
+def test_through_main_boxed_on_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    result = Runner(Main(greet), program = "app.py").invoke(["Ana", "--lod"], terminal = True, width = 70)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert plain_text(result.stderr) == (
+        "╭─ Error ────────────────────────────────────────────────────────────╮\n"
+        "│ --lod is not a flag of app.py                                      │\n"
+        "│ write: python3 app.py Ana --loud                                   │\n"
+        "╰────────────────────────────────────────────────────────────────────╯\n"
+        "\N{ONION} usage: python3 app.py <name: text> [<times: int>] [flags]\n"
+        "\N{ONION} see: python3 app.py --help\n"
+        )
 
 
 #* Nothing of the stand-ins: no kind's code name, no Python type, no capitals for a positional.
@@ -673,7 +692,7 @@ def test_the_traceback_starts_at_the_app_s_function() -> None:
     def deep(n: int) -> None:
         raise RuntimeError(f"no {n}")
 
-    def command(n: int, /) -> None:
+    def command(n: int) -> None:
         deep(n)
 
     text = _app_traceback(_raised(command, 3), command, debug = False)
@@ -701,7 +720,7 @@ def test_an_async_app_s_traceback_starts_at_its_coroutine() -> None:
 
 
 def test_a_wrapped_app_s_traceback_starts_at_its_wrapper() -> None:
-    def inner(n: int, /) -> None:
+    def inner(n: int) -> None:
         raise RuntimeError("wrapped")
 
     @functools.wraps(inner)

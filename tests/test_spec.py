@@ -1145,10 +1145,16 @@ _FIX = (
     )
 
 
+_DICT_POSITIONAL = (
+    "p is a dict, and only a flag is typed as KEY=VALUE pairs: a positional is one word each. Make it a flag: *, p: "
+    "dict[str, str]"
+    )
+
+
 @pytest.mark.parametrize(("annotation", "said"), [
     (Pos, "p is a Pos, " + _FIX.format("Pos")),
-    (dict[str, str], "p is a dict[str, str], " + _FIX.format("dict[str, str]")),
-    (dict, "p is a dict, " + _FIX.format("dict")),
+    (dict[str, str], _DICT_POSITIONAL),
+    (dict, _DICT_POSITIONAL),
     (IPv4Network, "p is an IPv4Network, " + _FIX.format("IPv4Network")),    # "an" before a vowel
     (list[Pos], "p is a Pos (in list[test_spec.Pos]), " + _FIX.format("Pos")),
     (Pos | None, "p is a Pos (in test_spec.Pos | None), " + _FIX.format("Pos")),
@@ -1183,11 +1189,11 @@ def test_a_class_s_flag_of_no_text_is_refused_and_its_private_state_is_not() -> 
         def go(self) -> None: ...
 
     class Bad(BaseApp):
-        env: dict[str, str] = flag(default_factory = dict)
+        env: Pos = flag(default_factory = lambda: Pos("x"))
 
         def go(self) -> None: ...
 
     build_app_spec(Ok)
     with pytest.raises(KremyDefinitionError) as caught:
         build_app_spec(Bad)
-    assert str(caught.value) == "Bad: env is a dict[str, str], " + _FIX.format("dict[str, str]")
+    assert str(caught.value) == "Bad: env is a Pos, " + _FIX.format("Pos")

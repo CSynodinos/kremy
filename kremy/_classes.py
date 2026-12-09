@@ -14,7 +14,7 @@ from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, field
 from typing import Any, Final, Never, Self, dataclass_transform, overload
-from enforced import Enforced
+from enforced import Enforced, validate
 
 
 __all__ = [
@@ -39,7 +39,8 @@ def flag[T](*, default: T, doc: str = "", short: str = "") -> T: ...
 def flag[T](*, default_factory: Callable[[], T], doc: str = "", short: str = "") -> T: ...
 @overload
 def flag(*, doc: str = "", short: str = "") -> Any: ...
-def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "", short: str = "") -> Any:
+@validate
+def flag(*, default: Any = MISSING, default_factory: Callable[[], Any] | None = None, doc: str = "", short: str = "") -> Any:
     """
     A flag that is an attribute of the app or a group, with its doc and its short name: a real `dataclasses.Field`
     (keyword-only), the rest in its metadata. Every argument is given by keyword: `dataclass_transform` reads a
@@ -57,7 +58,7 @@ def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "
 
     Args:
         default (Any): Its default; none means required.
-        default_factory (Callable[[], Any]): Makes its default, once per object (a list's, a set's).
+        default_factory (Callable[[], Any] | None): Makes its default, once per object (a list's, a set's).
         doc (str): What the help shows for it.
         short (str): One letter, typed with one dash as well as the long form (`-v` for `--verbose`).
 
@@ -65,16 +66,25 @@ def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "
         Any: The field (typed as the default, for an editor).
 
     Raises:
+        InvalidDataError: An argument of the wrong type (enforced checks them).
         KremyDefinitionError: Both a default and a default_factory; a short name that isn't one letter, or is `h`.
     """
-    if default is not MISSING and default_factory is not MISSING:
+    factory = MISSING if default_factory is None else default_factory
+    if default is not MISSING and factory is not MISSING:
         raise KremyDefinitionError("flag() takes a default or a default_factory, not both. Give one of them")
     if short and not (len(short) == 1 and short.isascii() and short.isalpha()):
         raise KremyDefinitionError(f'flag(short = "{short}"): a short name is one letter, typed with one dash: short = "v"')
     if short == "h":
         raise KremyDefinitionError('flag(short = "h"): -h is kremy\'s, for the help. Choose another letter')
-    metadata = {FLAG_DOC: doc, FLAG_SHORT: short}
-    return field(default = default, default_factory = default_factory, kw_only = True, metadata = metadata)
+    meta = {
+        FLAG_DOC: doc, FLAG_SHORT: short,
+        }
+    return field(
+        default = default,
+        default_factory = factory,
+        kw_only = True,
+        metadata = meta
+        )
 
 
 class KremyContext[RootT]:
@@ -88,7 +98,7 @@ class KremyContext[RootT]:
     """
     __slots__ = ("_root",)
 
-    def __init__(self, root: RootT, /) -> None:
+    def __init__(self, root: RootT) -> None:
         self._root: RootT = root
         return
 
@@ -106,6 +116,9 @@ class KremyContext[RootT]:
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
 class KremyBase(Enforced, deep = True):
     """
+
+    Enforced base class.
+
     kremy's base of the three: the class made a dataclass (keyword-only), `Enforced`'s options fixed here once (a
     subclass naming none inherits them), and the class keywords kremy takes read before anything of enforced's could
     be passed on (none is).
@@ -121,7 +134,7 @@ class KremyBase(Enforced, deep = True):
         return
 
 
-def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str, /) -> None:
+def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str) -> None:
     """
     Refuse class keywords a kind doesn't take, `Enforced`'s among them, with what it takes instead.
 
@@ -185,7 +198,7 @@ class CommandContainer[ParentT](KremyBase):
         return _context_of(self)
 
 
-def _context_of(instance: object, /) -> Any:
+def _context_of(instance: object) -> Any:
     """
     The context kremy attached to an object it made.
 
@@ -222,34 +235,37 @@ class Command[ParentT](CommandContainer[ParentT]):
     __slots__ = ()
 
 
-def is_command_class(cls: type, /) -> bool:
+def is_command_class(cls: type) -> bool:
     """Whether a class is a `Command` class (whose flags are a command's own)."""
     return issubclass(cls, Command)
 
 
-def class_name_keyword(cls: type, /) -> str | None:
-    """The `name = ...` a group or command class gave itself, `None` when it gave none (a subclass inherits none)."""
+def class_name_keyword(cls: type) -> object:
+    """
+    The `name = ...` a group or command class gave itself, as given (`Main` checks it); `None` when it gave none (a
+    subclass inherits none).
+    """
     return vars(cls).get(_NAME)
 
 
-def plugins_keyword(cls: type, /) -> object:
+def plugins_keyword(cls: type) -> object:
     """The `plugins = ...` an app gave itself or its base app, as given (`Main` checks it); `None` when none did."""
     return getattr(cls, _PLUGINS, None)
 
 
-def own_doc(cls: type, /) -> str:
+def own_doc(cls: type) -> str:
     """A class's own docstring, cleaned, or empty: never its base's, nor the one dataclass writes."""
     import inspect
     return inspect.cleandoc(vars(cls).get(_DOC) or "")
 
 
-def attach(instance: object, root: object, /) -> None:
+def attach(instance: object, root: object) -> None:
     """Give an object kremy made its run-time state: `self.kremy`, its `root` the app (the app itself for the app)."""
     object.__setattr__(instance, _CONTEXT, KremyContext(root))
     return
 
 
-def declared_parent(cls: type, /) -> object | None:
+def declared_parent(cls: type) -> object | None:
     """
     The parent a group or command class names in its generic, as written: `App` for `CommandGroup[App]`, the text
     `"App"` (or a `ForwardRef`) for `CommandGroup["App"]`, resolved by `Main` when it builds (a class may be made

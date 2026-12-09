@@ -8,7 +8,7 @@ never before, so a command that runs never loads it.
 """
 from ._bind import is_secret
 from ._text_transform import words_of
-from ._wording import value_wording
+from ._wording import value_wording_maker
 from ._spec import (
     ARG_HEADINGS,
     REQUIRED,
@@ -19,6 +19,7 @@ from ._spec import (
     GroupSpec,
     Node,
     Positional,
+    dict_types,
     forms_of,
     indent_of,
     is_transform,
@@ -139,7 +140,7 @@ class HelpDisplay:
     flag_groups: tuple[tuple[str, tuple[HelpRow, ...]], ...] = ()
     exit_code: int = field(default = 0, init = False)
 
-    def render(self, /, *, width: int | None = None, colour: bool | None = None) -> str:
+    def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
         """
         The help as text to print, laid out by rich: the usage line, the summary and description, a table each of
         the positionals, commands, plugins and flags (boxed on a terminal, under a plain heading anywhere else),
@@ -180,7 +181,7 @@ class HelpDisplay:
         return drawn_text(buffer)
 
 
-def _rows_table(entries: tuple[HelpRow, ...], /, *, commands: bool) -> "Table":
+def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool) -> "Table":
     """A table of rows: the name, the wording, then the doc with the default or `(required)` after it."""
     from rich.table import Table
     from rich.text import Text
@@ -201,7 +202,7 @@ def _rows_table(entries: tuple[HelpRow, ...], /, *, commands: bool) -> "Table":
     return table
 
 
-def _framed(heading: str, table: "Table", /, *, terminal: bool) -> "RenderableType":
+def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":
     """
     A table under its heading: in a box on a terminal; in a log, a pipe or a pasted help, where a box's characters
     are noise (and colour is off), under a plain heading.
@@ -224,7 +225,7 @@ def _framed(heading: str, table: "Table", /, *, terminal: bool) -> "RenderableTy
     return Group(Text(heading, style = _STYLE_HEADING), Padding(table, (0, 0, 0, 2)))
 
 
-def _print_section(console: "Console", section: HelpSection, /) -> None:
+def _print_section(console: "Console", section: HelpSection) -> None:
     """A docstring section under its heading; an example never wrapped nor cut, so it stays copyable."""
     from rich.padding import Padding
     from rich.text import Text
@@ -239,7 +240,7 @@ def _print_section(console: "Console", section: HelpSection, /) -> None:
         console.print(Padding(Text(section.text), (0, 0, 0, len(indent))))
 
 
-def drawing_console(width: int | None, colour: bool | None, /, *, stderr: bool) -> "tuple[Console, bool, StringIO]":
+def drawing_console(width: int | None, colour: bool | None, *, stderr: bool) -> "tuple[Console, bool, StringIO]":
     """
     A rich console drawing into a buffer, as the stream a display is written to would show it: its colour (rich's
     reading: a terminal or not, `NO_COLOR`, `FORCE_COLOR`) and its width (the terminal's when it is one, else
@@ -283,7 +284,7 @@ def drawing_console(width: int | None, colour: bool | None, /, *, stderr: bool) 
     return console, terminal, buffer
 
 
-def style_line(text: str, /) -> "Text":
+def style_line(text: str) -> "Text":
     """
     A line of what can be typed, styled: a flag (typed as shown) in one style, a value to put in its place (`<...>`)
     in another. A `<...>` is never split by a wrap.
@@ -299,7 +300,7 @@ def style_line(text: str, /) -> "Text":
     return result
 
 
-def usage_grid(usage: str, /, *, terminal: bool) -> "Table":
+def usage_grid(usage: str, *, terminal: bool) -> "Table":
     """
     `usage:` and the line, in two columns: a line too long for the width wraps under itself, not under `usage:`. On a
     terminal, kremy's onion before it; never in a log or a pipe, where an emoji may be drawn as `?`.
@@ -317,7 +318,7 @@ def usage_grid(usage: str, /, *, terminal: bool) -> "Table":
 ONION: Final = "\N{ONION} "     # Emoji for kremy's mark (an onion)
 
 
-def drawn_text(buffer: "StringIO", /) -> str:
+def drawn_text(buffer: "StringIO") -> str:
     """
     What a display drew, as text to print: no line ends in spaces (a table pads its cells), the kept spaces are
     spaces again, a newline at the end of each line.
@@ -325,7 +326,7 @@ def drawn_text(buffer: "StringIO", /) -> str:
     return "".join(line.rstrip(" ").replace(KEPT_SPACE, " ") + "\n" for line in buffer.getvalue().splitlines())
 
 
-def get_help_display(spec: Node, /, *, program: str, version: bool = False) -> HelpDisplay:
+def get_help_display(spec: Node, *, program: str, version: bool = False) -> HelpDisplay:
     """
     Word the help of what a line reached: a command, or for a class app the app or a group.
 
@@ -341,7 +342,7 @@ def get_help_display(spec: Node, /, *, program: str, version: bool = False) -> H
     aliases = named_aliases(spec)
     own, groups = _flags_by_owner(spec)
 
-    def rows(flags: Iterable[Flag], /) -> tuple[HelpRow, ...]:
+    def rows(flags: Iterable[Flag]) -> tuple[HelpRow, ...]:
         return tuple(_flag_row(flag, aliases = aliases) for flag in flags)
 
     own_rows = rows(own)
@@ -374,7 +375,7 @@ def get_help_display(spec: Node, /, *, program: str, version: bool = False) -> H
 _VERSION_ROW: Final = HelpRow(name = "--version", wording = "", default = "", required = False, doc = "Print the version.")
 
 
-def _flags_by_owner(spec: Node, /) -> tuple[tuple[Flag, ...], list[tuple[str, tuple[Flag, ...]]]]:
+def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple[Flag, ...]]]]:
     """
     A path's flags split by owner: the command's own (a group's own for a group), then each class's along the path,
     the innermost first, as (heading, flags): `Global flags` for the app's, `deploy flags` for a group's.
@@ -398,7 +399,7 @@ def _flags_by_owner(spec: Node, /) -> tuple[tuple[Flag, ...], list[tuple[str, tu
     return own, groups
 
 
-def _command_rows(spec: Node, /) -> tuple[HelpRow, ...]:
+def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
     """What can be typed after the app or a group: each command and group, with its summary. None for a command."""
     if isinstance(spec, CommandSpec):
         return ()
@@ -420,7 +421,7 @@ def _command_rows(spec: Node, /) -> tuple[HelpRow, ...]:
 type Aliases = tuple[tuple[str, object], ...]
 
 
-def named_aliases(spec: Node, /) -> Aliases:
+def named_aliases(spec: Node) -> Aliases:
     """
     The names an `Annotated` type of the command may go by (`PositiveInt`, an app's `Count = Annotated[int, ...]`):
     an `Annotated` object doesn't hold its name, so it is looked up in the command's own module first (and the
@@ -440,13 +441,13 @@ def named_aliases(spec: Node, /) -> Aliases:
         )
 
 
-def _module_names(cls: type, /) -> dict[str, Any]:
+def _module_names(cls: type) -> dict[str, Any]:
     """The names of the module a class is defined in; none when it isn't in `sys.modules` (run by `runpy`, say)."""
     module = sys.modules.get(cls.__module__)
     return vars(module) if module is not None else {}
 
 
-def usage_line(spec: Node, program: str, /, *, every_flag: bool, aliases: Aliases = ()) -> str:
+def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases = ()) -> str:
     """
     The usage line after `usage: `: no dash means a value goes there, a dash is typed as shown, brackets are what can
     be left out (`mycli deploy run <tag: text> --token <text> [--loud] [--tag <text>]...`). The app or a group is
@@ -481,16 +482,16 @@ def usage_line(spec: Node, program: str, /, *, every_flag: bool, aliases: Aliase
     return " ".join(words)
 
 
-def _flag_usage(flag: Flag, /, *, aliases: Aliases = ()) -> str:
+def _flag_usage(flag: Flag, *, aliases: Aliases = ()) -> str:
     """A flag in the usage line: `[--loud]`, `--token <text>`, `[--times <int>]`, `[--tag <text>]...` for a list."""
     if flag.kind == "switch":
         return f"[{flag.form}]"
     typed = f"{flag.form} <{type_wording(flag.annotation, short = True, aliases = aliases)}>"
-    repeated = "..." if flag.kind == "list" else ""
+    repeated = "..." if flag.kind in ("list", "dict") else ""
     return f"{typed}{repeated}" if flag.default is REQUIRED else f"[{typed}]{repeated}"
 
 
-def _docstring_parts(doc: str, /) -> tuple[str, str, tuple[HelpSection, ...]]:
+def _docstring_parts(doc: str) -> tuple[str, str, tuple[HelpSection, ...]]:
     """
     The help's parts of a docstring, all of it but `Args:`: the summary (its first paragraph), the description (the
     paragraphs up to the first section) and the sections, each empty when there is none.
@@ -547,7 +548,7 @@ _STYLE_PROMPT: Final = "dim"
 _PROMPT: Final = re.compile(r"(\s*)(>>>|\.\.\.)(?: (.*))?")
 
 
-def _example_lines(text: str, /, *, coloured: bool) -> "list[Text]":     # quoted: 3.13 reads it at once, and rich waits
+def _example_lines(text: str, *, coloured: bool) -> "list[Text]":     # quoted: 3.13 reads it at once, and rich waits
     """
     An example's lines, as written, Python's prompts dim and the code after them highlighted as Python; only the
     colour changes, so it stays copyable. `...` is a prompt only after a prompt: in a doctest's output it stands for
@@ -591,7 +592,7 @@ _SECTION_HEADINGS: Final = frozenset({
 _VERBATIM_HEADINGS: Final = frozenset({"Example", "Examples"})
 
 
-def _paragraphs(lines: Iterable[str], /) -> list[str]:
+def _paragraphs(lines: Iterable[str]) -> list[str]:
     """
     Lines split at blank ones into paragraphs: one whose lines are all at the margin joined into one line (rich
     wraps it), one with an indented line kept as written (a list, a code block).
@@ -609,7 +610,7 @@ def _paragraphs(lines: Iterable[str], /) -> list[str]:
         ]
 
 
-def _positional_row(positional: Positional, /, *, aliases: Aliases = ()) -> HelpRow:
+def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow:
     """A positional's row: `<name>, --name` (`<name>` by place only, `<extra>...` for `*args`)."""
     shown = f"<{without_trailing_underscore(positional.name)}>" + ("..." if positional.variadic else "")
     return HelpRow(
@@ -621,12 +622,12 @@ def _positional_row(positional: Positional, /, *, aliases: Aliases = ()) -> Help
         )
 
 
-def _flag_row(flag: Flag, /, *, aliases: Aliases = ()) -> HelpRow:
+def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
     """A flag's row: its form (`--dry-run`), its wording (none for a switch, `repeatable ...` for a list)."""
     wording = "" if flag.kind == "switch" else type_wording(flag.annotation, aliases = aliases)
     return HelpRow(
         name = ", ".join(reversed(forms_of(flag))),
-        wording = f"repeatable {wording}" if flag.kind == "list" else wording,
+        wording = f"repeatable {wording}" if flag.kind in ("list", "dict") else wording,
         #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
         default = "" if flag.kind == "switch" else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
@@ -634,7 +635,7 @@ def _flag_row(flag: Flag, /, *, aliases: Aliases = ()) -> HelpRow:
         )
 
 
-def type_wording(annotation: object, /, *, short: bool = False, aliases: Aliases = ()) -> str:
+def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = ()) -> str:
     """
     A type as the user meets it: kremy's table for the common ones (`text`, `a duration (30s, 5m, 1h30m)`), the
     values of a `Literal` or an `Enum` (`json | toml`), and for a type with a check its name and what is typed
@@ -646,7 +647,7 @@ def type_wording(annotation: object, /, *, short: bool = False, aliases: Aliases
             alone.
         aliases (Aliases): The names an `Annotated` type may go by (`named_aliases`).
     """
-    def inner_wording(inner: object, /) -> str:
+    def inner_wording(inner: object) -> str:
         return type_wording(inner, short = short, aliases = aliases)
 
     join = "|" if short else " | "
@@ -669,6 +670,10 @@ def type_wording(annotation: object, /, *, short: bool = False, aliases: Aliases
         return join.join(dict.fromkeys(words))                   # once each, in order
     if origin is Literal:
         return join.join(str(value) for value in get_args(annotation))
+    if origin is dict or annotation is dict:
+        #* A dict flag is typed as pairs: KEY=VALUE for text, else the value's own wording (KEY=int).
+        value = inner_wording(dict_types(annotation)[1])
+        return f"KEY={'VALUE' if value == 'text' else value}"
     if origin in _COLLECTIONS:
         items = get_args(annotation)
         return inner_wording(items[0] if items else str)
@@ -682,10 +687,10 @@ def type_wording(annotation: object, /, *, short: bool = False, aliases: Aliases
     return "value"
 
 
-def _class_wording(cls: type, /, *, short: bool, inner_wording: Callable[[object], str]) -> str:
+def _class_wording(cls: type, *, short: bool, inner_wording: Callable[[object], str]) -> str:
     """A class the table doesn't word: an `Enum`'s values, a secret, a `TypeModel` or a `Transform` by what is typed."""
     if isinstance(cls, EnumType):
-        return ("|" if short else " | ").join(value_wording(member) for member in cls)
+        return ("|" if short else " | ").join(value_wording_maker(member) for member in cls)
     if is_secret(cls):
         return _TYPE_WORDS[SecretStr][0 if short else 1]
     if is_type_model(cls):
@@ -716,11 +721,11 @@ _TYPE_WORDS: Final[dict[object, tuple[str, str]]] = {
     }
 
 
-def default_wording(annotation: object, default: object, /) -> str:
+def default_wording(annotation: object, default: object) -> str:
     """
     A default as the user would type it (`5m`, never `timedelta(seconds=300)`), or empty when there is nothing to
     show (no default, `None`, a secret).
     """
     if is_secret(annotation) or isinstance(default, SecretStr):
         return ""
-    return value_wording(default)
+    return value_wording_maker(default)

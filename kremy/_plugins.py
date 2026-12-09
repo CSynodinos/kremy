@@ -16,7 +16,7 @@ from importlib.metadata import EntryPoint, entry_points
 __all__ = ["load_plugins"]
 
 
-def load_plugins(group: str, /) -> list[Plugin]:
+def load_plugins(group: str) -> list[Plugin]:
     """
     Every plugin of an entry-point group, loaded, in the order `importlib.metadata` gives them.
 
@@ -32,7 +32,7 @@ def load_plugins(group: str, /) -> list[Plugin]:
     return [_load(entry_point) for entry_point in entry_points(group = group)]
 
 
-def _load(entry_point: EntryPoint, /) -> Plugin:
+def _load(entry_point: EntryPoint) -> Plugin:
     """
     One entry point, loaded.
 

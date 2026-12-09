@@ -17,7 +17,9 @@ _FORBIDDEN = re.compile("PLAN" + "_" + "|" + "plans" + "/" + "|" + r"(?i:\bthe "
 _SKIPPED = frozenset({"CHANGELOG.md", "docs/changelog.md"})
 #* The functions of the library and its tools whose `/` does something: (file, function), with why. A `/` is for an
 #* app's command signature (which the library never has), a `**kwargs` beside it, or an overload called positionally.
-_NEEDED_SLASH: dict[tuple[str, str], str] = {}
+_NEEDED_SLASH: dict[tuple[str, str], str] = {
+    ("kremy/_classes.py", "flag"): "an overload called positionally: `@flag` above a class is caught, by place",
+    }
 
 
 def _tracked() -> list[str]:

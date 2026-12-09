@@ -2,6 +2,7 @@ from ._entrypoint import Main
 from contextlib import redirect_stdout, redirect_stderr
 from enforced import enforce, dataclass, validate
 from enforced.data_types import PositiveInt
+from collections.abc import Sequence
 from typing import Any, TextIO, Self
 import io
 import os
@@ -72,7 +73,7 @@ class Runner:
 
     def invoke(
         self,
-        argv: list[str | int | float] | str,
+        argv: Sequence[str | int | float] | str,
         *,
         stdin: str = "",
         env: dict[str, Any] | None = None,
@@ -83,7 +84,7 @@ class Runner:
         Run one command line, and return what happened.
 
         Args:
-            argv (list[str | int | float] | str): The words after the program's name: a list (numbers are written as
+            argv (Sequence[str | int | float] | str): The words after the program's name: a list (numbers are written as
                 text), or one text split as a shell splits it (`"deploy run v1.4"`).
             stdin (str): What the app reads from standard input.
             env (dict[str, Any] | None): Environment variables set for the run, put back afterwards; a value of `None`

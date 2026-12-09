@@ -10,6 +10,7 @@ from enforced import InvalidDataError
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, from_distribution
 from kremy._help import get_help_display
+from kremy.testing import Runner
 
 
 def greet(name: str, /, *, loud: bool = False) -> str:
@@ -34,59 +35,58 @@ def _program(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["mycli"])
 
 
-def run(cli: Main, argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
-    code = cli(argv)
-    out, err = capsys.readouterr()
-    return code, out, err
+def run(cli: Main, argv: list[str]) -> tuple[int, str, str]:
+    result = Runner(cli, program = "mycli").invoke(argv)
+    return result.exit_code, result.stdout, result.stderr
 
 
 @pytest.mark.parametrize("argv", [
     ["--version"], ["Ana", "--version"], ["--version", "Ana", "--loud"], ["--version", "--help"], ["--loud", "--version", "x"],
     ["Ana", "extra", "words", "--version"],         # nothing else on the line is read
     ])
-def test_a_function_app_s_version(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(Main(greet, version = "1.4.0"), argv, capsys) == (0, "mycli 1.4.0\n", "")
+def test_a_function_app_s_version(argv: list[str]) -> None:
+    assert run(Main(greet, version = "1.4.0"), argv) == (0, "mycli 1.4.0\n", "")
 
 
 @pytest.mark.parametrize("argv", [["--version"], ["deploy", "--version"], ["deploy", "run", "v1", "--version"], ["zzz", "--version"]])
-def test_a_class_app_s_version(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(Main(App, [Deploy], version = "2.0"), argv, capsys) == (0, "mycli 2.0\n", "")
+def test_a_class_app_s_version(argv: list[str]) -> None:
+    assert run(Main(App, [Deploy], version = "2.0"), argv) == (0, "mycli 2.0\n", "")
 
 
-def test_help_first_is_the_help(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, _ = run(Main(greet, version = "1.4.0"), ["--help", "--version"], capsys)
+def test_help_first_is_the_help() -> None:
+    code, out, _ = run(Main(greet, version = "1.4.0"), ["--help", "--version"])
     assert (code, out.startswith("usage: mycli <name: text>")) == (0, True)
 
 
-def test_after_dashes_it_is_a_positional(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(Main(greet, version = "1.4.0"), ["--", "--version"], capsys) == (0, "Hello --version\n", "")
+def test_after_dashes_it_is_a_positional() -> None:
+    assert run(Main(greet, version = "1.4.0"), ["--", "--version"]) == (0, "Hello --version\n", "")
 
 
-def test_it_takes_no_value(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, err = run(Main(greet, version = "1.4.0"), ["Ana", "--version=1"], capsys)
+def test_it_takes_no_value() -> None:
+    code, out, err = run(Main(greet, version = "1.4.0"), ["Ana", "--version=1"])
     assert (code, out) == (2, "")
     assert err.splitlines()[:2] == ["error: --version takes no value", "write: mycli Ana --version"]
 
 
-def test_without_a_version_it_is_the_app_s_to_use(capsys: pytest.CaptureFixture[str]) -> None:
+def test_without_a_version_it_is_the_app_s_to_use() -> None:
     def show(*, version: str = "") -> str:
         return f"version {version}"
 
-    assert run(Main(show), ["--version", "3"], capsys) == (0, "version 3\n", "")
-    code, _, err = run(Main(greet), ["Ana", "--version"], capsys)
+    assert run(Main(show), ["--version", "3"]) == (0, "version 3\n", "")
+    code, _, err = run(Main(greet), ["Ana", "--version"])
     assert (code, err.splitlines()[0]) == (2, "error: --version is not a flag of mycli")
 
 
 def test_from_the_installed_distribution(capsys: pytest.CaptureFixture[str]) -> None:
     from importlib.metadata import version
 
-    assert run(Main(greet, version = from_distribution("enforced")), ["--version"], capsys) == (
+    assert run(Main(greet, version = from_distribution("enforced")), ["--version"]) == (
         0, f"mycli {version('enforced')}\n", "",
         )
 
 
 def test_a_distribution_that_isn_t_installed(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, err = run(Main(greet, version = from_distribution("no-such-dist-xyz")), ["--version"], capsys)
+    code, out, err = run(Main(greet, version = from_distribution("no-such-dist-xyz")), ["--version"])
     assert (code, out) == (1, "")
     assert err.splitlines()[0] == (
         'KremyDefinitionError: Main(version = from_distribution("no-such-dist-xyz")): the distribution '
@@ -97,7 +97,7 @@ def test_a_distribution_that_isn_t_installed(capsys: pytest.CaptureFixture[str])
 
 def test_a_run_never_reads_the_distribution(capsys: pytest.CaptureFixture[str]) -> None:
     #* Read only when --version is typed: an app with no such distribution still runs.
-    assert run(Main(greet, version = from_distribution("no-such-dist-xyz")), ["Ana"], capsys) == (0, "Hello Ana\n", "")
+    assert run(Main(greet, version = from_distribution("no-such-dist-xyz")), ["Ana"]) == (0, "Hello Ana\n", "")
 
 
 @pytest.mark.parametrize(("version", "message"), [
@@ -145,13 +145,13 @@ def test_the_help_lists_it_with_the_flags_typed_anywhere() -> None:
     assert [row.name for row in get_help_display(get_function_spec(greet), program = "mycli").flags] == ["--loud"]
 
 
-def test_a_class_app_s_command_named_version_is_no_flag(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_class_app_s_command_named_version_is_no_flag() -> None:
     class Named(BaseApp):
         def version(self) -> str:
             return "the command"
 
     cli = Main(Named, version = "9")
-    assert (run(cli, ["version"], capsys), run(cli, ["--version"], capsys)) == (
+    assert (run(cli, ["version"]), run(cli, ["--version"])) == (
         (0, "the command\n", ""), (0, "mycli 9\n", ""),
         )
 

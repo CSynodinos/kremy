@@ -11,6 +11,7 @@ from enforced import validate
 from kremy import KremyDefinitionError, Main, TextTransform
 from kremy._help import get_help_display
 from kremy._spec import get_function_spec
+from kremy.testing import Runner
 
 
 @pytest.fixture(autouse = True)
@@ -49,21 +50,20 @@ def deploy(target: Point, /, *, env: list[KeyValueFlag] = []) -> str:
     return f"{target.value} " + " ".join(f"{key}={value}" for key, value in (pair.value for pair in env))
 
 
-def run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
-    code = Main(deploy)(argv)
-    out, err = capsys.readouterr()
-    return code, out, err
+def run(argv: list[str]) -> tuple[int, str, str]:
+    result = Runner(Main(deploy), program = "app").invoke(argv)
+    return result.exit_code, result.stdout, result.stderr
 
 
-def test_the_command_reads_value(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(["3,4", "--env", "A=1", "--env", "B=2"], capsys) == (0, "(3, 4) A=1 B=2\n", "")
+def test_the_command_reads_value() -> None:
+    assert run(["3,4", "--env", "A=1", "--env", "B=2"]) == (0, "(3, 4) A=1 B=2\n", "")
 
 
-def test_a_wrong_word_is_reworded(capsys: pytest.CaptureFixture[str]) -> None:
-    code, _, err = run(["3,4", "--env", "A=1", "--env", "oops"], capsys)
+def test_a_wrong_word_is_reworded() -> None:
+    code, _, err = run(["3,4", "--env", "A=1", "--env", "oops"])
     assert code == 2
     assert err.splitlines()[0] == 'error: --env (the second): "oops" is not a KEY=VALUE pair: write it as KEY=VALUE'
-    code, _, err = run(["x,4"], capsys)
+    code, _, err = run(["x,4"])
     assert err.splitlines()[0] == 'error: <target>: "x,4" is not a Point[text]: write it as X,Y'
 
 

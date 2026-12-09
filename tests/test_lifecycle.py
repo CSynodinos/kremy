@@ -10,6 +10,7 @@ import sys
 import pytest
 
 from kremy import BaseApp, Command, CommandGroup, Fail, KremyDefinitionError, Main, flag
+from kremy.testing import Runner
 
 
 events: list[str] = []
@@ -70,27 +71,26 @@ class Build(Traced, Command[App]):
 cli = Main(App, [Db, Build], version = "1.0")
 
 
-def run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
-    code = cli(argv)
-    out, err = capsys.readouterr()
-    return code, out, err
+def run(argv: list[str]) -> tuple[int, str, str]:
+    result = Runner(cli, program = "app.py").invoke(argv)
+    return result.exit_code, result.stdout, result.stderr
 
 
-def test_entered_app_first_and_left_in_reverse(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(["--verbose", "db", "query"], capsys) == (0, "rows\n", "")
+def test_entered_app_first_and_left_in_reverse() -> None:
+    assert run(["--verbose", "db", "query"]) == (0, "rows\n", "")
     assert events == ["enter App", "enter Db (verbose=True)", "query", "exit Db", "exit App"]
     events.clear()
-    assert run(["build"], capsys) == (0, "built\n", "")
+    assert run(["build"]) == (0, "built\n", "")
     assert events == ["enter App", "enter Build", "build", "exit Build", "exit App"]
 
 
-def test_an_exception_passes_through_every_exit(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, err = run(["db", "broken"], capsys)
+def test_an_exception_passes_through_every_exit() -> None:
+    code, out, err = run(["db", "broken"])
     assert (code, out) == (1, "")
     assert err.endswith("RuntimeError: lost the connection\n")
     assert events == ["enter App", "enter Db (verbose=False)", "exit Db (RuntimeError)", "exit App (RuntimeError)"]
     events.clear()
-    assert run(["db", "refuse"], capsys) == (1, "", "error: no such table\n")
+    assert run(["db", "refuse"]) == (1, "", "error: no such table\n")
     assert events[-2:] == ["exit Db (Fail)", "exit App (Fail)"]
 
 
@@ -105,14 +105,14 @@ def test_an_exit_that_returns_true_swallows_it(capsys: pytest.CaptureFixture[str
     assert events == ["enter Quiet", "exit Quiet (RuntimeError)"]
 
 
-def test_a_generator_is_printed_before_anything_is_left(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(["db", "stream"], capsys) == (0, "a\nb\n", "")
+def test_a_generator_is_printed_before_anything_is_left() -> None:
+    assert run(["db", "stream"]) == (0, "a\nb\n", "")
     assert events == ["enter App", "enter Db (verbose=False)", "yield a", "yield b", "exit Db", "exit App"]
 
 
 @pytest.mark.parametrize("argv", [["--help"], ["db", "--help"], ["--version"], ["db", "qeury"], ["db", "query", "x"]])
-def test_help_version_and_a_wrong_line_enter_nothing(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
-    run(argv, capsys)
+def test_help_version_and_a_wrong_line_enter_nothing(argv: list[str]) -> None:
+    run(argv)
     assert events == []
 
 

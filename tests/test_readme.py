@@ -16,12 +16,18 @@ sys.modules["readme_examples"] = examples                           # its datacl
 _spec.loader.exec_module(examples)                                  # type: ignore[union-attr]
 
 
+#* The README shows what Linux and macOS print (`python3 app.py`, shlex's quoting), and its images are drawn there;
+#* each example runs in an interpreter of its own, which no test can make print as another platform.
+_AS_ON_LINUX = pytest.mark.skipif(sys.platform == "win32", reason = "the README shows Linux's output")
+
+
 @pytest.fixture(scope = "module")
 def made() -> tuple[dict[Path, str], list[str]]:
     #* One run of the whole README, colours too: each command is a fresh interpreter, so it is run once.
     return examples.images()
 
 
+@_AS_ON_LINUX
 def test_every_command_prints_what_the_readme_says(made: tuple[dict[Path, str], list[str]]) -> None:
     _, failures = made
     assert not failures, "\n\n".join(failures)
@@ -34,6 +40,7 @@ def test_the_readme_runs_its_examples() -> None:
     assert any("test" in block.marks for block in found), "the test runner's example is never run"
 
 
+@_AS_ON_LINUX
 def test_the_images_are_what_the_examples_print(made: tuple[dict[Path, str], list[str]]) -> None:
     images, _ = made
     assert images, "no <!-- render: ... --> block"

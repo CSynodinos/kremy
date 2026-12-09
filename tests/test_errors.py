@@ -73,6 +73,17 @@ def none() -> None: ...
 def tagged(*, env: dict[str, str] = {}) -> None: ...
 
 
+@pytest.fixture(autouse = True)
+def _posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """
+    The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name. Not for a
+    test with `tmp_path`: pytest reads `sys.platform` to make its folders, and would call `os.getuid` on Windows.
+    """
+    if "tmp_path" in request.fixturenames:
+        return
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
 def problem_of(fn: Callable[..., object], argv: list[str]) -> tuple[UsageProblem, RunContext]:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(get_function_spec(fn), argv)
@@ -1273,3 +1284,39 @@ def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
         ),)
     assert _reason_after_verdict("not a duration") == "not a duration"                  # nothing after it: kept
     assert _reason_after_verdict("must be between 1 and 65535") == "must be between 1 and 65535"
+
+
+# ── what a fix line corrected, drawn bold ────────────────────────────────────
+
+def test_the_words_a_fix_corrects_are_bold_on_a_terminal() -> None:
+    from kremy import BaseApp, CommandGroup
+
+    class App(BaseApp):
+        pass
+
+    class Report(CommandGroup[App]):
+        def write(self, *, loud: bool = False) -> str:
+            return "x"
+
+    runner = Runner(Main(App, [Report]), program = "app")
+    drawn = runner.invoke("reprt --help", terminal = True).stderr
+    assert "app \x1b[1mreport\x1b[0m \x1b[1;36m--help\x1b[0m" in drawn                  # the command bold, --help as ever
+    assert "│ write: app report --help " in plain_text(drawn)
+    drawn = runner.invoke("report write --lod", terminal = True).stderr
+    assert "\x1b[1;36m--loud\x1b[0m" in drawn and "\x1b[1m--loud" not in drawn.replace("\x1b[1;36m", "")
+    assert runner.invoke("reprt --help").stderr.splitlines()[1] == "write: app report --help"   # a pipe: plain
+
+
+@pytest.mark.parametrize(("typed", "fix", "changed"), [
+    ("app reprt --help", "app report --help", ["report"]),
+    ("app greet --lod 3", "app greet --loud 3", ["--loud"]),
+    ("app --env REGION", "app --env REGION=<VALUE>", ["REGION=<VALUE>"]),
+    ("app deploy", "app deploy <run|rollback>", ["<run|rollback>"]),
+    ("app --region eu deploy run", "app deploy run --region eu", ["deploy", "run"]),     # a move: one side bold
+    ("app", "app", []),
+    ("", "app go", []),
+    ])
+def test_which_words_a_fix_changed(typed: str, fix: str, changed: list[str]) -> None:
+    from kremy._errors import changed_words
+
+    assert [fix[start:end] for start, end in changed_words(typed, fix)] == changed

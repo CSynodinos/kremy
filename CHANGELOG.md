@@ -5,6 +5,36 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.3.1] - 2026-12-09
+
+### Added
+
+- **`kremy.models`, types for what a command line types,** each worded by the help and refused with its reason (`--out:
+  "d" is not a file: it is a folder`). Imported only by an app that uses it (`import kremy` doesn't load it).
+  - **Paths**, checked when the word is read and held as a `pathlib.Path` (what is made from one, `path.parent`, is a
+    plain `Path`): `File` (a folder there is refused), `ExistingFile`, `NewFile` (must not exist, its folder must),
+    `FileOrStdin` (`-` is the standard input: `read_text`, `read_bytes`, `open`), `Executable` (a path, or a name
+    found on `PATH`), `ExistingDir`, `Pipe` (a named pipe), `Sock` (a socket).
+  - **`Dir`, a folder existing or not** (a file there is refused): nothing is made when the word is read, so a typo
+    makes no folder. The command makes it with pathlib (`to.mkdir(parents = True, exist_ok = True)`, `to.chmod(...)`).
+  - **`Pipe` and `Sock` are not on Windows:** an app taking one is refused when it is built there (`listen: fifo is a
+    Pipe, and Windows has no named pipes in its file system. Take a File, ...`). On Windows, `Executable` takes a file
+    whose extension `PATHEXT` lists (`.exe`, `.bat`), as Windows runs it.
+  - **Values:** `DataSize` (`10MB`, `2GiB`, `1.5KiB`, held as bytes in `.value`), `Regex` (held compiled in `.value`;
+    one that doesn't compile is refused with where), `Glob` (text kept as typed, with `matches`).
+  - **enforced's data types, worded by kremy:** `Email`, `Port`, `Url`, `Slug`, `PhoneNumber`, `SecretStr` (subclasses
+    of enforced's), and `Number`, `PositiveInt`, `NegativeInt`, `NonNegativeInt`, `PositiveFloat`, `NegativeFloat`,
+    `NonNegativeFloat`, `Probability`, `Percentage`, `NumericalStr`, `AlphanumericStr`, `AlphabeticStr`,
+    `NonEmptyStr`, `AwareDatetime` (enforced's, with kremy's wording): `-n: "0" is not a positive int (1 or more)`.
+- **Any class words itself for the help** with `words = ("short", "long")` (the `Worded` protocol), as a
+  `TextTransform` already could; an `Annotated` type with `Words("short", "long")` in its metadata.
+
+### Changed
+
+- **On a terminal, what a `write:` line corrected is bold:** `write: app report --help` for `app reprt --help` draws
+  `report` bold, the rest as before (a flag in its colour). Found by comparing the line with the words typed; in a pipe
+  or a log the line is plain text, as ever.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
@@ -317,6 +347,7 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.3.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.3.1
 [0.3.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.3.0
 [0.2.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.1
 [0.2.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.0

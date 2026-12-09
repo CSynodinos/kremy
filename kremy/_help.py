@@ -7,7 +7,7 @@ tests assert on its fields without rendering it, and `render()` only lays it out
 never before, so a command that runs never loads it.
 """
 from ._bind import is_secret
-from ._text_transform import words_of
+from ._text_transform import Words, words_of
 from ._wording import value_wording_maker
 from ._spec import (
     ARG_HEADINGS,
@@ -259,7 +259,9 @@ def drawing_console(width: int | None, colour: bool | None, *, stderr: bool) -> 
     import os
     from rich.console import Console
 
-    probe = Console(stderr = stderr) if width is None or colour is None else None
+    #* legacy_windows off, as the console drawn on: rich takes a column off a legacy Windows console's width, which
+    #* would make every box one column narrower than COLUMNS says.
+    probe = Console(stderr = stderr, legacy_windows = False) if width is None or colour is None else None
     system: Any                                         # rich's names: "standard", "truecolor", ... or None
     if colour is None and probe is not None:
         terminal, system, no_colour = probe.is_terminal, probe.color_system, probe.no_color
@@ -660,6 +662,8 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
         return inner_wording(value)
     origin = get_origin(annotation)
     if origin is Annotated:
+        if (words := next((item for item in get_args(annotation)[1:] if isinstance(item, Words)), None)) is not None:
+            return words[0 if short else 1]                     # its own wording, written in its metadata
         #* By identity first: the alias the app wrote; an equal one (the same type and checks) after.
         name = next((name for name, value in aliases if value is annotation), None)
         name = name or next((name for name, value in aliases if value == annotation), None)
@@ -693,11 +697,11 @@ def _class_wording(cls: type, *, short: bool, inner_wording: Callable[[object], 
         return ("|" if short else " | ").join(value_wording_maker(member) for member in cls)
     if is_secret(cls):
         return _TYPE_WORDS[SecretStr][0 if short else 1]
+    if (words := words_of(cls)) is not None:
+        return words[0 if short else 1]                         # its own wording (`Worded`)
     if is_type_model(cls):
         base = typemodel_base(cls)
         return f"{cls.__name__}[{inner_wording(base)}]" if base is not None else cls.__name__
-    if (words := words_of(cls)) is not None:
-        return words[0 if short else 1]                         # a TextTransform's own wording
     if is_transform(cls):
         taken = transform_input(cls)
         return f"{cls.__name__}[{inner_wording(taken)}]" if taken is not None else cls.__name__

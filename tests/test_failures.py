@@ -16,6 +16,17 @@ from kremy.testing import Runner
 
 
 @pytest.fixture(autouse = True)
+def _posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """
+    The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name. Not for a
+    test with `tmp_path`: pytest reads `sys.platform` to make its folders, and would call `os.getuid` on Windows.
+    """
+    if "tmp_path" in request.fixturenames:
+        return
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
+@pytest.fixture(autouse = True)
 def _program(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["app.py"])
     monkeypatch.delenv("KREMY_DEBUG", raising = False)

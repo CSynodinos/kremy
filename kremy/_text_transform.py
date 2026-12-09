@@ -7,11 +7,36 @@ value's.
 `words` gives the help its wording, short and long, as kremy's own table gives `a duration (30s, 5m, 1h30m)`.
 """
 from ._spec import KremyDefinitionError, describe_object
-from typing import Any, ClassVar, Final
-from enforced import Transform
+from typing import Any, ClassVar, Final, Protocol
+from enforced import Transform, validate
+from enforced.data_types import NonEmptyStr
 
 
-__all__ = ["TextTransform", "words_of"]
+__all__ = ["TextTransform", "Worded", "Words", "words_of"]
+
+
+class Worded(Protocol):
+    """
+    A class that gives the help its wording: `words`, the usage line's and the rows' (`("size", "a size (10MB,
+    2GiB)")`). A `TextTransform` is one, every type of `kremy.models` is, and so may any class of the app's.
+    """
+    words: ClassVar[tuple[str, str]]
+
+
+class Words(tuple[str, str]):
+    """
+    The help's wording of an `Annotated` type, written in its metadata: `Annotated[int, Check(...), Words("int", "a
+    positive int")]`.
+
+    Args:
+        short (str): The usage line's wording.
+        long (str): The rows' wording, read after "is not" in a refusal (`a positive int`).
+    """
+    __slots__ = ()
+
+    @validate
+    def __new__(cls, short: NonEmptyStr, long: NonEmptyStr) -> "Words":
+        return super().__new__(cls, (short, long))
 
 
 class TextTransform[T](Transform[str, T]):
@@ -75,5 +100,9 @@ def _two_words(words: object) -> bool:
 
 
 def words_of(cls: type) -> tuple[str, str] | None:
-    """A `TextTransform`'s help wording (short, long), or `None` for any other class, or one that gives none."""
-    return cls.words if issubclass(cls, TextTransform) else None
+    """
+    A class's help wording (short, long), as `Worded` says, or `None` when it gives none: its `words`, read only when
+    they are two texts, neither empty (an attribute of that name meaning something else is left alone).
+    """
+    words: object = getattr(cls, "words", None)
+    return words if _two_words(words) else None         # pyright: ignore[reportReturnType]

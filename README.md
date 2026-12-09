@@ -11,6 +11,7 @@
 ![Dependencies: enforced, rich](https://img.shields.io/badge/dependencies-enforced%20%7C%20rich-2ea44f)
 ![Typed](https://img.shields.io/badge/typed-pyright-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
+![Status: work in progress](https://img.shields.io/badge/status-work%20in%20progress-orange)
 
 </div>
 
@@ -703,6 +704,63 @@ $ release --env REGION=eu --env oops
 error: --env (the second): "oops" is not a KEY=VALUE pair: write it as KEY=VALUE
 usage: release [--env <key=value>]...
 see: release --help
+```
+
+## Data types
+
+`kremy.models` has the types a command line needs. Each one is worded in the help and refused with its reason,
+and is imported only by an app that uses it.
+
+- **Paths**, checked when the word is read: `File` (a file, existing or not), `ExistingFile`, `NewFile` (must not
+  exist, its folder must), `FileOrStdin` (`-` is the standard input), `Executable` (a path, or a name on `PATH`),
+  `Dir` (a folder, existing or not, made by the command), `ExistingDir`, `Pipe` and `Sock`. Each is a `Path`.
+- **Values**: `DataSize` (`10MB`, `2GiB`, held as bytes), `Regex` (held compiled), `Glob` (kept as typed, with
+  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, and the checked numbers and text
+  (`PositiveInt`, `Probability`, `NonEmptyStr`, ...), as enforced has them, worded by kremy.
+
+`Dir` makes nothing when the value is read, so a typo makes no folder. The command makes it, with `pathlib`:
+
+<!-- file: transfer -->
+```python
+from kremy import run
+from kremy.models import DataSize, Dir, ExistingFile, Port
+
+
+def transfer(source: ExistingFile, *, to: Dir, limit: DataSize | None = None, port: Port = Port(8080)) -> str:
+    """
+    Back up a file to a folder.
+
+    Args:
+        source: The file to back up.
+        to: The folder to write to, made if it is missing.
+        limit: The most bytes to copy.
+        port: Where to report progress.
+    """
+    to.mkdir(parents = True, exist_ok = True)
+    return f"{source} to {to} (limit {limit and limit.value} bytes, progress on port {port})"
+
+
+run(transfer)
+```
+
+```console
+$ transfer --help
+usage: transfer <source: file> --to <dir> [--limit <size>] [--port <port>]
+
+Back up a file to a folder.
+
+Arguments
+  <source>, --source  an existing file  The file to back up. (required)
+
+Flags
+  --to     a folder             The folder to write to, made if it is missing.
+                                (required)
+  --limit  a size (10MB, 2GiB)  The most bytes to copy.
+  --port   a port (1-65535)     Where to report progress. (default: 8080)
+$ transfer missing.txt --to out
+error: <source>: "missing.txt" is not an existing file: there is no such file
+usage: transfer <source: file> --to <dir> [--limit <size>] [--port <port>]
+see: transfer --help
 ```
 
 ## When it goes wrong

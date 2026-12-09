@@ -581,6 +581,7 @@ class ParameterValidationPipeline:
             self._check_mapping()
         else:
             self._refuse_unreadable_type()
+        self._refuse_unsupported_type()
         as_switch = _is_plain_switch(self.parameter, self.annotation)
         if self.parameter.kind is not self.parameter.KEYWORD_ONLY and not as_switch:
             self._check_bool_positional()
@@ -718,6 +719,16 @@ class ParameterValidationPipeline:
                 )
         return
 
+    def _refuse_unsupported_type(self) -> None:
+        """A type that can't work where the app runs (`kremy.models.Pipe` on Windows): refused with its own reason."""
+        for cls in _classes_in(self.annotation):
+            unsupported = getattr(cls, "__kremy_unsupported__", None)
+            if unsupported is not None and (reason := unsupported()) is not None:
+                raise KremyDefinitionError(
+                    f"{self.label}: {self.parameter.name} is {_article(cls.__name__)} {cls.__name__}, {reason}"
+                    )
+        return
+
     def _check_mapping(self) -> None:
         """
         A mapping is read only as a `dict` flag, typed as KEY=VALUE pairs: its keys text, its values one type read from
@@ -761,6 +772,20 @@ class ParameterValidationPipeline:
                 "text (text, a number, a path, a date, a duration, an Enum, a Literal)"
                 )
         return
+
+
+def _classes_in(annotation: object) -> list[type]:
+    """Every class an annotation names: through `Annotated`, a type alias, a union and a generic's arguments."""
+    if isinstance(annotation, TypeAliasType):
+        return _classes_in(annotation.__value__)
+    if isinstance(annotation, type) and get_origin(annotation) is None:
+        return [annotation]
+    origin = get_origin(annotation)
+    if origin is Literal:
+        return []
+    arguments = get_args(annotation)[:1] if origin is Annotated else get_args(annotation)
+    found = [origin] if isinstance(origin, type) else []
+    return found + [cls for argument in arguments for cls in _classes_in(argument)]
 
 
 def _article(shown: str) -> str:

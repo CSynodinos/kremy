@@ -698,16 +698,30 @@ def _hints_or_none(cls: type) -> dict[str, Any]:
         return {}
 
 
+def _checked_name(cls: type, given: object) -> str | None:
+    """
+    A class's `name = ...` as given: text, or `None` for none.
+
+    Raises:
+        KremyDefinitionError: Anything else, naming what it was and the fix.
+    """
+    if given is None or isinstance(given, str):
+        return given
+    raise KremyDefinitionError(
+        f'{cls.__name__}: name = {describe_object(given)} must be the command as typed, in text: name = "make"'
+        )
+
+
 def _class_command_name(cls: GroupClass | CommandClass) -> str:
     """
     A group's or command class's name: its `name = ...`, else its class name in lower case (`DeployAll` is
     `deployall`), read by the flags' rules (`command_key`).
 
     Raises:
-        KremyDefinitionError: A name that isn't one word of letters, digits, `-` and `_`, starting with a letter or a
-            digit; a name with `__`.
+        KremyDefinitionError: A name that isn't text, or isn't one word of letters, digits, `-` and `_`, starting with
+            a letter or a digit; a name with `__`.
     """
-    given = class_name_keyword(cls)
+    given = _checked_name(cls, class_name_keyword(cls))
     name = given if given is not None else cls.__name__.lower()
     shown = f'name = "{given}"' if given is not None else f"its name {cls.__name__}"
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):

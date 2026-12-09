@@ -24,6 +24,8 @@ from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Final, NoReturn, cast
+from enforced import validate
+from enforced.data_types import NonEmptyStr
 import inspect
 import sys
 
@@ -50,16 +52,20 @@ class FromDistribution:
     name: str
 
 
-def from_distribution(name: str) -> FromDistribution:
+@validate
+def from_distribution(name: NonEmptyStr) -> FromDistribution:
     """
     The version of an installed distribution, for `Main(..., version = from_distribution("mycli"))`: read from its
     metadata when `--version` is typed, so the version is written once, in `pyproject.toml`.
 
     Args:
-        name (str): The distribution's name (`mycli`).
+        name (NonEmptyStr): The distribution's name (`mycli`).
 
     Returns:
         FromDistribution: What `Main` reads the version from.
+
+    Raises:
+        InvalidDataError: A name that isn't text, or is empty or only whitespace (enforced checks it).
     """
     return FromDistribution(name)
 
@@ -87,6 +93,7 @@ class Main:
     Raises:
         KremyDefinitionError: The app is refused, a list is given with a function, a default doesn't fit its
             annotation, the version is neither text nor `from_distribution`, or a flag would be typed `--version`.
+        InvalidDataError: `commands` isn't a list (enforced checks it, as it checks `cli(argv)`'s list of text).
     """
 
     def __init__(
@@ -96,7 +103,7 @@ class Main:
         *,
         version: str | FromDistribution | None = None,
         ) -> None:
-
+        self._check_commands(commands)
         self._app: AppSpec | None = None
         self._version: str | FromDistribution | None = _checked_version(version)
         if isinstance(app, type) and issubclass(app, BaseApp):
@@ -134,6 +141,13 @@ class Main:
 
         return
 
+    @staticmethod
+    @validate
+    def _check_commands(commands: list[object] | None) -> None:
+        """`Main`'s list, checked by enforced: a list, or none (the classes in it are checked by `Main` itself)."""
+        return
+
+    @validate(deep = True)
     def __call__(self, argv: list[str] | None = None) -> int:
         """
         Run one command line.

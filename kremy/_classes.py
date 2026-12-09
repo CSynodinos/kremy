@@ -14,7 +14,7 @@ from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, field
 from typing import Any, Final, Never, Self, dataclass_transform, overload
-from enforced import Enforced
+from enforced import Enforced, validate
 
 
 __all__ = [
@@ -39,7 +39,8 @@ def flag[T](*, default: T, doc: str = "", short: str = "") -> T: ...
 def flag[T](*, default_factory: Callable[[], T], doc: str = "", short: str = "") -> T: ...
 @overload
 def flag(*, doc: str = "", short: str = "") -> Any: ...
-def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "", short: str = "") -> Any:
+@validate
+def flag(*, default: Any = MISSING, default_factory: Callable[[], Any] | None = None, doc: str = "", short: str = "") -> Any:
     """
     A flag that is an attribute of the app or a group, with its doc and its short name: a real `dataclasses.Field`
     (keyword-only), the rest in its metadata. Every argument is given by keyword: `dataclass_transform` reads a
@@ -57,7 +58,7 @@ def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "
 
     Args:
         default (Any): Its default; none means required.
-        default_factory (Callable[[], Any]): Makes its default, once per object (a list's, a set's).
+        default_factory (Callable[[], Any] | None): Makes its default, once per object (a list's, a set's).
         doc (str): What the help shows for it.
         short (str): One letter, typed with one dash as well as the long form (`-v` for `--verbose`).
 
@@ -65,16 +66,25 @@ def flag(*, default: Any = MISSING, default_factory: Any = MISSING, doc: str = "
         Any: The field (typed as the default, for an editor).
 
     Raises:
+        InvalidDataError: An argument of the wrong type (enforced checks them).
         KremyDefinitionError: Both a default and a default_factory; a short name that isn't one letter, or is `h`.
     """
-    if default is not MISSING and default_factory is not MISSING:
+    factory = MISSING if default_factory is None else default_factory
+    if default is not MISSING and factory is not MISSING:
         raise KremyDefinitionError("flag() takes a default or a default_factory, not both. Give one of them")
     if short and not (len(short) == 1 and short.isascii() and short.isalpha()):
         raise KremyDefinitionError(f'flag(short = "{short}"): a short name is one letter, typed with one dash: short = "v"')
     if short == "h":
         raise KremyDefinitionError('flag(short = "h"): -h is kremy\'s, for the help. Choose another letter')
-    metadata = {FLAG_DOC: doc, FLAG_SHORT: short}
-    return field(default = default, default_factory = default_factory, kw_only = True, metadata = metadata)
+    meta = {
+        FLAG_DOC: doc, FLAG_SHORT: short,
+        }
+    return field(
+        default = default,
+        default_factory = factory,
+        kw_only = True,
+        metadata = meta
+        )
 
 
 class KremyContext[RootT]:
@@ -230,8 +240,11 @@ def is_command_class(cls: type) -> bool:
     return issubclass(cls, Command)
 
 
-def class_name_keyword(cls: type) -> str | None:
-    """The `name = ...` a group or command class gave itself, `None` when it gave none (a subclass inherits none)."""
+def class_name_keyword(cls: type) -> object:
+    """
+    The `name = ...` a group or command class gave itself, as given (`Main` checks it); `None` when it gave none (a
+    subclass inherits none).
+    """
     return vars(cls).get(_NAME)
 
 

@@ -111,8 +111,8 @@ def flag(
 def flags[C: type](cls: C) -> C:
     """
     A class of flags to mix into the app or a group (`class Deploy(Retries, CommandGroup[App])`): every public annotated
-    attribute is a flag, and `flag()` gives it its doc and short name. It is enforced's `dataclass(kw_only = True)` (a
-    value given in code, or assigned, is checked), and checks the flags where it is written (a flag kremy refuses, a
+    attribute is a flag, and `flag()` gives it its doc and short name. It is enforced's `dataclass(kw_only = True, deep = True)`
+    (a value given in code, or assigned, is checked, items included), and checks the flags where it is written (a flag kremy refuses, a
     method, a base that is already a `@flags` class), so the line that is wrong is the one reported.
 
         >>> @flags
@@ -136,7 +136,7 @@ def flags[C: type](cls: C) -> C:
         raise KremyDefinitionError("@flags goes above a class: @flags above class Retries")
     _refuse_flags_class(cls)
     own_doc = vars(cls).get("__doc__")
-    enforced_dataclass(kw_only = True)(cls)
+    enforced_dataclass(kw_only = True, deep = True)(cls)    # as the app's classes: items checked too
     type.__setattr__(cls, _DOC, own_doc)                # its docstring, before dataclass wrote one of its own
     from ._app import check_flags_class                 # the class app's builder: loaded only by one who writes flags
 
@@ -211,9 +211,6 @@ class KremyContext[RootT]:
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
 class KremyBase(Enforced, deep = True):
     """
-
-    Enforced base class.
-
     kremy's base of the three: the class made a dataclass (keyword-only), `Enforced`'s options fixed here once (a
     subclass naming none inherits them), and the class keywords kremy takes read before anything of enforced's could
     be passed on (none is).

@@ -1,6 +1,6 @@
 # The test workflow (2026-12-06, as enforced's: ../enforced/.github/workflows/tests.yml).
 #
-# What it runs, on 3.13 and 3.14, on Linux and Windows (the suite; the rest on Linux):
+# What it runs, on 3.12, 3.13 and 3.14, on Linux and Windows (the suite; the rest on Linux):
 #   - the suite (tests/, the README's examples included: tests/test_readme.py; run_tests.sh is private), with pyright installed, so
 #     tests/test_classes.py checks tests/typing_check.py rather than skipping it;
 #   - the coverage of kremy by the suite, measured on Linux and 3.14 only and sent to Codecov (the README's badge);
@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

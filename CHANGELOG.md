@@ -5,7 +5,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-09
 
 ### Added
 
@@ -39,7 +39,8 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   they write the same text.
 
 - **`@flags`, a class of flags to mix into the app or a group.** `@flags` above `class Retries` makes it a keyword-only
-  dataclass (`flag()` gives a flag its doc and short name), and checks it where it is written, so the wrong line is the
+  dataclass checked by enforced (a value given in code, or assigned, items included: `Retries(retries = "x")` is an
+  `InvalidDataError`; `flag()` gives a flag its doc and short name), and checks it where it is written, so the wrong line is the
   one reported: a flag kremy refuses (a key type, an annotation no text makes, a default that doesn't fit), a public
   method (`Retries has a method, retry(): a @flags class holds flags only. Put the method in a plain class and mix
   both in`), a base that is already a `@flags` class (mix both into the group instead), a `BaseApp`, `CommandGroup` or

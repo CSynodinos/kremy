@@ -10,11 +10,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
+from typing import Annotated, Literal, NewType
 import sys
 
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
+from kremy._returns import check_return
 
 
 @pytest.fixture(autouse = True)
@@ -150,6 +152,53 @@ def test_a_return_annotation_that_can_be_printed_builds() -> None:
 
     for command in (a, b, c, d, e, f, g, h, i):
         Main(command)
+
+
+type Lines = list[list[str]]
+type Names = list[str]
+UserId = NewType("UserId", int)
+
+_NESTED = (
+    "{} returns {}: each item is printed on a line of its own, and an item that is itself a collection is no line. "
+    "Format each item as a str"
+    )
+
+
+def test_a_return_alias_or_annotated_is_read_through() -> None:
+    def lines() -> Lines: ...
+    def nested() -> Annotated[list[list[str]], "a note"]: ...
+    def counts() -> Annotated[dict[str, int], "a note"]: ...
+
+    assert refused(lines) == _NESTED.format("lines", "Lines")
+    assert refused(nested) == _NESTED.format("nested", "Annotated[list[list[str]], 'a note']")
+    assert refused(counts) == (
+        "counts returns Annotated[dict[str, int], 'a note'], which can't be printed: its text would be its repr. "
+        "Return a str (or something with a __str__ of its own), or format it"
+        )
+
+
+def test_a_bare_collection_is_printed_and_a_bare_item_collection_is_no_line() -> None:
+    def bare() -> list: ...                             # type: ignore[type-arg]
+    def grid() -> list[list]: ...                       # type: ignore[type-arg]
+
+    Main(bare)
+    assert refused(grid) == _NESTED.format("grid", "list[list]")
+
+
+def test_a_return_annotation_no_check_can_read_builds() -> None:
+    def names() -> Names: ...
+    def noted() -> Annotated[list[str], "a note"]: ...
+    def choice() -> Literal["a", "b"]: ...
+    def user() -> UserId: ...                           # a NewType is no class: left to the check when it returns
+
+    for command in (names, noted, choice, user):
+        Main(command)
+
+
+def test_an_annotation_that_can_t_be_resolved_is_checked_when_it_returns() -> None:
+    def later() -> "Nowhere": ...                       # type: ignore[name-defined]  # noqa: F821
+
+    check_return(later)                                 # nothing to read: no refusal
 
 
 def test_a_union_is_refused_only_when_none_of_it_can_be_printed(capsys: pytest.CaptureFixture[str]) -> None:

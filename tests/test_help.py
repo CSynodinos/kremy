@@ -779,3 +779,31 @@ def test_a_docstring_section_s_title_is_bold_not_a_box_s_magenta() -> None:
     lines = display(tool).render(width = 60, colour = True).splitlines()
     assert "\x1b[1mReturns\x1b[0m" in lines
     assert "\x1b[1mExamples\x1b[0m" in lines
+
+
+def test_the_version_row_of_an_app_with_no_global_flags_of_its_own() -> None:
+    from kremy import BaseApp, CommandGroup, Main
+    from kremy.testing import Runner
+
+    class Bare(BaseApp):
+        def go(self) -> str:
+            return "x"
+
+    class Shelf(CommandGroup[Bare]):
+        def run(self) -> str:
+            return "y"
+
+    cli = Runner(Main(Bare, [Shelf], version = "1.0"), program = "app")
+    assert cli.invoke("--help").stdout == (
+        "usage: app <command>\n\nCommands\n  go\n  shelf\n\nGlobal flags\n  --version    Print the version.\n"
+        )
+    assert cli.invoke("shelf --help").stdout == (
+        "usage: app shelf <command>\n\nCommands\n  run\n\nGlobal flags\n  --version    Print the version.\n"
+        )
+
+
+def test_a_secret_of_its_own_is_worded_as_a_secret() -> None:
+    class Token(SecretStr):
+        pass
+
+    assert (type_wording(Token), type_wording(Token, short = True)) == ("secret text", "secret")

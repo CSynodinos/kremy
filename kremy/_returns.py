@@ -67,7 +67,7 @@ def check_return(target: Callable[..., object]) -> None:
             return
         case "repr":
             raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}, which can't be printed: {REPR}")
-        case "nested":
+        case _:
             raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}: {NO_LINE}")
 
 

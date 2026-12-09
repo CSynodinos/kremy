@@ -156,6 +156,16 @@ def test_usage_problem_worded(fn: Callable[..., object], argv: list[str], kind: 
     assert usage_problem_line(problem, ctx) == ErrorLine(text, fix)
 
 
+def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
+    #* The scanner counts the words that move; a problem made without the count has only the whole line.
+    spec = get_function_spec(greet)
+    problem = UsageProblem(kind = "flag_too_early", word = "--loud", spec = spec, line = ("Ana", "--loud"))
+    ctx = RunContext(argv = ("--loud", "Ana"), program = PROGRAM, target = greet)
+    assert usage_problem_line(problem, ctx) == ErrorLine(
+        "--loud must come after the command", "python3 app.py Ana --loud"
+        )
+
+
 def test_every_kind_has_a_case() -> None:
     #* The function app's kinds (a dict flag's three included); the five path kinds wait for the class app.
     assert {case[2] for case in USAGE_CASES} == {

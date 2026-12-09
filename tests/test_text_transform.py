@@ -185,3 +185,12 @@ def test_a_transform_s_number_is_converted_as_a_return_value() -> None:
     assert (held, type(held)) == (10.0, float)
     with pytest.raises(KremyDefinitionError, match = r"^Text\.transform returned an object of type str"):
         Text("10")                                              # text is never parsed into a number
+
+
+def test_a_type_enforced_refuses_for_another_reason_is_enforced_s() -> None:
+    #* Only a class with no transform gets kremy's refusal: any other TypeError of enforced's passes as it is.
+    with pytest.raises(TypeError, match = "Out is 3, which is no type to check a value against"):
+        class Three(TextTransform[3]):                          # type: ignore[type-var]
+            @classmethod
+            def transform(cls, raw: str) -> int:  # pyright: ignore[reportIncompatibleMethodOverride]
+                return int(raw)

@@ -96,6 +96,7 @@ class Main:
         *,
         version: str | FromDistribution | None = None,
         ) -> None:
+
         self._app: AppSpec | None = None
         self._version: str | FromDistribution | None = _checked_version(version)
         if isinstance(app, type) and issubclass(app, BaseApp):
@@ -130,6 +131,7 @@ class Main:
         check_return(self._spec.target)
         if self._version is not None:
             _check_version_free(self._spec)
+
         return
 
     def __call__(self, argv: list[str] | None = None) -> int:

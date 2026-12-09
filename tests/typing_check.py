@@ -80,3 +80,19 @@ assert_type(app.kremy.root, App)        # the app's root is itself
 
 class Strict(CommandGroup[App], check_return = True):   # pyright: ignore
     pass
+
+
+# ── kremy.models: what a path is, a value's type ─────────────────────────────
+
+from kremy.models import DataSize, Dir, ExistingFile, Glob, Port, Regex
+
+
+def save(source: ExistingFile, *, to: Dir, size: DataSize) -> None:
+    assert_type(source.read_text(), str)                # a Path
+    assert_type(to.mkdir(parents = True, exist_ok = True), None)
+    assert_type(size.value, int)
+
+
+assert_type(Regex("a").value.pattern, str)
+assert_type(Glob("*.py").matches("a.py"), bool)
+assert_type(Port(80) + 1, int)

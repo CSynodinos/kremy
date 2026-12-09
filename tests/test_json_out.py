@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 import inspect
+import json
 
 import pytest
 from enforced import InvalidDataError
@@ -47,7 +48,7 @@ def _printed(value: object, **options: bool) -> str:
     ({"colour": Colour.RED}, '{"colour": "red"}'),
     ({"day": date(2026, 12, 9), "at": datetime(2026, 12, 9, 9, 30)},
      '{"day": "2026-12-09", "at": "2026-12-09T09:30:00"}'),
-    ({"file": Path("data/in.csv")}, '{"file": "data/in.csv"}'),
+    ({"file": Path("data/in.csv")}, '{"file": %s}' % json.dumps(str(Path("data/in.csv")))),    # the platform's form
     ({"name": "Ελένη ü"}, '{"name": "Ελένη ü"}'),                     # non-ASCII kept as it is
     ("text", '"text"'),
     (None, "null"),

@@ -73,6 +73,12 @@ def none() -> None: ...
 def tagged(*, env: dict[str, str] = {}) -> None: ...
 
 
+@pytest.fixture(autouse = True)
+def _posix_forms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name."""
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
 def problem_of(fn: Callable[..., object], argv: list[str]) -> tuple[UsageProblem, RunContext]:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(get_function_spec(fn), argv)

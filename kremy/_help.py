@@ -259,7 +259,9 @@ def drawing_console(width: int | None, colour: bool | None, *, stderr: bool) -> 
     import os
     from rich.console import Console
 
-    probe = Console(stderr = stderr) if width is None or colour is None else None
+    #* legacy_windows off, as the console drawn on: rich takes a column off a legacy Windows console's width, which
+    #* would make every box one column narrower than COLUMNS says.
+    probe = Console(stderr = stderr, legacy_windows = False) if width is None or colour is None else None
     system: Any                                         # rich's names: "standard", "truecolor", ... or None
     if colour is None and probe is not None:
         terminal, system, no_colour = probe.is_terminal, probe.color_system, probe.no_color

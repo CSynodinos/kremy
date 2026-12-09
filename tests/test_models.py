@@ -28,11 +28,15 @@ from kremy.testing import Runner
 import kremy.models
 
 
+#* A pipe or a socket file: not on Windows, where an app taking one is refused (tested by name below).
+_POSIX = pytest.mark.skipif(sys.platform == "win32", reason = "no named pipes or socket files on Windows")
+
+
 @pytest.fixture(autouse = True)
 def _in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Every test in a folder of its own, holding a file `a.txt` and a folder `d`, the umask 022."""
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "a.txt").write_text("hello\n")
+    (tmp_path / "a.txt").write_bytes(b"hello\n")         # the same bytes on Windows (no \r\n)
     (tmp_path / "d").mkdir()
     old = os.umask(0o022)
     yield
@@ -43,7 +47,7 @@ def _refusal(annotation: object, word: str) -> str:
     """The message a command taking one flag of this annotation prints for the word typed."""
     namespace: dict[str, Any] = {"T": annotation}
     exec("def take(*, value: T) -> None: ...", namespace)
-    result = Runner(Main(namespace["take"]), program = "app").invoke(["--value", word])
+    result = Runner(Main(namespace["take"]), program = "app").invoke(["--value", word], width = 1000)
     assert result.exit_code == 2, result.stdout
     return result.stderr.split("\nusage:")[0].replace("\n", " ")      # the message, as one line however wrapped
 
@@ -68,10 +72,13 @@ def _taken(annotation: object, word: str) -> Any:
     (ExistingDir, "nope", 'error: --value: "nope" is not an existing folder: there is no such folder'),
     (ExistingDir, "a.txt", 'error: --value: "a.txt" is not an existing folder: it is a file'),
     (Dir, "a.txt", 'error: --value: "a.txt" is not a folder: it is a file'),
-    (Pipe, "a.txt", 'error: --value: "a.txt" is not a named pipe: it is a file'),
-    (Pipe, "nope", 'error: --value: "nope" is not a named pipe: there is no such pipe. Make one: mkfifo nope'),
-    (Sock, "a.txt", 'error: --value: "a.txt" is not a socket: it is a file'),
-    (Sock, "nope", 'error: --value: "nope" is not a socket: there is no such socket'),
+    pytest.param(Pipe, "a.txt", 'error: --value: "a.txt" is not a named pipe: it is a file', marks = _POSIX),
+    pytest.param(
+        Pipe, "nope", 'error: --value: "nope" is not a named pipe: there is no such pipe. Make one: mkfifo nope',
+        marks = _POSIX,
+        ),
+    pytest.param(Sock, "a.txt", 'error: --value: "a.txt" is not a socket: it is a file', marks = _POSIX),
+    pytest.param(Sock, "nope", 'error: --value: "nope" is not a socket: there is no such socket', marks = _POSIX),
     (FileOrStdin, "nope", 'error: --value: "nope" is not an existing file, or - for the standard input: there is no '
                           'such file'),
     (FileOrStdin, "d", 'error: --value: "d" is not an existing file, or - for the standard input: it is a folder'),
@@ -150,7 +157,7 @@ def test_a_union_of_two_checked_paths_says_only_that_neither_took_it() -> None:
 
 def test_a_dir_is_read_and_nothing_is_made() -> None:
     made = _taken(Dir, "out/2026")
-    assert (type(made), str(made), Path("out").exists()) == (Dir, "out/2026", False)    # a typo makes no folder
+    assert (type(made), made, Path("out").exists()) == (Dir, Path("out/2026"), False)   # a typo makes no folder
     assert type(_taken(Dir, "d")) is Dir
     assert not hasattr(Dir, "make")                     # pathlib's mkdir and chmod make it, in the command
 
@@ -231,7 +238,8 @@ def test_an_app_taking_a_pipe_or_a_socket_is_refused_on_windows(
     ) -> None:
     namespace: dict[str, Any] = {"Pipe": Pipe, "Sock": Sock}
     exec(f"def listen(*, fifo: {annotation}) -> None: ...", namespace)
-    Main(namespace["listen"])                           # elsewhere: built
+    if sys.platform != "win32":
+        Main(namespace["listen"])                       # elsewhere: built
     monkeypatch.setattr(sys, "platform", "win32")
     with pytest.raises(KremyDefinitionError) as caught:
         Main(namespace["listen"])

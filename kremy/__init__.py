@@ -5,7 +5,7 @@ A function app (`run(greet)`, or `cli = Main(greet)` then `cli()`) or a class ap
 `Command`, `flag`: `run(App, [Deploy, Status])`).
 """
 
-from ._classes import BaseApp, Command, CommandGroup, flag
+from ._classes import BaseApp, Command, CommandGroup, flag, flags
 from ._entrypoint import Main, from_distribution, run
 from ._failures import Fail, UsageError
 from ._json_out import JsonOut
@@ -15,5 +15,5 @@ from ._spec import KremyDefinitionError
 __version__ = "0.2.1"
 __all__: list[str] = [
     "BaseApp", "Command", "CommandGroup", "Fail", "JsonOut", "KremyDefinitionError", "Main", "TextTransform",
-    "UsageError", "flag", "from_distribution", "run",
+    "UsageError", "flag", "flags", "from_distribution", "run",
     ]

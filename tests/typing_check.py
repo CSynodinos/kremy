@@ -8,7 +8,7 @@ from typing import Protocol, assert_type
 
 from dataclasses import field
 
-from kremy import BaseApp, Command, CommandGroup, flag
+from kremy import BaseApp, Command, CommandGroup, flag, flags
 
 
 class App(BaseApp):
@@ -42,6 +42,25 @@ class Verbose(Protocol):
 class Cache(CommandGroup[Verbose]):
     def clear(self) -> None:
         assert_type(self.kremy.root, Verbose)                 # a Protocol parent gives a Protocol root
+
+
+@flags
+class Retries:
+    retries: int = flag(default = 0, doc = "How often to retry.")
+    patience: float = 1.5
+    reason: str = flag(doc = "Required.")
+
+
+class Backup(Retries, CommandGroup[App]):
+    def now(self) -> None:
+        assert_type(self.retries, int)
+        assert_type(self.patience, float)
+
+
+assert_type(Retries(reason = "x").retries, int)
+assert_type(Retries(reason = "x", patience = 2.0).patience, float)
+Retries()                               # pyright: ignore   (reason has no default)
+Retries(reason = 3)                     # pyright: ignore
 
 
 app = App(token = "t", verbose = True)

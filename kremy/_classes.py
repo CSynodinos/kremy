@@ -14,7 +14,7 @@ from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, field
 from typing import Any, Final, Never, Self, dataclass_transform, overload
-from enforced import Enforced, validate
+from enforced import Enforced, dataclass as enforced_dataclass, validate
 
 
 __all__ = [
@@ -23,6 +23,7 @@ __all__ = [
     "CommandGroup",
     "KremyContext",
     "flag",
+    "flags",
     ]
 
 
@@ -31,8 +32,11 @@ _CONTEXT: Final = "__kremy_context__"
 _NAME: Final = "__kremy_name__"
 _DOC: Final = "__kremy_doc__"
 _PLUGINS: Final = "__kremy_plugins__"
+_FLAGS: Final = "__kremy_flags__"                       # set on a `@flags` class, never inherited
 
 
+@overload
+def flag(target: type, /) -> Never: ...                 # `@flag` above a class: an error in an editor, and when run
 @overload
 def flag[T](*, default: T, doc: str = "", short: str = "") -> T: ...
 @overload
@@ -40,7 +44,15 @@ def flag[T](*, default_factory: Callable[[], T], doc: str = "", short: str = "")
 @overload
 def flag(*, doc: str = "", short: str = "") -> Any: ...
 @validate
-def flag(*, default: Any = MISSING, default_factory: Callable[[], Any] | None = None, doc: str = "", short: str = "") -> Any:
+def flag(
+    target: object = MISSING,
+    /,
+    *,
+    default: Any = MISSING,
+    default_factory: Callable[[], Any] | None = None,
+    doc: str = "",
+    short: str = "",
+    ) -> Any:
     """
     A flag that is an attribute of the app or a group, with its doc and its short name: a real `dataclasses.Field`
     (keyword-only), the rest in its metadata. Every argument is given by keyword: `dataclass_transform` reads a
@@ -67,8 +79,16 @@ def flag(*, default: Any = MISSING, default_factory: Callable[[], Any] | None = 
 
     Raises:
         InvalidDataError: An argument of the wrong type (enforced checks them).
-        KremyDefinitionError: Both a default and a default_factory; a short name that isn't one letter, or is `h`.
+        KremyDefinitionError: Both a default and a default_factory; a short name that isn't one letter, or is `h`; a
+            class given (`@flag` above it: a class of flags is written `@flags`).
+        TypeError: Anything else given by place.
     """
+    if target is not MISSING:
+        if isinstance(target, type):
+            raise KremyDefinitionError(
+                f"flag declares one flag; a class of flags is written @flags: @flags above class {target.__name__}"
+                )
+        raise TypeError("flag() takes every argument by keyword: flag(default = ...)")
     factory = MISSING if default_factory is None else default_factory
     if default is not MISSING and factory is not MISSING:
         raise KremyDefinitionError("flag() takes a default or a default_factory, not both. Give one of them")
@@ -85,6 +105,81 @@ def flag(*, default: Any = MISSING, default_factory: Callable[[], Any] | None = 
         kw_only = True,
         metadata = meta
         )
+
+
+@dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
+def flags[C: type](cls: C) -> C:
+    """
+    A class of flags to mix into the app or a group (`class Deploy(Retries, CommandGroup[App])`): every public annotated
+    attribute is a flag, and `flag()` gives it its doc and short name. It is enforced's `dataclass(kw_only = True, deep = True)`
+    (a value given in code, or assigned, is checked, items included), and checks the flags where it is written (a flag kremy refuses, a
+    method, a base that is already a `@flags` class), so the line that is wrong is the one reported.
+
+        >>> @flags
+        ... class Retries:
+        ...     retries: int = flag(default = 0, doc = "How often to retry.")
+
+    A `@flags` class holds flags and private helpers only: a public method belongs in a plain class, mixed in beside it.
+    It inherits from no other `@flags` class (mix both in instead), takes no options, and is no `BaseApp`,
+    `CommandGroup` or `Command` itself.
+
+    Args:
+        cls (type): The class.
+
+    Returns:
+        type: The same class, made a dataclass.
+
+    Raises:
+        KremyDefinitionError: As above, about the class (its line is the one shown).
+    """
+    if not _is_class(cls):
+        raise KremyDefinitionError("@flags goes above a class: @flags above class Retries")
+    _refuse_flags_class(cls)
+    own_doc = vars(cls).get("__doc__")
+    enforced_dataclass(kw_only = True, deep = True)(cls)    # as the app's classes: items checked too
+    type.__setattr__(cls, _DOC, own_doc)                # its docstring, before dataclass wrote one of its own
+    from ._app import check_flags_class                 # the class app's builder: loaded only by one who writes flags
+
+    check_flags_class(cls)
+    type.__setattr__(cls, _FLAGS, True)
+    return cls
+
+
+def _is_class(value: object) -> bool:
+    """Whether something is a class (`@flags` above a function is a mistake only a caller can make)."""
+    return isinstance(value, type)
+
+
+def _refuse_flags_class(cls: type[object]) -> None:
+    """What a `@flags` class may not be, found before it is made a dataclass: refused about the class."""
+    from types import FunctionType
+
+    name = cls.__name__
+
+    def refuse(message: str) -> KremyDefinitionError:
+        refusal = KremyDefinitionError(message)
+        refusal.about = cls
+        return refusal
+
+    if issubclass(cls, (BaseApp, CommandGroup, Command)):
+        raise refuse(
+            f"{name} is a kremy class, and @flags is for the plain class whose flags it mixes in: remove @flags"
+            )
+    for base in cls.__mro__[1:]:
+        if vars(base).get(_FLAGS):
+            raise refuse(
+                f"{name} inherits from the @flags class {base.__name__}: write {name}'s own flags only, and mix both "
+                f"into the group (class Deploy({base.__name__}, {name}, CommandGroup[App]))"
+                )
+    for member, value in vars(cls).items():
+        if member.startswith("_"):
+            continue
+        if isinstance(value, (FunctionType, staticmethod, classmethod, property)):
+            shown = "" if isinstance(value, property) else "()"
+            raise refuse(
+                f"{name} has a method, {member}{shown}: a @flags class holds flags only. Put the method in a plain "
+                "class and mix both in"
+            )
 
 
 class KremyContext[RootT]:
@@ -116,9 +211,6 @@ class KremyContext[RootT]:
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
 class KremyBase(Enforced, deep = True):
     """
-
-    Enforced base class.
-
     kremy's base of the three: the class made a dataclass (keyword-only), `Enforced`'s options fixed here once (a
     subclass naming none inherits them), and the class keywords kremy takes read before anything of enforced's could
     be passed on (none is).

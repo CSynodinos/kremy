@@ -5,7 +5,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-09
 
 ### Added
 
@@ -37,6 +37,18 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   (`JsonOut can't write orders[2].total: a timedelta has no JSON form. Convert it first: ...`). A `dict` returned
   as it is stays refused; its fix, and a nested collection's, now name `JsonOut`. Two `JsonOut`s are equal when
   they write the same text.
+
+- **`@flags`, a class of flags to mix into the app or a group.** `@flags` above `class Retries` makes it a keyword-only
+  dataclass checked by enforced (a value given in code, or assigned, items included: `Retries(retries = "x")` is an
+  `InvalidDataError`; `flag()` gives a flag its doc and short name), and checks it where it is written, so the wrong line is the
+  one reported: a flag kremy refuses (a key type, an annotation no text makes, a default that doesn't fit), a public
+  method (`Retries has a method, retry(): a @flags class holds flags only. Put the method in a plain class and mix
+  both in`), a base that is already a `@flags` class (mix both into the group instead), a `BaseApp`, `CommandGroup` or
+  `Command`. pyright reads its fields as a dataclass's. A plain `@dataclass(kw_only = True)` mixin still works, and a
+  plain class holding `flag()`s now says `Write @flags above class Retries`. `@flag` above a class is caught:
+  `flag declares one flag; a class of flags is written @flags`.
+- **A class's flags are documented by their class's `Args:` too**, when `flag(doc = ...)` says nothing: the app's, a
+  group's and a mixin's, as a function's parameters are.
 
 ### Changed
 

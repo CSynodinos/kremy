@@ -655,7 +655,7 @@ def test_a_flag_mixin_that_is_no_dataclass_is_refused_at_its_line() -> None:
         build_app_spec(Mixed, [Ship])
     assert str(caught.value) == (
         "Ship.retries is a flag of Plain, a mixin that isn't a dataclass, so Ship can't take its flags. Write "
-        "@dataclass(kw_only = True) above class Plain"
+        "@flags above class Plain"
         )
     assert caught.value.about is Plain
 

@@ -367,14 +367,12 @@ a base class, and Python says so with an unhelpful `TypeError`.
 ### Sharing with mixins
 
 Because each part is a class, what several of them share is written once, in a mixin listed before kremy's base. A
-mixin's methods become commands of every class it is mixed into. Its flags do too, when the mixin is a keyword-only
-dataclass (Python's dataclasses take fields from dataclass bases only; kremy refuses a plain one, with that fix):
+mixin's methods become commands of every class it is mixed into. Its flags do too, when the mixin is written `@flags`
+(Python's dataclasses take fields from dataclass bases only; kremy refuses a plain one, with that fix):
 
 <!-- file: ops -->
 ```python
-from dataclasses import dataclass
-
-from kremy import BaseApp, CommandGroup, flag, run
+from kremy import BaseApp, CommandGroup, flag, flags, run
 
 
 class Health:
@@ -383,7 +381,7 @@ class Health:
         return f"{type(self).__name__.lower()}: healthy"
 
 
-@dataclass(kw_only = True)
+@flags
 class Retries:
     retries: int = flag(default = 0, doc = "How often to retry a failed step.")
 
@@ -428,6 +426,11 @@ Commands
 Flags
   --retries  int  How often to retry a failed step. (default: 0)
 ```
+
+`@flags` is a keyword-only dataclass that checks its flags where it is written, so a wrong one is reported at its own
+line, not when the app is built: a flag kremy refuses, a public method (put it in a plain class like `Health`, and mix
+both in), a base that is already a `@flags` class. A flag is documented by `flag(doc = ...)`, else by the class's
+`Args:`. A plain `@dataclass(kw_only = True)` mixin still works.
 
 A flag is still unique along its path: mix `Retries` into sibling groups, as here, not into the app as well. A
 `Command` takes no flags from a mixin (its inputs are `__call__`'s): mix them into the app or a group.

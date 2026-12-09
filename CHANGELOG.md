@@ -5,6 +5,14 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.3.2] - 2026-12-09
+
+### Changed
+
+- **Python 3.12 is supported** (was 3.13 and later), with `enforced>=0.3.1`, which supports it. The 3.13-only calls have
+  a fallback: a `Protocol`'s members (a parent checked against the app) and `Glob.matches`, which matches a path a part
+  at a time, as `PurePath.full_match` does. The CI runs 3.12 too.
+
 ## [0.3.1] - 2026-12-09
 
 ### Added
@@ -347,6 +355,7 @@ to type instead. Python 3.13 and later; depends on `enforced>=0.2.3` and `rich>=
 
 - The name `kremy-cli` on PyPI, reserved: an empty package.
 
+[0.3.2]: https://github.com/CSynodinos/kremy/releases/tag/v0.3.2
 [0.3.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.3.1
 [0.3.0]: https://github.com/CSynodinos/kremy/releases/tag/v0.3.0
 [0.2.1]: https://github.com/CSynodinos/kremy/releases/tag/v0.2.1

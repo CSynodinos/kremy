@@ -72,6 +72,11 @@ def blocks(text: str) -> list[Block]:
     return found
 
 
+def _without_carets(text: str) -> str:
+    """A traceback without its caret lines (`^^^^`, `~~~^^^`): 3.12 draws them under a call, 3.13 and later don't."""
+    return "\n".join(line for line in text.split("\n") if not re.fullmatch(r"\s*[\^~]+\s*", line))
+
+
 def commands(block: Block) -> list[tuple[str, str]]:
     """A ```console block's `$ command` lines, each with the output under it."""
     found: list[tuple[str, list[str]]] = []
@@ -134,7 +139,7 @@ def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
                     ran = Ran(block, command, expected, plain)
                     if colours and "render" in block.marks:
                         ran.coloured = _run(command, apps, site, colour = True)
-                    if plain != expected:
+                    if _without_carets(plain) != _without_carets(expected):
                         outcome.failures.append(
                             f"{where}: $ {command}\n--- the README says:\n{expected}\n--- it prints:\n{plain}"
                             )

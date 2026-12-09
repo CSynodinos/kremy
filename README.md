@@ -7,7 +7,7 @@
 [![PyPI](https://img.shields.io/pypi/v/kremy-cli)](https://pypi.org/project/kremy-cli/)
 [![tests](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml/badge.svg)](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml)
 [![codecov](https://codecov.io/gh/CSynodinos/kremy/graph/badge.svg)](https://codecov.io/gh/CSynodinos/kremy)
-![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776ab)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Dependencies: enforced, rich](https://img.shields.io/badge/dependencies-enforced%20%7C%20rich-2ea44f)
 ![Typed](https://img.shields.io/badge/typed-pyright-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -87,7 +87,7 @@ see: greet --help
 
 ## Install
 
-kremy needs Python 3.13 or later. It installs as `kremy-cli` and imports as `kremy`:
+kremy needs Python 3.12 or later. It installs as `kremy-cli` and imports as `kremy`:
 
 ```bash
 pip install kremy-cli

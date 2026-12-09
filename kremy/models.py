@@ -19,6 +19,7 @@ from enforced import TypeModel, data_types as _enforced
 from pathlib import Path, PurePath
 from types import TracebackType
 from typing import IO, Annotated, Any, ClassVar, Final, Self
+import fnmatch
 import os
 import re
 import stat
@@ -184,7 +185,8 @@ class FileOrStdin(_CheckedPath):
     def read_text(self, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> str:
         if self.is_stdin:
             return sys.stdin.read()
-        return super().read_text(encoding = encoding, errors = errors, newline = newline)
+        extra: dict[str, Any] = {} if newline is None else {"newline": newline}      # Path's from 3.13
+        return super().read_text(encoding = encoding, errors = errors, **extra)
 
     def read_bytes(self) -> bytes:
         if self.is_stdin:
@@ -378,7 +380,26 @@ class Glob(TypeModel[str]):
 
     def matches(self, path: str | PurePath) -> bool:
         """Whether a path matches the whole pattern (`**` for any number of folders)."""
-        return PurePath(path).full_match(self)
+        return _glob_matches(PurePath(path), str(self))
+
+
+def _glob_matches(path: PurePath, pattern: str) -> bool:
+    """`PurePath.full_match` (3.13): the whole path against a pattern, `**` for any number of folders."""
+    if sys.version_info >= (3, 13):
+        return path.full_match(pattern)
+    return _match_parts(path.parts, PurePath(pattern).parts)
+
+
+def _match_parts(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
+    """`_glob_matches` before 3.13, a part at a time: `**` takes any number of parts, none included."""
+    if not pattern:
+        return not path
+    head, rest = pattern[0], pattern[1:]
+    if head == "**":
+        if not rest:
+            return bool(path)                           # a last ** takes at least one part (`src` is no `src/**`)
+        return any(_match_parts(path[taken:], rest) for taken in range(len(path) + 1))
+    return bool(path) and fnmatch.fnmatchcase(path[0], head) and _match_parts(path[1:], rest)
 
 
 # ── enforced's, worded by kremy ──────────────────────────────────────────────

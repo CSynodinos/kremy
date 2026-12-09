@@ -13,7 +13,7 @@ from ._text_transform import TextTransform
 from ._spec import KremyDefinitionError
 
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 __all__: list[str] = [
     "BaseApp",
     "Command",

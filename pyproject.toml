@@ -11,7 +11,7 @@ requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Christos Synodinos" }]
-dependencies = ["enforced>=0.2.3", "rich>=15.0.0"]
+dependencies = ["enforced>=0.3.0", "rich>=15.0.0"]
 keywords = ["cli", "command-line", "argparse", "validation"]
 classifiers = [
     "Development Status :: 3 - Alpha",

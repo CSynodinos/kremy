@@ -5,11 +5,13 @@ End to end through `cli([...])`, stdout and stderr captured. For a wrong command
 something was written are checked here; what is written is `test_errors.py`'s.
 """
 import functools
+from typing import Any
 import os
 import sys
 from pathlib import Path
 
 import pytest
+from enforced import InvalidDataError
 
 import kremy
 from kremy import Main
@@ -521,3 +523,12 @@ def test_a_private_default_is_handed_as_it_is(capsys: pytest.CaptureFixture[str]
     assert (cli(["a"]), cli(["b"])) == (0, 0)
     assert capsys.readouterr().out == "True True\nTrue True\n"
     assert cache == {"a": 0, "b": 1}
+
+
+# ── what code passes in: enforced checks the arguments of an entry point ───────────────────────────────
+
+@pytest.mark.parametrize("argv", ["Ana", ("Ana",), ["Ana", 3], [None], 3, {"a": 1}])
+def test_a_call_with_the_wrong_argv_is_refused_by_enforced(argv: Any) -> None:
+    with pytest.raises(InvalidDataError) as caught:
+        Main(greet)(argv)
+    assert "argv" in str(caught.value) and "Main.__call__" in str(caught.value)

@@ -2,9 +2,11 @@
 `Main(..., version = ...)`: `--version` typed alone, anywhere before `--`, prints the version and gives 0, as `--help`
 does; for a function app and a class app alike.
 """
+from typing import Any
 import sys
 
 import pytest
+from enforced import InvalidDataError
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, from_distribution
 from kremy._help import get_help_display
@@ -152,3 +154,10 @@ def test_a_class_app_s_command_named_version_is_no_flag(capsys: pytest.CaptureFi
     assert (run(cli, ["version"], capsys), run(cli, ["--version"], capsys)) == (
         (0, "the command\n", ""), (0, "mycli 9\n", ""),
         )
+
+
+@pytest.mark.parametrize("name", [3, None, "", "   ", ["mycli"]])
+def test_a_distribution_name_is_non_empty_text(name: Any) -> None:
+    with pytest.raises(InvalidDataError) as caught:
+        from_distribution(name)
+    assert "name" in str(caught.value) and "<Function from_distribution>" in str(caught.value)

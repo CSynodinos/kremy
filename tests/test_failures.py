@@ -4,9 +4,11 @@
 own: `error:`, the usage line, `see:`, exit 2.
 """
 from datetime import date
+from typing import Any
 import sys
 
 import pytest
+from enforced import InvalidDataError
 
 from kremy import BaseApp, Command, CommandGroup, Fail, Main, UsageError, flag
 from kremy._errors import FailDisplay
@@ -108,3 +110,30 @@ def test_a_fail_s_box_on_a_terminal() -> None:
 def test_fail_and_usage_error_are_kremy_s() -> None:
     assert (Fail.__module__, UsageError.__module__) == ("kremy", "kremy")
     assert Fail("x").message == "x" and isinstance(UsageError("y"), Exception)
+
+
+# ── what the app passes in: enforced checks the message ───────────────────────────────────────
+
+@pytest.mark.parametrize("kind", [Fail, UsageError])
+@pytest.mark.parametrize("message", [3, None, ["a"], "", "   "])
+def test_a_failure_s_message_is_non_empty_text(kind: type[Exception], message: Any) -> None:
+    with pytest.raises(InvalidDataError) as caught:
+        kind(message)
+    assert "message" in str(caught.value) and kind.__name__ in str(caught.value)
+
+
+@pytest.mark.parametrize("kind", [Fail, UsageError])
+def test_a_failure_still_carries_its_message_and_pickles(kind: type[Fail | UsageError]) -> None:
+    import pickle
+
+    failure = pickle.loads(pickle.dumps(kind("release v9 not found")))
+    assert (type(failure), failure.message, str(failure)) == (kind, "release v9 not found", "release v9 not found")
+
+
+def test_a_command_that_raises_a_failure_with_no_text_is_the_app_s_bug(capsys: pytest.CaptureFixture[str]) -> None:
+    def deploy() -> str:
+        raise Fail("")
+
+    assert Main(deploy)([]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "InvalidDataError" in err and not err.startswith("error:")

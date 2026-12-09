@@ -9,6 +9,7 @@ from typing import Any, Protocol, runtime_checkable
 import sys
 
 import pytest
+from enforced import InvalidDataError
 
 from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._app import build_app_spec
@@ -726,3 +727,30 @@ def test_another_type_error_in_an_annotation_is_left_as_it_is() -> None:
 
     with pytest.raises(TypeError, match = "unsupported operand"):
         Main(Shop)
+
+
+# ── what code passes in: enforced checks the list, kremy the classes in it ─────────────────────
+
+@pytest.mark.parametrize("commands", [Deploy, (Deploy,), "x", 3])
+def test_a_list_of_commands_that_is_no_list_is_refused_by_enforced(commands: Any) -> None:
+    with pytest.raises(InvalidDataError) as caught:
+        Main(App, commands)
+    assert "commands" in str(caught.value) and "Main._check_commands" in str(caught.value)
+
+
+def test_a_group_class_for_the_app_or_a_wrong_item_is_still_kremy_s_to_refuse() -> None:
+    assert refused(App, ["x"]).startswith("Main's list, item 1 is an object of type str: give a CommandGroup")   # type: ignore[list-item]
+
+
+@pytest.mark.parametrize(("name", "shown"), [
+    (3, "an object of type int"),
+    (["x"], "an object of type list"),
+    (True, "an object of type bool"),
+    ])
+def test_a_name_that_is_no_text_is_refused(name: object, shown: str) -> None:
+    import types
+
+    def run(self: object) -> None: ...
+
+    group = types.new_class("G", (CommandGroup[App],), {"name": name}, lambda ns: ns.update(run = run))
+    assert refused(App, [group]) == f'G: name = {shown} must be the command as typed, in text: name = "make"'

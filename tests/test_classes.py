@@ -4,7 +4,7 @@ The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup`, `Comman
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
-from typing import ForwardRef
+from typing import Any, ForwardRef
 import shutil
 import types
 import subprocess
@@ -163,3 +163,18 @@ def test_pyright_reads_the_classes_as_intended() -> None:
     done = subprocess.run(["pyright", str(check)], capture_output = True, text = True, timeout = 300)
     assert done.returncode == 0, done.stdout
     assert "0 errors" in done.stdout
+
+
+@pytest.mark.parametrize("arguments", [{"short": 5}, {"short": None}, {"doc": 3}, {"default_factory": 3}])
+def test_flag_s_arguments_are_checked_by_enforced(arguments: dict[str, Any]) -> None:
+    with pytest.raises(InvalidDataError) as caught:
+        flag(**arguments)
+    assert next(iter(arguments)) in str(caught.value) and "<Function flag>" in str(caught.value)
+
+
+def test_no_factory_is_none_and_leaves_the_flag_required() -> None:
+    class Needs(BaseApp):
+        token: str = flag(default_factory = None)                  # type: ignore[call-overload]
+
+    with pytest.raises(TypeError):
+        Needs()                                                    # type: ignore[call-arg]

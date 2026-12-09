@@ -14,5 +14,5 @@ from ._spec import KremyDefinitionError
 __version__ = "0.2.1"
 __all__: list[str] = [
     "BaseApp", "Command", "CommandGroup", "Fail", "KremyDefinitionError", "Main", "TextTransform", "UsageError",
-    "flag", "from_distribution", "run", 
+    "flag", "from_distribution", "run",
     ]

@@ -1,11 +1,11 @@
 """
 The value step: from what the scanner read, every value still text, to the arguments the command is called with.
 
-enforced does all the parsing and checking (`coerce = True` for text, `deep = True` for the items of collections),
-through `validate_record`, which checks a call without making it: kremy calls the command itself afterwards, so an
-`InvalidDataError` raised inside the app's own code is never taken for a wrong command line. Every value problem is
-reported at once, in terms of what the user typed. A default its annotation refuses is the developer's mistake: a
-`KremyDefinitionError`.
+enforced does all the parsing and checking (`coerce = True` for text, `deep = True` for the items of collections, one
+options set for every value read), through `validate_record`, which checks a call without making it: kremy calls the
+command itself afterwards, so an `InvalidDataError` raised inside the app's own code is never taken for a wrong
+command line. Every value problem is reported at once, in terms of what the user typed. A default its annotation
+refuses is the developer's mistake: a `KremyDefinitionError`.
 """
 from ._scan import ScannedCommand
 from ._spec import (
@@ -30,9 +30,13 @@ from typing import (
     )
 from dataclasses import dataclass
 from types import UnionType
-from enforced import InvalidDataError, validate_record
+from enforced import InvalidDataError, with_options
 from enforced.data_types import SecretStr
 import inspect
+
+
+#* Enforced lib configuration that parses text and checks collections' items deeply.
+_DeepLaxValidator = with_options(coerce = True, deep = True)
 
 
 __all__ = [
@@ -138,14 +142,14 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
     #* app, the group and the command.
     found: list[_Found] = []
     try:
-        args, kwargs = validate_record(_record_spec(spec, scanned, has_self = has_self))
+        args, kwargs = _DeepLaxValidator.validate_record(_record_spec(spec, scanned, has_self = has_self))
     except InvalidDataError as error:
         found.extend((problem, None, error) for problem in _problems_of(error))
         args, kwargs = (), {}
     layers: list[dict[str, Any]] = []
     for layer in spec.layers:
         try:
-            layers.append(_validate_layer(layer, scanned))
+            layers.append(_validation_layer(layer, scanned))
         except InvalidDataError as error:
             found.extend((problem, layer, error) for problem in _problems_of(error))
     if found:
@@ -167,7 +171,7 @@ def check_layer_defaults(layer: LayerSpec) -> None:
         KremyDefinitionError: A default its annotation refuses, about the class.
     """
     try:
-        _validate_layer(layer, ScannedCommand(command_sequence = ()))
+        _validation_layer(layer, ScannedCommand(command_sequence = ()))
     except InvalidDataError as error:
         default = next((problem for problem in _problems_of(error) if problem.get("type") == "default"), None)
         if default is not None:
@@ -185,7 +189,7 @@ def _problem_name(problem: EnforcedProblem) -> object:
     return problem["loc"][0] if problem.get("loc") else "?"
 
 
-def _validate_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]:
+def _validation_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]:
     """
     The values typed for one class along the path, checked against its stand-in (its flags as a signature).
 
@@ -199,14 +203,12 @@ def _validate_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]
     typed = {
         name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items() if name in names
         }
-    _, values = validate_record({
+    _, kwargs = _DeepLaxValidator.validate_record({
         "object_name": layer.check,
         "record": {flag.name: Any if flag.annotation is UNANNOTATED else flag.annotation for flag in layer.flags},
         "kwargs": typed,
-        "coerce": True,
-        "deep": True,
         })
-    return dict(values)
+    return dict(kwargs)
 
 
 def _raise_problems(found: list[_Found], spec: CommandSpec, scanned: ScannedCommand) -> None:
@@ -261,7 +263,7 @@ def _record(spec: CommandSpec) -> dict[str, object]:
 
 def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) -> dict[str, Any]:
     """
-    What `validate_record` checks: the target, the record, the positionals and typed flags as text, and the options.
+    What `validate_record` checks: the target, the record, and the positionals and typed flags as text.
 
     Args:
         spec (CommandSpec): The command.
@@ -301,8 +303,6 @@ def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) 
         "args": args,
         "kwargs": kwargs,
         "skip_first": has_self,
-        "coerce": True,
-        "deep": True,
         }
 
 

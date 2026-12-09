@@ -10,18 +10,20 @@ import shlex
 import sys
 
 
+#* A colour or style code (`ESC [ ... m`, and any other CSI sequence), and a link (`ESC ] ... ESC \\`, rich's).
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _DEFAULT_TERMINAL_STATE = False
 _DEFAULT_TERMINAL_WIDTH = 80
 _DEFAULT_APP_NAME = "app"
 
 
-@dataclass
+@dataclass(frozen = True)
 class Result:
     """
-    What one run did.
+    App invocation result.
 
-    Args:
-        exit_code (int): 0 when the command ran, 1 for the app's own error, 2 for a wrong command line, 130 for Ctrl-C,
+    Attributes:
+        exit_code (int): 0 when the command ran, 1 for the app's own error, 2 for a wrong command line, 130 for `Ctrl-C`,
             or what the app gave `sys.exit`.
         stdout (str): What was written to standard output.
         stderr (str): What was written to standard error.
@@ -33,7 +35,7 @@ class Result:
     output: str
 
 
-@enforce
+@enforce(deep = True)                                               # each word of a list too: `[None]` isn't "None"
 class Runner:
     r"""
     Runs an app's command lines in this process, and captures what they write.
@@ -87,7 +89,7 @@ class Runner:
             env (dict[str, Any] | None): Environment variables set for the run, put back afterwards; a value of `None`
                 removes the variable.
             terminal (bool): Run as in a terminal: the displays are boxed and coloured, and the output keeps its colour
-                codes (`plain` takes them out). `False` is a pipe: plain text, as a log shows it.
+                codes (`plain_text` takes them out). `False` is a pipe: plain text, as a log shows it.
             width (PositiveInt): The width in columns that the displays are drawn for.
 
         Returns:
@@ -124,14 +126,10 @@ class Runner:
         return result
 
 
-#* A colour or style code (`ESC [ ... m`, and any other CSI sequence), and a link (`ESC ] ... ESC \\`, rich's).
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-
-
 @validate
-def plain(text: str) -> str:
+def plain_text(t: str) -> str:
     """The text without its colour, style and link codes, every other character as it was (a terminal run's output)."""
-    return _ANSI.sub("", text)
+    return _ANSI.sub("", t)
 
 
 class _TestRunnerSandbox:
@@ -193,7 +191,7 @@ class _TestRunnerSandbox:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = str(v)
-        self.__stdin_bak = sys.stdin                        # contextlib has no redirect_stdin
+        self.__stdin_bak = sys.stdin
         sys.stdin = self.__stdin
         self._stdout_sink = redirect_stdout(self.__stdout)
         self._stderr_sink = redirect_stderr(self.__stderr)

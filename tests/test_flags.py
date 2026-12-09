@@ -129,6 +129,16 @@ def test_a_value_given_in_code_is_checked_by_enforced() -> None:
     with pytest.raises(InvalidDataError):
         Retries(retries = "3")                                  # type: ignore[arg-type]  # text is never parsed in code
 
+    @flags
+    class Pairs:
+        env: dict[str, int] = flag(default_factory = dict)
+        tags: list[int] = flag(default_factory = list)
+
+    with pytest.raises(InvalidDataError):
+        Pairs(env = {"a": "b"})                                 # type: ignore[dict-item]  # the items too
+    with pytest.raises(InvalidDataError):
+        Pairs(tags = [1, "x"])                                  # type: ignore[list-item]
+
 
 def test_its_docstring_is_kept() -> None:
     assert (Retries.__doc__ or "").lstrip().startswith("How a step is retried.")

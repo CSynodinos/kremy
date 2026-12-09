@@ -37,6 +37,7 @@ from ._spec import (
     KremyDefinitionError,
     Node,
     Positional,
+    dict_types,
     flag_form,
     forms_of,
     without_trailing_underscore,
@@ -485,6 +486,14 @@ def _replace_word(problem: UsageProblem, ctx: RunContext, *words: str) -> _Fix:
     return _Fix((_Edit(_word_index(problem, ctx), 1, words),))
 
 
+def _replace_value(problem: UsageProblem, ctx: RunContext, value: str) -> _Fix:
+    """The fix that replaces the value typed after a flag: in its own word, or after the `=` of the flag's."""
+    word = problem.word
+    if split_flag_word(word)[1] is not None:
+        return _replace_word(problem, ctx, f"{word.partition('=')[0]}={value}")
+    return _Fix((_Edit(_word_index(problem, ctx) + 1, 1, (value,)),))
+
+
 def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
     """A usage problem's sentence, by its kind, and its fix."""
     spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
@@ -528,6 +537,18 @@ def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
             return f"{shown} needs a value", _replace_word(problem, ctx, word, Placeholder(f"<{kind}>"))
         case "given_twice":
             return f"{shown} is given twice: type it once", _Fix()
+        case "pair_no_equals":
+            return (
+                f'{shown} needs KEY=VALUE: "{problem.value}" has no =',
+                _replace_value(problem, ctx, f"{problem.value}=VALUE"),
+                )
+        case "pair_no_key":
+            return (
+                f'{shown} needs a key before the =: "{problem.value}"',
+                _replace_value(problem, ctx, f"KEY{problem.value}"),
+                )
+        case "pair_key_twice":
+            return f"{shown} gives {problem.value} twice: type it once", _Fix()
         case "too_few":
             missing = fix.split()
             return f"{command} needs {_listed(missing)}", _Fix((_Edit(len(ctx.argv), 0, tuple(map(Placeholder, missing))),))
@@ -705,7 +726,12 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     head = problem.typed_as if problem.item is None else f"{problem.typed_as} ({_ordinal(problem.item)})"
     #* A secret's text is never shown (ValueProblem.text is None for one): "the value typed" stands for it.
     typed = "the value typed" if problem.text is None else f'"{problem.text}"'
-    wording = type_wording(parameter.annotation, aliases = named_aliases(spec))
+    annotation = parameter.annotation
+    if problem.key is not None:
+        #* A dict's value problem names its key, and says what the value is: `--limit cpu: "x" is not an int`.
+        head = f"{problem.typed_as} {problem.key}"
+        annotation = dict_types(annotation)[1]
+    wording = type_wording(annotation, aliases = named_aliases(spec))
     match problem.kind:
         case "type":
             sentence = f"{head}: {typed} is not {_as_a(wording)}"

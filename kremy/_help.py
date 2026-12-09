@@ -19,6 +19,7 @@ from ._spec import (
     GroupSpec,
     Node,
     Positional,
+    dict_types,
     forms_of,
     indent_of,
     is_transform,
@@ -486,7 +487,7 @@ def _flag_usage(flag: Flag, *, aliases: Aliases = ()) -> str:
     if flag.kind == "switch":
         return f"[{flag.form}]"
     typed = f"{flag.form} <{type_wording(flag.annotation, short = True, aliases = aliases)}>"
-    repeated = "..." if flag.kind == "list" else ""
+    repeated = "..." if flag.kind in ("list", "dict") else ""
     return f"{typed}{repeated}" if flag.default is REQUIRED else f"[{typed}]{repeated}"
 
 
@@ -626,7 +627,7 @@ def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
     wording = "" if flag.kind == "switch" else type_wording(flag.annotation, aliases = aliases)
     return HelpRow(
         name = ", ".join(reversed(forms_of(flag))),
-        wording = f"repeatable {wording}" if flag.kind == "list" else wording,
+        wording = f"repeatable {wording}" if flag.kind in ("list", "dict") else wording,
         #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
         default = "" if flag.kind == "switch" else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
@@ -669,6 +670,10 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
         return join.join(dict.fromkeys(words))                   # once each, in order
     if origin is Literal:
         return join.join(str(value) for value in get_args(annotation))
+    if origin is dict or annotation is dict:
+        #* A dict flag is typed as pairs: KEY=VALUE for text, else the value's own wording (KEY=int).
+        value = inner_wording(dict_types(annotation)[1])
+        return f"KEY={'VALUE' if value == 'text' else value}"
     if origin in _COLLECTIONS:
         items = get_args(annotation)
         return inner_wording(items[0] if items else str)

@@ -38,8 +38,8 @@ __all__ = [
     ]
 
 
-#* What a flag was given as: a switch typed (True), a value's text, a list's texts in the order typed.
-type FlagText = bool | str | list[str]
+#* What a flag was given as: a switch typed (True), a value's text, a list's texts, a dict's pairs, in the order typed.
+type FlagText = bool | str | list[str] | dict[str, str]
 
 #* Every usage problem the scanner reports. Those marked "path" are met only before a class app's command.
 type ProblemKind = Literal[
@@ -51,6 +51,9 @@ type ProblemKind = Literal[
     "switch_value",             # --verbose=yes: a switch is typed alone
     "help_value",               # --help=x, -h=x (and --version=x, when the app has a version): typed alone
     "missing_value",            # --region at the end, or followed by a word that looks like a flag
+    "pair_no_equals",           # --env REGION: a dict flag's word is KEY=VALUE
+    "pair_no_key",              # --env =eu: nothing before the =
+    "pair_key_twice",           # --env A=1 --env A=2
     "given_twice",              # --region eu --region us, or --dry-run --dry_run (one flag, two spellings); a positional
                                 # named twice (--name a --name b)
     "too_few",                  # "greet" needs <name>
@@ -73,7 +76,7 @@ class ScannedCommand:
         command_sequence (tuple[str, ...]): The words that reach the command; empty for a function app.
         positionals (tuple[str, ...]): The words typed by place, in order (a variadic one's included).
         flags (dict[str, FlagText]): The flags typed, by Python name: `True` for a switch, the text for a value, the
-            texts in order for a list.
+            texts in order for a list, the pairs in order for a dict.
         help (bool): `--help` or `-h` was typed: nothing else is read, and the other fields hold only the path so far.
         named_positionals (dict[str, str]): The positionals typed by name (`--name Ana`), in the order typed.
         placed_positionals (dict[str, str]): Which positional each word typed by place filled, in the signature's
@@ -108,6 +111,7 @@ class UsageProblem(Exception):
         owners (tuple[str, ...]): For `foreign_flag`, the commands or groups whose flag it is (`deploy run`).
         start (int): Where the command's own words start in argv (after the path; 0 for a function app).
         moved (int): For `flag_too_early`, how many words move (the flag, and its value).
+        value (str): For a dict flag's problems, what was typed after the flag (`REGION`), or the key given twice.
         also (tuple[UsageProblem, ...]): On a line's first problem, every problem found after it, in the order
             typed: the line raises its first problem, which carries the rest.
     """
@@ -123,6 +127,7 @@ class UsageProblem(Exception):
         owners: tuple[str, ...] = (),
         start: int = 0,
         moved: int = 0,
+        value: str = "",
         also: "tuple[UsageProblem, ...]" = (),
         ) -> None:
         super().__init__(f"{kind}: {word}" + (f" (write {fix})" if fix else ""))
@@ -135,6 +140,7 @@ class UsageProblem(Exception):
         self.owners: tuple[str, ...] = owners
         self.start: int = start
         self.moved: int = moved
+        self.value: str = value
         self.also: tuple[UsageProblem, ...] = also
         return
 
@@ -305,13 +311,14 @@ def _read_named(
     spellings = typed if typed != entry.form else _flag_spellings(entry)
     flag_forms.setdefault(entry.name, []).append(typed)
 
-    def problem(kind: ProblemKind, fix: str) -> UsageProblem:
+    def problem(kind: ProblemKind, fix: str, typed_value: str = "") -> UsageProblem:
         return UsageProblem(
             kind = kind,
             word = word,
             spec = spec,
             fix = fix,
             at = at,
+            value = typed_value,
             )
 
     if is_switch(entry):
@@ -336,6 +343,19 @@ def _read_named(
         gathered = flags.setdefault(entry.name, [])
         assert isinstance(gathered, list)
         gathered.append(value)
+    elif entry.kind == "dict":
+        #* One KEY=VALUE, split at the first =: the value may hold more of them, or be empty.
+        key, equals, text = value.partition("=")
+        pairs = flags.setdefault(entry.name, {})
+        assert isinstance(pairs, dict)
+        if not equals:
+            problems.append(problem("pair_no_equals", f"{value}=VALUE", value))
+        elif not key:
+            problems.append(problem("pair_no_key", f"KEY={text}", value))
+        elif key in pairs:
+            problems.append(problem("pair_key_twice", "", key))
+        else:
+            pairs[key] = text
     elif entry.name in flags:
         problems.append(problem("given_twice", spellings))
     else:
@@ -797,7 +817,7 @@ def _with_flags_before_path(
     problems: list[UsageProblem],
     ) -> dict[str, FlagText]:
     """
-    The command's flags with the app's typed before the path: a list's gathered in the order typed, any other given
+    The command's flags with the app's typed before the path: a list's or a dict's gathered in the order typed, any other given
     on both sides a `given_twice` problem (at its word after the command).
 
     Args:
@@ -817,6 +837,23 @@ def _with_flags_before_path(
             flags[name] = text
         elif isinstance(text, list) and isinstance(typed_after, list):
             flags[name] = [*text, *typed_after]
+        elif isinstance(text, dict) and isinstance(typed_after, dict):
+            twice = next((key for key in text if key in typed_after), None)
+            flags[name] = {**text, **typed_after}
+            if twice is not None:
+                flag = next(entry for entry in app.flags if entry.name == name)
+                again = next(
+                    position for position in range(index, end)
+                    if looks_like_flag(words[position]) and split_flag_word(words[position])[0] in forms_of(flag)
+                    )
+                problems.append(UsageProblem(
+                    kind = "pair_key_twice",
+                    word = words[again],
+                    spec = command,
+                    at = again,
+                    start = index,
+                    value = twice,
+                    ))
         else:
             flag = next(entry for entry in app.flags if entry.name == name)
             again = next(

@@ -27,67 +27,74 @@ from enforced.data_types import SecretStr
 __all__ = [
     "duration_wording",
     "printed_lines",
-    "value_wording",
+    "value_wording_maker",
     ]
 
 
 @dispatch
-def value_wording(value: object) -> str:
+def value_wording_maker(value: object) -> str:
     """
-    A value as a user would type it, by its type (one version per type, chosen by `enforced.dispatch`, which matches
-    strictly: a `bool` is no `int`, a `datetime` no `date`). Each writes a value by its base type's own writer, as a
-    subclass's `str()` may be its repr (`Port(8080)`).
+    Makes a string that represents the value as a user would type it. Used in the help display.
 
-    This one, the base, takes the rest: its `str()`, or nothing for an object with no `__str__` of its own (its
-    `str()` would be its repr), `REQUIRED`, `None` and the empty text.
+    `value` making strategy is selected according to value type.
+
+    To add more types, register a new function with `@value_wording_maker.register` and implement how the value should be represented as a string.
     """
     if type(value).__str__ is object.__str__ or value is REQUIRED or value is None or value == "":
         return ""
     return str(value)
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: str) -> str:
     return str.__str__(value)
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: int) -> str:
     return int.__repr__(value)
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: float) -> str:
     return float.__repr__(value)
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: bool) -> str:
     return str(value)
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: Enum) -> str:
     #* Its value as typed (enforced reads a member from that text, whatever the value's type): 1m30s, never 0:01:30.
-    return value_wording(value.value)
+    return value_wording_maker(value.value)
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: bytes) -> str:
     #* enforced reads text as UTF-8 bytes, so they are shown as that text: ab, never b'ab'.
     return value.decode("utf-8", errors = "backslashreplace")
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: timedelta) -> str:
     return duration_wording(value)
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: date | datetime) -> str:
     #* Both named: to enforced a datetime is no date (strict, as a bool is no int), so date alone would miss it.
     return value.isoformat()
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: Path) -> str:
     return value.as_posix()
 
-@value_wording.register
+@value_wording_maker.register
 def _(value: list[object] | tuple[object, ...] | set[object] | frozenset[object]) -> str:
     items = sorted(value, key = str) if isinstance(value, (set, frozenset)) else list(value)
-    return ", ".join(word for item in items if (word := "" if isinstance(item, SecretStr) else value_wording(item)))
+    return ", ".join(word for item in items if (word := "" if isinstance(item, SecretStr) else value_wording_maker(item)))
+
+
+@value_wording_maker.register
+def _(value: dict[object, object]) -> str:
+    #* A dict flag's default, as it is typed: A=1, B=2 (a secret's value is never shown).
+    return ", ".join(
+        f"{key}={'' if isinstance(item, SecretStr) else value_wording_maker(item)}" for key, item in value.items()
+        )
 
 
 def duration_wording(duration: timedelta) -> str:
@@ -162,7 +169,7 @@ def _is_collection(value: object) -> bool:
 def _line(value: object, label: str, what: str) -> str:
     """One value as a line: worded by kremy, else its own `__str__`."""
     if isinstance(value, WORDED):
-        return value_wording(value) if not isinstance(value, str) else value
+        return value_wording_maker(value) if not isinstance(value, str) else value
     if value is not None and type(value).__str__ is not object.__str__:
         return str(value)
     raise KremyDefinitionError(f"{label} {what}, which can't be printed: {REPR}")

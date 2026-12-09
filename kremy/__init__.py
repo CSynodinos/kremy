@@ -12,7 +12,7 @@ from ._json_out import JsonOut
 from ._text_transform import TextTransform
 from ._spec import KremyDefinitionError
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 __all__: list[str] = [
     "BaseApp", "Command", "CommandGroup", "Fail", "JsonOut", "KremyDefinitionError", "Main", "TextTransform",
     "UsageError", "flag", "flags", "from_distribution", "run",

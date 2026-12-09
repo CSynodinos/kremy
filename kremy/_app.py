@@ -863,9 +863,8 @@ def _check_parent(cls: GroupClass | CommandClass, app: type) -> None:
                 ) from None
     if isinstance(parent, type) and getattr(parent, "_is_protocol", False):
         name = parent.__name__
-        from typing import get_protocol_members
         have = set(dir(app)) | set(getattr(app, "__dataclass_fields__", {}))
-        missing = sorted(member for member in get_protocol_members(parent) if member not in have)
+        missing = sorted(member for member in _protocol_members(parent) if member not in have)
         if missing:
             needs = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
             raise KremyDefinitionError(f"{cls.__name__}'s parent {name} needs {needs}, which {app.__name__} doesn't have")
@@ -875,6 +874,15 @@ def _check_parent(cls: GroupClass | CommandClass, app: type) -> None:
     if not issubclass(app, parent):
         raise KremyDefinitionError(f"{cls.__name__}'s parent is {parent.__name__}, and the app is {app.__name__}: {fix}")
     return
+
+
+def _protocol_members(protocol: type) -> frozenset[str]:
+    """A `Protocol`'s members: `typing.get_protocol_members` (3.13), else what it reads (`__protocol_attrs__`, 3.12)."""
+    if sys.version_info >= (3, 13):
+        from typing import get_protocol_members
+
+        return get_protocol_members(protocol)
+    return frozenset(getattr(protocol, "__protocol_attrs__", ()))
 
 
 # ── 3. unique along every path ───────────────────────────────────────────────────────────────

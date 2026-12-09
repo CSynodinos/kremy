@@ -309,6 +309,18 @@ def test_a_regex_is_held_compiled() -> None:
         )
 
 
+@pytest.mark.parametrize(("path", "pattern", "matches"), [
+    ("src/a/b/c.py", "src/**/*.py", True), ("src/c.py", "src/**/*.py", True), ("lib/c.py", "src/**/*.py", False),
+    ("a.py", "*.py", True), ("d/a.py", "*.py", False), ("src", "src/**", False), ("src/a/b", "src/**", True),
+    ("x/a.py", "**/*.py", True), ("a.txt", "**/*.py", False), ("ab.py", "?.py", False), ("a/c", "a/*/c", False),
+    ])
+def test_a_glob_matches_as_pathlib_does_from_3_13(path: str, pattern: str, matches: bool) -> None:
+    from kremy.models import _match_parts
+
+    assert _match_parts(PurePath(path).parts, PurePath(pattern).parts) is matches        # the fallback, on every Python
+    assert Glob(pattern).matches(path) is matches
+
+
 def test_a_glob_is_text_kept_as_typed() -> None:
     pattern = _taken(Glob, "src/**/*.py")
     assert (type(pattern), pattern, isinstance(pattern, str)) == (Glob, "src/**/*.py", True)

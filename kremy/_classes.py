@@ -14,7 +14,7 @@ from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, field
 from typing import Any, Final, Never, Self, dataclass_transform, overload
-from enforced import Enforced, validate
+from enforced import Enforced, dataclass as enforced_dataclass, validate
 
 
 __all__ = [
@@ -111,9 +111,9 @@ def flag(
 def flags[C: type](cls: C) -> C:
     """
     A class of flags to mix into the app or a group (`class Deploy(Retries, CommandGroup[App])`): every public annotated
-    attribute is a flag, and `flag()` gives it its doc and short name. It is `dataclass(kw_only = True)`, and checks the
-    flags where it is written (a flag kremy refuses, a method, a base that is already a `@flags` class), so the line
-    that is wrong is the one reported.
+    attribute is a flag, and `flag()` gives it its doc and short name. It is enforced's `dataclass(kw_only = True)` (a
+    value given in code, or assigned, is checked), and checks the flags where it is written (a flag kremy refuses, a
+    method, a base that is already a `@flags` class), so the line that is wrong is the one reported.
 
         >>> @flags
         ... class Retries:
@@ -136,7 +136,7 @@ def flags[C: type](cls: C) -> C:
         raise KremyDefinitionError("@flags goes above a class: @flags above class Retries")
     _refuse_flags_class(cls)
     own_doc = vars(cls).get("__doc__")
-    dataclass(kw_only = True)(cls)
+    enforced_dataclass(kw_only = True)(cls)
     type.__setattr__(cls, _DOC, own_doc)                # its docstring, before dataclass wrote one of its own
     from ._app import check_flags_class                 # the class app's builder: loaded only by one who writes flags
 

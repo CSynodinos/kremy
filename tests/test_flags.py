@@ -117,6 +117,19 @@ def test_the_class_is_a_keyword_only_dataclass() -> None:
         Retries(2)                                              # type: ignore[misc]
 
 
+def test_a_value_given_in_code_is_checked_by_enforced() -> None:
+    from enforced import InvalidDataError
+
+    with pytest.raises(InvalidDataError) as caught:
+        Retries(retries = "x")                                  # type: ignore[arg-type]
+    assert "parameter retries" in str(caught.value)
+    kept = Retries()
+    with pytest.raises(InvalidDataError):
+        kept.retries = "x"                                      # type: ignore[assignment]
+    with pytest.raises(InvalidDataError):
+        Retries(retries = "3")                                  # type: ignore[arg-type]  # text is never parsed in code
+
+
 def test_its_docstring_is_kept() -> None:
     assert (Retries.__doc__ or "").lstrip().startswith("How a step is retried.")
 

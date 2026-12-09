@@ -40,9 +40,12 @@ WORDED: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum, timedelta
 #* The two refusals' fixes, the same when `Main` builds and when a command returns.
 NO_LINE: Final = (
     "each item is printed on a line of its own, and an item that is itself a collection is no line. Format each item "
-    "as a str"
+    "as a str, or return JsonOut(item) for each to print it as JSON"
     )
-REPR: Final = "its text would be its repr. Return a str (or something with a __str__ of its own), or format it"
+REPR: Final = (
+    "its text would be its repr. Return a str (or something with a __str__ of its own), format it, or return "
+    "JsonOut(value) to print it as JSON"
+    )
 
 
 def check_return(target: Callable[..., object]) -> None:

@@ -24,19 +24,18 @@ from types import (
     MethodType,
     UnionType,
     )
-from collections.abc import Callable, Iterable
-from dataclasses import MISSING, Field, dataclass, field
-from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from fractions import Fraction
 from functools import partial
 from pathlib import PurePath
 from uuid import UUID
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import MISSING, Field, dataclass, field
+from datetime import date, datetime, time, timedelta
+from enforced import Transform, TypeModel, validate
 import inspect
 import re
-
-from enforced import Transform, TypeModel
 
 
 __all__ = [
@@ -56,6 +55,7 @@ __all__ = [
     "command_key",
     "every_command",
     "flag_form",
+    "dict_types",
     ]
 
 
@@ -78,8 +78,9 @@ REQUIRED: Final = _Marker("REQUIRED")
 #* No annotation: the text as typed, never checked or converted.
 UNANNOTATED: Final = _Marker("UNANNOTATED")
 
-#* A switch (exactly `bool`: typed alone, sets True), a value (one word), a list (repeated, gathered in order).
-type FlagKind = Literal["switch", "value", "list"]
+#* A switch (exactly `bool`: typed alone, sets True), a value (one word), a list (repeated, gathered in order), a dict
+#* (repeated, one KEY=VALUE each, gathered in order).
+type FlagKind = Literal["switch", "value", "list", "dict"]
 
 
 class KremyDefinitionError(Exception):
@@ -135,7 +136,7 @@ class Flag:
         name (str): The Python name (`dry_run`).
         form (str): How it is typed (`--dry-run`, `-n`).
         annotation (object): Its annotation, or `UNANNOTATED`.
-        kind (FlagKind): `switch`, `value` or `list`.
+        kind (FlagKind): `switch`, `value`, `list` or `dict`.
         default (object): Its default, or `REQUIRED`.
         owner (str): Who declares it, for the messages (`greet`, `Deploy.run`, `App`).
         doc (str): Its doc, or empty.
@@ -509,139 +510,11 @@ def check_parameter(label: str, parameter: inspect.Parameter, annotation: object
     Raises:
         KremyDefinitionError: The first rule it breaks, with the fix.
     """
-    if parameter.kind is parameter.VAR_KEYWORD:
-        raise KremyDefinitionError(
-            f"{label}: **{parameter.name} can't be given on the command line: no command line could name what it "
-            "takes. Name each flag as a keyword-only parameter instead (after *)"
-            )
-    if parameter.name.startswith("_"):
-        _check_private(label, parameter)
-        return
-    _refuse_double_underscore(label, parameter)
-    _refuse_fixed_tuple(label, parameter, annotation)
-    _refuse_help_form(label, parameter, annotation)
-    _refuse_unreadable_enum(label, parameter, annotation)
-    _refuse_unreadable_type(label, parameter, annotation)
-    if parameter.kind is not parameter.KEYWORD_ONLY and not _is_plain_switch(parameter, annotation):
-        _check_bool_positional(label, parameter, annotation)
-    else:
-        _check_switch(label, parameter, annotation)
+    ParameterValidationPipeline(label, parameter, annotation).run()
     return
 
 
 _PRIVATE_NAME_REASON: Final = "and a private name is never read from the command line"
-
-
-def _check_private(label: str, parameter: inspect.Parameter) -> None:
-    """A private parameter is never typed: keyword-only, with a default."""
-    name = parameter.name
-    if parameter.kind is parameter.KEYWORD_ONLY:
-        if parameter.default is parameter.empty:
-            raise KremyDefinitionError(f"{label}: {name} has no default, {_PRIVATE_NAME_REASON}. Give it one: {name} = ...")
-        return
-    if parameter.kind is parameter.VAR_POSITIONAL:
-        raise KremyDefinitionError(
-            f"{label}: *{name} is private, {_PRIVATE_NAME_REASON}. Remove it, or name it {name.lstrip('_') or 'args'}"
-            )
-    raise KremyDefinitionError(
-        f"{label}: {name} is positional, {_PRIVATE_NAME_REASON}. Make it keyword-only (after *): *, {name} = ..."
-        )
-
-
-def _refuse_double_underscore(label: str, parameter: inspect.Parameter) -> None:
-    """`dry__run` would be typed `--dry--run`."""
-    if "__" in parameter.name:
-        single = re.sub(r"_{2,}", "_", parameter.name)
-        raise KremyDefinitionError(f"{label}: {parameter.name} has a double underscore. Use one: {single}")
-
-
-def _refuse_fixed_tuple(label: str, parameter: inspect.Parameter, annotation: object) -> None:
-    """Each word is one value, and a repeated flag only gathers in order: nothing can say "these two words"."""
-    if _fixed_tuple(annotation):
-        raise KremyDefinitionError(
-            f"{label}: {parameter.name} is a fixed-length tuple, and each word on the command line is one value. Write "
-            "tuple[T, ...] for several of one type, or one parameter per item"
-            )
-
-
-def _refuse_help_form(label: str, parameter: inspect.Parameter, annotation: object) -> None:
-    """Nothing typed by name may be `--help` or `-h`; before `/` or `*args`, `h` and `help` are typed by place."""
-    kind = parameter.kind
-    if kind in (parameter.KEYWORD_ONLY, parameter.POSITIONAL_OR_KEYWORD) and (form := flag_form(parameter.name)) in ("--help", "-h"):
-        #* A switch can't go before / (it is given by name): only a positional has the second way out.
-        as_flag = kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation)
-        fix = "Rename it" if as_flag else "Rename it, or put it before / to type it by place only"
-        raise KremyDefinitionError(f"{label}: {parameter.name} would be typed {form}, which kremy keeps for the help. {fix}")
-
-
-def _refuse_unreadable_enum(label: str, parameter: inspect.Parameter, annotation: object) -> None:
-    """An `Enum` member no command line can type: only its default could ever reach it."""
-    if (unreadable := _unreadable_enum_member(annotation)) is not None:
-        enum_name, member, value = unreadable
-        raise KremyDefinitionError(
-            f"{label}: {parameter.name} is a {enum_name}, whose member {member} has the value {value!r}, which no "
-            "command line can type. Give it a value of text or a number"
-            )
-
-
-def _refuse_unreadable_type(label: str, parameter: inspect.Parameter, annotation: object) -> None:
-    """A type no text makes: the app would build, then refuse every value typed."""
-    if (unreadable := _unreadable_type(annotation)) is not None:
-        shown_type = annotation_name(unreadable)
-        whole = "" if unreadable is annotation else f" (in {annotation_name(annotation)})"
-        article = "an" if shown_type[:1].lower() in "aeiou" else "a"
-        raise KremyDefinitionError(
-            f"{label}: {parameter.name} is {article} {shown_type}{whole}, which no command line can type: no text is "
-            f"read as one. Make it a Transform[str, {shown_type}] that builds one from the text, or give it a type "
-            "read from text (text, a number, a path, a date, a duration, an Enum, a Literal)"
-            )
-
-
-def _check_bool_positional(label: str, parameter: inspect.Parameter, annotation: object) -> None:
-    """
-    `bool` in a positional: read from text where no switch could say it (an item of `*args`, a required one); never
-    in a union, and never with a default before `/`, where it could only be a switch, which is given by name.
-    """
-    name = parameter.name
-    variadic = parameter.kind is parameter.VAR_POSITIONAL
-    shown = f"*{name}" if variadic else name
-    appears = _how_bool_appears(annotation)
-    if appears == "union":
-        raise KremyDefinitionError(
-            f"{label}: {shown} mixes bool with other types, and each word is read as one type. Write {shown}: bool"
-            )
-    if appears is not None and not variadic and parameter.default is not parameter.empty:
-        raise KremyDefinitionError(
-            f"{label}: {name} is a bool with a default before /, which can only be a switch, and a switch is "
-            f"given by name. Move it after the /, or make it keyword-only: *, {name}: bool = False"
-            )
-
-
-def _check_switch(label: str, parameter: inspect.Parameter, annotation: object) -> None:
-    """A switch is exactly `bool`, defaults to `False`: typing it always sets True."""
-    name = parameter.name
-    match _how_bool_appears(annotation):
-        case "union":
-            raise KremyDefinitionError(
-                f"{label}: {name} mixes bool with other types, and a switch has two states: typed or not. "
-                f"Write {name}: bool = False"
-                )
-        case "annotated":
-            raise KremyDefinitionError(
-                f"{label}: {name} wraps bool in Annotated, and only exactly bool makes a switch. Write {name}: bool = False"
-                )
-        case "bool":
-            if parameter.default is parameter.empty:
-                raise KremyDefinitionError(f"{label}: {name} is a switch and has no default. Write {name}: bool = False")
-            if parameter.default is not False:
-                must = f"{label}: {name} is a switch, and a switch's default must be False (typing it always sets True)"
-                if parameter.default is True:
-                    #* Changing a default would reverse every script that types the flag: the name says what it changes.
-                    opposite = name[3:] if name.startswith("no_") and len(name) > 3 else f"no_{name}"
-                    raise KremyDefinitionError(f"{must}: {opposite}: bool = False")
-                raise KremyDefinitionError(f"{must}. Write {name}: bool = False")
-        case None:
-            pass                                            # no bool in it: a value flag
 
 
 def _unreadable_enum_member(annotation: object) -> tuple[str, str, object] | None:
@@ -666,6 +539,230 @@ def _unreadable_enum_member(annotation: object) -> tuple[str, str, object] | Non
             if not isinstance(member.value, _READABLE_FROM_TEXT):
                 return annotation.__name__, member.name, member.value
     return None
+
+
+class ParameterValidationPipeline:
+    """
+    The rules a parameter must pass to be typed on a command line, run in order by `run`: the first it breaks raises
+    its `KremyDefinitionError`, with the fix.
+
+    Args:
+        label (str): How the command is named in a message (`greet`, `Deploy.run`).
+        parameter (inspect.Parameter): From the signature (a class's flag as a keyword-only one).
+        annotation (object): Its annotation, or `UNANNOTATED`.
+    """
+
+    @validate
+    def __init__(self, label: str, parameter: inspect.Parameter, annotation: object) -> None:
+        self.label = label
+        self.parameter = parameter
+        self.annotation = annotation
+        return
+
+    def run(self) -> None:
+        """Each rule in turn; the first one the parameter breaks raises."""
+        if self.parameter.kind is self.parameter.VAR_KEYWORD:
+            raise KremyDefinitionError(
+                f"{self.label}: **{self.parameter.name} can't be given on the command line: no "
+                f"command line could name what "
+                "it takes. Name each flag as a keyword-only parameter instead (after *)"
+                )
+        if self.parameter.name.startswith("_"):
+            self._check_private()
+            return
+        self._refuse_double_underscore()
+        self._refuse_fixed_tuple()
+        self._refuse_help_form()
+        self._refuse_unreadable_enum()
+        if _is_mapping(self.annotation):
+            self._check_mapping()
+        else:
+            self._refuse_unreadable_type()
+        as_switch = _is_plain_switch(self.parameter, self.annotation)
+        if self.parameter.kind is not self.parameter.KEYWORD_ONLY and not as_switch:
+            self._check_bool_positional()
+        else:
+            self._check_switch()
+        return
+
+    def _check_bool_positional(self) -> None:
+        """
+        `bool` in a positional: read from text where no switch could say it (an item of `*args`, a required one); never
+        in a union, and never with a default before `/`, where it could only be a switch, which is given by name.
+        """
+        name = self.parameter.name
+        variadic = self.parameter.kind is self.parameter.VAR_POSITIONAL
+        shown = f"*{name}" if variadic else name
+        appears = _how_bool_appears(self.annotation)
+        if appears == "union":
+            raise KremyDefinitionError(
+                f"{self.label}: {shown} mixes bool with other types, and each word is read as one "
+                f"type. Write {shown}: bool"
+                )
+        if appears is not None and not variadic and self.parameter.default is not self.parameter.empty:
+            raise KremyDefinitionError(
+                f"{self.label}: {name} is a bool with a default before /, which can only be a switch, and a switch is "
+                f"given by name. Move it after the /, or make it keyword-only: *, {name}: bool = False"
+                )
+        return
+
+    def _check_switch(self) -> None:
+        """A switch is exactly `bool`, defaults to `False`: typing it always sets True."""
+        name = self.parameter.name
+        match _how_bool_appears(self.annotation):
+            case "union":
+                raise KremyDefinitionError(
+                    f"{self.label}: {name} mixes bool with other types, and a switch has two states: typed or not. "
+                    f"Write {name}: bool = False"
+                    )
+            case "annotated":
+                raise KremyDefinitionError(
+                    f"{self.label}: {name} wraps bool in Annotated, and only exactly bool makes a "
+                    f"switch. Write {name}: bool = False"
+                    )
+            case "bool":
+                if self.parameter.default is self.parameter.empty:
+                    raise KremyDefinitionError(
+                        f"{self.label}: {name} is a switch and has no default. Write {name}: bool = False"
+                        )
+                if self.parameter.default is not False:
+                    must = (
+                        f"{self.label}: {name} is a switch, and a switch's default must be False (typing it always "
+                        "sets True)"
+                        )
+                    if self.parameter.default is True:
+                        #* Changing a default would reverse every script that types the flag: the name says it.
+                        opposite = name[3:] if name.startswith("no_") and len(name) > 3 else f"no_{name}"
+                        raise KremyDefinitionError(f"{must}: {opposite}: bool = False")
+                    raise KremyDefinitionError(f"{must}. Write {name}: bool = False")
+            case None:
+                pass                                            # no bool in it: a value flag
+        return
+
+    def _check_private(self) -> None:
+        """A private parameter is never typed: keyword-only, with a default."""
+        name = self.parameter.name
+        if self.parameter.kind is self.parameter.KEYWORD_ONLY:
+            if self.parameter.default is self.parameter.empty:
+                raise KremyDefinitionError(
+                    f"{self.label}: {name} has no default, {_PRIVATE_NAME_REASON}. Give it one: {name} = ..."
+                    )
+            return
+        if self.parameter.kind is self.parameter.VAR_POSITIONAL:
+            raise KremyDefinitionError(
+                f"{self.label}: *{name} is private, {_PRIVATE_NAME_REASON}. Remove it, or name it "
+                f"{name.lstrip('_') or 'args'}"
+                )
+        raise KremyDefinitionError(
+            f"{self.label}: {name} is positional, {_PRIVATE_NAME_REASON}. Make it keyword-only (after "
+            f"*): *, {name} = ..."
+            )
+
+    def _refuse_double_underscore(self) -> None:
+        """`dry__run` would be typed `--dry--run`."""
+        if "__" in self.parameter.name:
+            single = re.sub(r"_{2,}", "_", self.parameter.name)
+            raise KremyDefinitionError(
+                f"{self.label}: {self.parameter.name} has a double underscore. Use one: {single}"
+                )
+        return
+
+    def _refuse_fixed_tuple(self) -> None:
+        """Each word is one value, and a repeated flag only gathers in order: nothing can say "these two words"."""
+        if _fixed_tuple(self.annotation):
+            raise KremyDefinitionError(
+                f"{self.label}: {self.parameter.name} is a fixed-length tuple, and each word on the "
+                f"command line is one value. Write "
+                "tuple[T, ...] for several of one type, or one parameter per item"
+                )
+        return
+
+    def _refuse_help_form(self) -> None:
+        """Nothing typed by name may be `--help` or `-h`; before `/` or `*args`, `h` and `help` are typed by place."""
+        kind = self.parameter.kind
+        by_name = (self.parameter.KEYWORD_ONLY, self.parameter.POSITIONAL_OR_KEYWORD)
+        if kind in by_name and (form := flag_form(self.parameter.name)) in ("--help", "-h"):
+            #* A switch can't go before / (it is given by name): only a positional has the second way out.
+            as_flag = kind is self.parameter.KEYWORD_ONLY or _is_plain_switch(self.parameter, self.annotation)
+            fix = "Rename it" if as_flag else "Rename it, or put it before / to type it by place only"
+            raise KremyDefinitionError(
+                f"{self.label}: {self.parameter.name} would be typed {form}, which kremy keeps for the help. {fix}"
+                )
+        return
+
+    def _refuse_unreadable_enum(self) -> None:
+        """An `Enum` member no command line can type: only its default could ever reach it."""
+        if (unreadable := _unreadable_enum_member(self.annotation)) is not None:
+            enum_name, member, value = unreadable
+            raise KremyDefinitionError(
+                f"{self.label}: {self.parameter.name} is a {enum_name}, whose member {member} has the "
+                f"value {value!r}, which no "
+                "command line can type. Give it a value of text or a number"
+                )
+        return
+
+    def _refuse_unreadable_type(self) -> None:
+        """A type no text makes: the app would build, then refuse every value typed."""
+        if (unreadable := _unreadable_type(self.annotation)) is not None:
+            shown_type = annotation_name(unreadable)
+            whole = "" if unreadable is self.annotation else f" (in {annotation_name(self.annotation)})"
+            article = "an" if shown_type[:1].lower() in "aeiou" else "a"
+            raise KremyDefinitionError(
+                f"{self.label}: {self.parameter.name} is {article} {shown_type}{whole}, which no "
+                f"command line can type: no text is "
+                f"read as one. Make it a Transform[str, {shown_type}] that builds one from the text, or give it a type "
+                "read from text (text, a number, a path, a date, a duration, an Enum, a Literal)"
+                )
+        return
+
+    def _check_mapping(self) -> None:
+        """
+        A mapping is read only as a `dict` flag, typed as KEY=VALUE pairs: its keys text, its values one type read from
+        text each. Any other mapping (`Mapping`, `defaultdict`), and a `dict` that isn't a flag, are refused.
+        """
+        name = self.parameter.name
+        mapping = _the_mapping(self.annotation)
+        if not _is_dict(mapping):
+            shown = annotation_name(mapping)
+            raise KremyDefinitionError(
+                f"{self.label}: {name} is {_article(shown)} {shown}, and only a dict is typed on a "
+                f"command line, as KEY=VALUE "
+                f"pairs. Write {name}: dict[str, str], after *"
+                )
+        if self.parameter.kind is not self.parameter.KEYWORD_ONLY:
+            stars = "*" if self.parameter.kind is self.parameter.VAR_POSITIONAL else ""
+            raise KremyDefinitionError(
+                f"{self.label}: {stars}{name} is a dict, and only a flag is typed as KEY=VALUE pairs: "
+                f"a positional is one word "
+                f"each. Make it a flag: *, {name}: dict[str, str]"
+                )
+        key, value = dict_types(mapping)
+        if key is not str:
+            raise KremyDefinitionError(
+                f"{self.label}: {name}'s keys are text, as typed on a command line. Write dict[str, "
+                f"{annotation_name(value)}]"
+                )
+        if _is_repeated(value) or _is_mapping(value):
+            items = [item for item in get_args(value) if item is not Ellipsis]
+            suggested = annotation_name(items[-1]) if items and not _is_mapping(value) else "str"
+            raise KremyDefinitionError(
+                f"{self.label}: {name}'s values are {annotation_name(value)}, and KEY=VALUE has one value per key. Use "
+                f"dict[str, {suggested}]"
+                )
+        if (unreadable := _unreadable_type(value)) is not None:
+            shown = annotation_name(unreadable)
+            raise KremyDefinitionError(
+                f"{self.label}: {name}'s values are {_article(shown)} {shown}, which no command line "
+                f"can type: no text is read "
+                f"as one. Make it a Transform[str, {shown}] that builds one from the text, or give it a type read from "
+                "text (text, a number, a path, a date, a duration, an Enum, a Literal)"
+                )
+        return
+
+
+def _article(shown: str) -> str:
+    """`a` or `an` for a type's name."""
+    return "an" if shown[:1].lower() in "aeiou" else "a"
 
 
 #* TypeModel as a class to test against: enforced types the name as the model's type variable.
@@ -854,10 +951,46 @@ def _default(parameter: inspect.Parameter) -> object:
 
 
 def flag_kind(annotation: object) -> FlagKind:
-    """A switch for exactly `bool`, a list for a collection (`_is_repeated`), a value for anything else."""
+    """A switch for exactly `bool`, a dict for a `dict`, a list for a collection (`_is_repeated`), else a value."""
     if annotation is bool:
         return "switch"
+    if _is_dict(_the_mapping(annotation)):
+        return "dict"
     return "list" if _is_repeated(annotation) else "value"
+
+
+def _the_mapping(annotation: object) -> object:
+    """An annotation without its `Annotated`, its alias and its `| None`: what a flag's value is read as."""
+    while True:
+        if isinstance(annotation, TypeAliasType):
+            annotation = annotation.__value__
+        elif get_origin(annotation) is Annotated:
+            annotation = get_args(annotation)[0]
+        elif get_origin(annotation) in (Union, UnionType):
+            members = [member for member in get_args(annotation) if member is not type(None)]
+            if len(members) != 1:
+                return annotation
+            annotation = members[0]
+        else:
+            return annotation
+
+
+def _is_dict(annotation: object) -> bool:
+    """Whether an annotation, as `_the_mapping` leaves it, is exactly `dict`, bare or with its types."""
+    return annotation is dict or get_origin(annotation) is dict
+
+
+def _is_mapping(annotation: object) -> bool:
+    """Whether a flag's value is read as a mapping: a `dict`, or any other (`Mapping`, `defaultdict`, `OrderedDict`)."""
+    mapping = _the_mapping(annotation)
+    origin = get_origin(mapping) or mapping
+    return isinstance(origin, type) and issubclass(origin, Mapping)
+
+
+def dict_types(annotation: object) -> tuple[object, object]:
+    """A `dict` flag's key and value types (`str` and `str` for a bare `dict`), as annotated."""
+    args = get_args(_the_mapping(annotation))
+    return (args[0], args[1]) if len(args) == 2 else (str, str)
 
 
 #* Several of one type: a repeated flag gathers into any of them.

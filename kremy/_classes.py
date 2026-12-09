@@ -106,6 +106,9 @@ class KremyContext[RootT]:
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
 class KremyBase(Enforced, deep = True):
     """
+
+    Enforced base class.
+
     kremy's base of the three: the class made a dataclass (keyword-only), `Enforced`'s options fixed here once (a
     subclass naming none inherits them), and the class keywords kremy takes read before anything of enforced's could
     be passed on (none is).

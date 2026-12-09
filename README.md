@@ -574,7 +574,7 @@ A secret's value is never shown, not even its default. A default of a refined ty
 
 ### Your own types
 
-A value typed as one word but read as something of your own is a `TextTransform`: `parse` makes it from the word,
+A value typed as one word but read as something of your own is a `TextTransform`: `transform` makes it from the word,
 or raises `ValueError` with the reason, and `words` is how the help names it. The command is given the object, and
 reads `.value`:
 
@@ -583,18 +583,18 @@ reads `.value`:
 from kremy import TextTransform, run
 
 
-class KeyValue(TextTransform[tuple[str, str]]):
+class KeyValueFlag(TextTransform[tuple[str, str]]):
     words = ("key=value", "a KEY=VALUE pair")
 
     @classmethod
-    def parse(cls, text: str) -> tuple[str, str]:
-        key, sep, value = text.partition("=")
+    def transform(cls, raw: str) -> tuple[str, str]:
+        key, sep, value = raw.partition("=")
         if not sep or not key:
             raise ValueError("write it as KEY=VALUE")
         return key, value
 
 
-def release(*, env: list[KeyValue] = []) -> str:
+def release(*, env: list[KeyValueFlag] = []) -> str:
     """
     Release, with the variables given.
 
@@ -843,27 +843,46 @@ added to the app's top level only, never into one of the app's groups.
 
 ## Testing an app
 
-`run(...)` is `Main(...)()`: build the app once, then call it. Called with a list, it reads that list instead of
-`sys.argv` and returns the exit code instead of exiting. Keep `run(...)` under `if __name__ == "__main__":`, so a
-test can import the app without running it:
+`kremy.testing.Runner` runs a command line as a user would type it, in the test's own process, and returns what
+happened: the exit code and what was written to `stdout` and `stderr`. Keep `run(...)` under `if __name__ ==
+"__main__":`, so a test can import the app without running it (here the app is written in the test, to stay short):
 
-<!-- not run -->
+<!-- test: test_greet.py -->
 ```python
 from kremy import Main
-
-from greet import greet
-
-
-def test_greet(capsys):
-    cli = Main(greet)
-    assert cli(["Ana", "--times", "2"]) == 0
-    assert capsys.readouterr().out == "Hello, Ana! Hello, Ana!\n"
+from kremy.testing import Runner, plain_text
 
 
-def test_a_typo(capsys):
-    assert Main(greet)(["Ana", "--tims", "2"]) == 2
-    assert "error: --tims is not a flag" in capsys.readouterr().err
+def greet(name: str, /, *, times: int = 1) -> str:
+    """Say hello."""
+    return " ".join([f"Hello, {name}!"] * times)
+
+
+runner = Runner(Main(greet), program = "greet")
+
+
+def test_greet():
+    result = runner.invoke(["Ana", "--times", "2"])
+    assert result.exit_code == 0
+    assert result.stdout == "Hello, Ana! Hello, Ana!\n"
+
+
+def test_a_typo():
+    result = runner.invoke("Ana --tims 2")                   # a text is split as a shell splits it
+    assert result.exit_code == 2
+    assert result.stderr.splitlines()[:2] == ["error: --tims is not a flag of greet", "write: greet Ana --times 2"]
+
+
+def test_on_a_terminal():
+    result = runner.invoke("Ana --tims 2", terminal = True, width = 60)
+    assert plain_text(result.stderr).startswith("╭─ Error ─")    # boxed and coloured; plain_text() takes the colours out
 ```
+
+For one run, `stdout`, `stderr`, `stdin` (`stdin = "Ana\n"`), the environment (`env = {"KREMY_DEBUG": "1"}`; a value
+of `None` removes a variable) and the program's name are the run's own, and are put back afterwards. A run is a pipe
+unless `terminal = True`: plain text, as a log shows it, whatever the shell running the tests has set. `result.output`
+is both streams in the order they were written; `sys.exit(3)` in the app is the exit code 3. It needs no test
+framework (pytest, `unittest` or a script), and it isn't thread-safe: the streams belong to the process.
 
 ## Compared with Typer, Click and Fire
 

@@ -32,8 +32,8 @@ Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 # pip install -e ".[dev]": what the tests need (pyright too: tests/test_classes.py runs it on tests/typing_check.py,
-# and is skipped without it), and the build and twine check publish.sh and the CI run.
-dev = ["pytest", "pyright", "build", "twine"]
+# and is skipped without it), the build and twine check publish.sh and the CI run, and the coverage the CI reports.
+dev = ["pytest", "pytest-cov", "pyright", "build", "twine"]
 # The site (mkdocs.yml): pip install -e ".[docs]", then mkdocs serve.
 docs = ["mkdocs-material>=9.5,<10"]
 
@@ -48,6 +48,21 @@ kremy = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+# python -m pytest --cov: what the suite runs of kremy, its branches too. The tests start fresh interpreters for what
+# a run imports (tests/test_imports.py); those are measured by their own assertions, not here.
+source = ["kremy"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "^\\s*\\.\\.\\.$",
+]
 
 [tool.pyright]
 # kremy itself in strict mode (the CI runs pyright kremy tests tools); the tests and tools in the standard one.

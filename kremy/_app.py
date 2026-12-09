@@ -43,7 +43,7 @@ from ._spec import (
 from collections.abc import Callable, Iterable
 from dataclasses import MISSING, Field, dataclass, fields, replace
 from types import FunctionType
-from typing import Any, Final, ForwardRef, Literal, TypeVar, cast, get_type_hints
+from typing import Any, Final, ForwardRef, Literal, NamedTuple, TypeVar, cast, get_type_hints
 import inspect
 import re
 import sys
@@ -444,7 +444,7 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
                 raise refusal
             refusal = KremyDefinitionError(
                 f"{label}.{name} is a flag of {owner.__name__}, a mixin that isn't a dataclass, so {label} can't "
-                f"take its flags. Write @dataclass(kw_only = True) above class {owner.__name__}"
+                f"take its flags. Write @flags above class {owner.__name__}"
                 )
             refusal.about = owner                   # its line: where the fix goes
             raise refusal
@@ -488,6 +488,92 @@ def _attribute_on_command(
         )
 
 
+class FlagField(NamedTuple):
+    """
+    One flag of a class, as every kind of flag set gives it (a dataclass, a `@flags` class; a dataclass parameter and
+    a pydantic model later): what `_class_layer` reads, whatever the set is made of.
+
+    Args:
+        name (str): The attribute's name.
+        annotation (object): Its annotation as resolved, or `UNANNOTATED`.
+        default (object): Its default (a factory's product), or `REQUIRED`; for a private name only whether it has
+            one (`None`, never a factory run).
+        doc (str): `flag(doc = ...)`, else the entry of its class's docstring `Args:`, else empty.
+        short (str): Its short name's letter, or empty.
+        is_method (bool): Its default is a function: a flag and a method of one name.
+    """
+    name: str
+    annotation: object
+    default: object
+    doc: str
+    short: str
+    is_method: bool
+
+
+def flag_fields(cls: type, hints: dict[str, Any]) -> tuple[FlagField, ...]:
+    """
+    The flags of a class that is a dataclass (the app, a group, a `@flags` or `dataclass(kw_only = True)` mixin).
+
+    Args:
+        cls (type): The class.
+        hints (dict[str, Any]): Its annotations, resolved.
+    """
+    found: list[FlagField] = []
+    for field in fields(cls):
+        private = field.name.startswith("_")
+        if private:
+            #* The app's own state: never on the command line, and its factory never run before the object is made
+            #* (a client it makes would connect when Main builds, --help included). Only "has it a default?" matters.
+            has_default = field.default is not MISSING or field.default_factory is not MISSING
+            default: object = None if has_default else REQUIRED
+        else:
+            default = _field_default(field)
+        found.append(
+            FlagField(
+                name = field.name,
+                annotation = hints.get(field.name, UNANNOTATED),
+                default = default,
+                doc = "" if private else _flag_doc(cls, field),
+                short = str(field.metadata.get(FLAG_SHORT, "")),
+                is_method = isinstance(field.default, FunctionType),
+                )
+            )
+    return tuple(found)
+
+
+def _flag_doc(cls: type, field: Field[Any]) -> str:
+    """A flag's doc: its own `flag(doc = ...)`, else its entry in the `Args:` of the class that declares it."""
+    if (own := str(field.metadata.get(FLAG_DOC, ""))):
+        return own
+    for klass in cls.__mro__:
+        if field.name in inspect.get_annotations(klass):
+            doc = own_doc(klass) or inspect.cleandoc(vars(klass).get("__doc__") or "")     # a plain dataclass's
+            return arg_docs_from_docstring(doc).get(field.name, "")
+    return ""
+
+
+def check_flags_class(cls: type) -> None:
+    """
+    A `@flags` class's flags, checked where it is written: every flag rule as a group's own, and each default against
+    its annotation, about the class.
+
+    Raises:
+        KremyDefinitionError: As `_class_layer` refuses; an annotation that can't be resolved yet is left to the
+            class the flags are mixed into.
+    """
+    from ._bind import check_layer_defaults
+
+    try:
+        get_type_hints(cls, include_extras = True)
+    except NameError:
+        return                                          # defined further down: read again when it is mixed in
+    try:
+        check_layer_defaults(_class_layer(cls))
+    except KremyDefinitionError as refusal:
+        refusal.about = cls
+        raise
+
+
 def _class_layer(cls: type) -> LayerSpec:
     """
     A class's flags (its public annotated attributes, every flag rule applied as for a keyword-only parameter) and
@@ -505,20 +591,17 @@ def _class_layer(cls: type) -> LayerSpec:
             f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
             ) from None
     flags: list[Flag] = []
-    for found in fields(cls):
+    for found in flag_fields(cls, hints):
         name = found.name
-        annotation = hints.get(name, UNANNOTATED)
-        if isinstance(found.default, FunctionType):
+        annotation = found.annotation
+        if found.is_method:
             raise KremyDefinitionError(f"{label}.{name} is both a flag and a method. Rename one of them")
         if name.startswith("_"):
-            #* The app's own state: never on the command line, and its factory never run before the object is made
-            #* (a client it makes would connect when Main builds, --help included). Only "has it a default?" matters.
-            has_default = found.default is not MISSING or found.default_factory is not MISSING
             check_parameter(label, inspect.Parameter(
-                name, inspect.Parameter.KEYWORD_ONLY, default = None if has_default else inspect.Parameter.empty,
+                name, inspect.Parameter.KEYWORD_ONLY, default = None if found.default is None else inspect.Parameter.empty,
                 ), annotation)
             continue
-        default = _field_default(found)
+        default = found.default
         parameter = inspect.Parameter(
             name,
             inspect.Parameter.KEYWORD_ONLY,
@@ -526,7 +609,7 @@ def _class_layer(cls: type) -> LayerSpec:
             )
         check_parameter(label, parameter, annotation)
         form = flag_form(name)
-        short = str(found.metadata.get(FLAG_SHORT, ""))
+        short = found.short
         mine = (form, f"-{short}") if short else (form,)
         clash = next(((flag.name, typed) for flag in flags for typed in forms_of(flag) if typed in mine), None)
         if clash is not None:
@@ -539,7 +622,7 @@ def _class_layer(cls: type) -> LayerSpec:
                 kind = flag_kind(annotation),
                 default = default,
                 owner = label,
-                doc = str(found.metadata.get(FLAG_DOC, "")),
+                doc = found.doc,
                 of_class = cls,
                 short = short,
                 )

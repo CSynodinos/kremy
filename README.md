@@ -6,6 +6,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/kremy-cli)](https://pypi.org/project/kremy-cli/)
 [![tests](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml/badge.svg)](https://github.com/CSynodinos/kremy/actions/workflows/tests.yml)
+[![codecov](https://codecov.io/gh/CSynodinos/kremy/graph/badge.svg)](https://codecov.io/gh/CSynodinos/kremy)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776ab)
 ![Dependencies: enforced, rich](https://img.shields.io/badge/dependencies-enforced%20%7C%20rich-2ea44f)
 ![Typed](https://img.shields.io/badge/typed-pyright-blue)
@@ -571,6 +572,54 @@ backing up /data every 1:30:00, level BEST, without tmp, cache
 
 A secret's value is never shown, not even its default. A default of a refined type is written as that type,
 `Port(5432)`, so type checkers agree with the annotation.
+
+### Pairs: a `dict` flag
+
+A flag annotated `dict` is typed as `KEY=VALUE` pairs, one a word, the flag repeated for each. Keys are text; the
+value is read as the annotation says (`dict[str, int]`), text for a bare `dict`. A pair is split at the first `=`, so
+a value may hold more of them, or be empty (`--env DEBUG=` is `""`):
+
+<!-- file: pairs -->
+```python
+from kremy import run
+
+
+def show(*, env: dict[str, str] = {}, limit: dict[str, int] = {"cpu": 1}) -> str:
+    """
+    Show what was given.
+
+    Args:
+        env: A variable; repeat to add several.
+        limit: A limit, as a number.
+    """
+    variables = ", ".join(f"{key}={value!r}" for key, value in env.items()) or "none"
+    return f"env: {variables}; limits: {limit}"
+
+
+run(show)
+```
+
+```console
+$ pairs --env REGION=eu --env URL=https://x.io/?a=b --limit mem=512
+env: REGION='eu', URL='https://x.io/?a=b'; limits: {'mem': 512}
+$ pairs --env REGION
+error: --env needs KEY=VALUE: "REGION" has no =
+write: pairs --env REGION=VALUE
+usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
+see: pairs --help
+$ pairs --env A=1 --env A=2
+error: --env gives A twice: type it once
+usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
+see: pairs --help
+$ pairs --limit cpu=many
+error: --limit cpu: "many" is not an int
+usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
+see: pairs --help
+```
+
+A key typed twice is refused, since which value was meant is yours to say. Only `dict` is read (not `Mapping`, not
+`defaultdict`), only as a flag (a positional is one word), and a value is one thing, never a list. A command that
+wants to print a `dict` returns text.
 
 ### Your own types
 

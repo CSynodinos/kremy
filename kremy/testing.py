@@ -1,16 +1,31 @@
 from ._entrypoint import Main
 from contextlib import redirect_stdout, redirect_stderr
-from enforced import enforce, dataclass
+from enforced import enforce, dataclass, validate
 from enforced.data_types import PositiveInt
-from typing import Any
+from typing import Any, TextIO
 import io
 import os
+import re
 import shlex
 import sys
 
 
+_DEFAULT_TERMINAL_STATE = False
+_DEFAULT_TERMINAL_WIDTH = 80
+_DEFAULT_APP_NAME = "app"
+
+
 @dataclass
 class Result:
+    """
+    Result of invoking a CLI command.
+
+    Fields:
+        exit_code: The exit code of the CLI command.
+        stdout: Captured standard output.
+        stderr: Captured standard error.
+        output: Combined output of stdout and stderr.
+    """
     exit_code: int
     stdout: str
     stderr: str
@@ -20,7 +35,7 @@ class Result:
 @enforce
 class Runner:
 
-    def __init__(self, cli: Main, program: str = "app") -> None:
+    def __init__(self, cli: Main, program: str = _DEFAULT_APP_NAME) -> None:
         self.__cli = cli
         self.__program = program
         return
@@ -31,15 +46,16 @@ class Runner:
         *,
         stdin: str = "",
         env: dict[str, Any] | None = None,
-        terminal: bool = False,
-        width: PositiveInt = 80
+        terminal: bool = _DEFAULT_TERMINAL_STATE,
+        width: PositiveInt = _DEFAULT_TERMINAL_WIDTH
         ) -> Result:
         passed_argv = shlex.split(argv) if isinstance(argv, str) else [str(i) for i in argv]
         sandbox_cfg: dict[str, Any] = {
             "env": env,
             "program": self.__program,
             "terminal": terminal,
-            "width": width
+            "width": width,
+            "stdin": stdin,
             }
         with _TestRunnerSandbox(**sandbox_cfg) as sandbox:
             try:
@@ -56,20 +72,32 @@ class Runner:
                 exit_code = exit_code,
                 stdout = sandbox.get_stdout(),
                 stderr = sandbox.get_stderr(),
-                output = "",
+                output = sandbox.get_output(),
                 )
         return result
 
 
+#* A colour or style code (`ESC [ ... m`, and any other CSI sequence), and a link (`ESC ] ... ESC \\`, rich's).
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+@validate
 def plain(text: str) -> str:
-    """Remove all formatting from the text."""
-    return text
+    """The text without its colour, style and link codes, every other character as it was (a terminal run's output)."""
+    return _ANSI.sub("", text)
 
 
 class _TestRunnerSandbox:
     """Context manager to suppress and capture stdout and stderr. Not threadsafe, touches global os.environ with no lock"""
 
-    def __init__(self, env: dict[str, Any] | None = None, program: str = "app", terminal: bool = False, width: int = 80):
+    def __init__(
+        self,
+        env: dict[str, Any] | None = None,
+        program: str = _DEFAULT_APP_NAME,
+        terminal: bool = _DEFAULT_TERMINAL_STATE,
+        width: int = _DEFAULT_TERMINAL_WIDTH,
+        stdin: str = "",
+        ):
         assert env is None or isinstance(env, dict), "env must be a dictionary or None"
         self.__program = program
         self.__terminal = terminal
@@ -77,8 +105,11 @@ class _TestRunnerSandbox:
         self.__env = env
         self.__env_bak = {}
         self.__argv_bak: list[str] = sys.argv
-        self.__stdout = _Stream(terminal)
-        self.__stderr = _Stream(terminal)
+        self.__stdin_bak: TextIO | Any = sys.stdin
+        self.__output = io.StringIO()                       # both streams, in the order they were written
+        self.__stdin = _Stream(terminal, stdin)
+        self.__stdout = _Stream(terminal, shared = self.__output)
+        self.__stderr = _Stream(terminal, shared = self.__output)
         return
 
     def __enter__(self):
@@ -93,6 +124,8 @@ class _TestRunnerSandbox:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = str(v)
+        self.__stdin_bak = sys.stdin                        # contextlib has no redirect_stdin
+        sys.stdin = self.__stdin
         self._stdout_sink = redirect_stdout(self.__stdout)
         self._stderr_sink = redirect_stderr(self.__stderr)
         self._stdout_sink.__enter__()
@@ -103,8 +136,9 @@ class _TestRunnerSandbox:
         sys.argv = self.__argv_bak
         os.environ.clear()
         os.environ.update(self.__env_bak)
-        self._stdout_sink.__exit__(exc_type, exc_val, exc_tb)
         self._stderr_sink.__exit__(exc_type, exc_val, exc_tb)
+        self._stdout_sink.__exit__(exc_type, exc_val, exc_tb)
+        sys.stdin = self.__stdin_bak
         return
 
     def __set_terminal_env(self) -> None:
@@ -119,17 +153,30 @@ class _TestRunnerSandbox:
                 os.environ.pop(name, None)
             os.environ["TERM"] = "xterm"                    # a terminal that has colours (rich takes "dumb" for none)
         os.environ["COLUMNS"] = str(self.__width)
+        return
 
     def get_stdout(self) -> str: return self.__stdout.getvalue()
     def get_stderr(self) -> str: return self.__stderr.getvalue()
+    def get_output(self) -> str: return self.__output.getvalue()
 
 
 class _Stream(io.StringIO):
-    """A stream that writes to memory and answers `isatty()` as the test asked: a terminal, or a pipe."""
+    """
+    A stream in memory that answers `isatty()` as the test asked (a terminal, or a pipe). It holds `text` to be read
+    (stdin), or, given `shared`, also writes everything to it, so two streams keep the order they were written in.
+    """
 
-    def __init__(self, terminal: bool) -> None:
-        super().__init__()
+    def __init__(self, terminal: bool, text: str = "", shared: io.StringIO | None = None) -> None:
+        super().__init__(text)
         self.__terminal = terminal
+        self.__shared = shared
+        return
+
+    def write(self, text: str) -> int:
+        if self.__shared is not None:
+            self.__shared.write(text)
+        return super().write(text)
 
     def isatty(self) -> bool:
+        """Return whether this stream is a terminal."""
         return self.__terminal

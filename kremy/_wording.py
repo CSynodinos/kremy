@@ -88,7 +88,6 @@ def _(value: list[object] | tuple[object, ...] | set[object] | frozenset[object]
     items = sorted(value, key = str) if isinstance(value, (set, frozenset)) else list(value)
     return ", ".join(word for item in items if (word := "" if isinstance(item, SecretStr) else value_wording_maker(item)))
 
-
 @value_wording_maker.register
 def _(value: dict[object, object]) -> str:
     #* A dict flag's default, as it is typed: A=1, B=2 (a secret's value is never shown).

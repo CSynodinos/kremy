@@ -29,6 +29,15 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   and `repeatable KEY=VALUE` (`KEY=int` for a typed value), a default shown as typed (`A=1, B=2`). Works on an
   app's and a group's flags too, with `short`. Before this, a `dict` flag was refused as a type no text makes.
 
+- **`JsonOut[T]`, a result printed as one line of JSON.** `return JsonOut({"open": 3})` prints `{"open": 3}`: written
+  by `enforced.to_json` (a dict, a list, a dataclass, an `Enum`'s value, dates in ISO 8601, paths, a `TypeModel` as its
+  value), one line, the same on a terminal and in a pipe; a list or a generator of them is JSON Lines. Secrets are
+  masked unless `JsonOut(value, reveal_secrets = True)`. The text is made when the `JsonOut` is: a value JSON can't hold
+  (`bytes`, a `timedelta`, NaN, a key that isn't text, a value inside itself) is refused there, as the app's bug, exit 1, at the app's line
+  (`JsonOut can't write orders[2].total: a timedelta has no JSON form. Convert it first: ...`). A `dict` returned
+  as it is stays refused; its fix, and a nested collection's, now name `JsonOut`. Two `JsonOut`s are equal when
+  they write the same text.
+
 ### Changed
 
 - **The entry points code calls are checked by enforced.** A wrong argument is now an `InvalidDataError` at the call

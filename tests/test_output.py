@@ -10,11 +10,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
+from typing import Annotated, Literal, NewType
 import sys
 
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
+from kremy._returns import check_return
 
 
 @pytest.fixture(autouse = True)
@@ -84,15 +86,19 @@ def test_a_generator_s_lines_come_as_it_yields(capsys: pytest.CaptureFixture[str
     assert err.endswith("RuntimeError: the server is down\n")
 
 
+_REPR = (
+    "which can't be printed: its text would be its repr. Return a str (or something with a __str__ of its own), "
+    "format it, or return JsonOut(value) to print it as JSON"
+    )
+
+
 @pytest.mark.parametrize(("value", "message"), [
-    (Report(3), "command returned an object of type Report, which can't be printed: its text would be its repr. "
-                "Return a str (or something with a __str__ of its own), or format it"),
-    ({"a": 1}, "command returned an object of type dict, which can't be printed: its text would be its repr. Return "
-               "a str (or something with a __str__ of its own), or format it"),
+    (Report(3), f"command returned an object of type Report, {_REPR}"),
+    ({"a": 1}, f"command returned an object of type dict, {_REPR}"),
     ([["a"]], "command returned a list holding an object of type list: each item is printed on a line of its own, "
-              "and an item that is itself a collection is no line. Format each item as a str"),
-    (["a", None], "command returned a list holding None, which can't be printed: its text would be its repr. Return a "
-                  "str (or something with a __str__ of its own), or format it"),
+              "and an item that is itself a collection is no line. Format each item as a str, or return "
+              "JsonOut(item) for each to print it as JSON"),
+    (["a", None], f"command returned a list holding None, {_REPR}"),
     ])
 def test_a_result_that_can_t_be_printed_is_refused_when_returned(
     value: object, message: str, capsys: pytest.CaptureFixture[str],
@@ -121,19 +127,19 @@ def test_a_return_annotation_that_can_t_be_printed_is_refused_when_main_builds()
 
     assert refused(counts) == (
         "counts returns dict[str, int], which can't be printed: its text would be its repr. Return a str (or "
-        "something with a __str__ of its own), or format it"
+        "something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )
     assert refused(report) == (
         "report returns Report, which can't be printed: its text would be its repr. Return a str (or something with "
-        "a __str__ of its own), or format it"
+        "a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )
     assert refused(grid) == (
         "grid returns list[list[str]]: each item is printed on a line of its own, and an item that is itself a "
-        "collection is no line. Format each item as a str"
+        "collection is no line. Format each item as a str, or return JsonOut(item) for each to print it as JSON"
         )
     assert refused(rows) == (
         "rows returns collections.abc.Iterator[dict[str, int]], which can't be printed: its text would be its repr. "
-        "Return a str (or something with a __str__ of its own), or format it"
+        "Return a str (or something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )
 
 
@@ -152,6 +158,53 @@ def test_a_return_annotation_that_can_be_printed_builds() -> None:
         Main(command)
 
 
+type Lines = list[list[str]]
+type Names = list[str]
+UserId = NewType("UserId", int)
+
+_NESTED = (
+    "{} returns {}: each item is printed on a line of its own, and an item that is itself a collection is no line. "
+    "Format each item as a str, or return JsonOut(item) for each to print it as JSON"
+    )
+
+
+def test_a_return_alias_or_annotated_is_read_through() -> None:
+    def lines() -> Lines: ...
+    def nested() -> Annotated[list[list[str]], "a note"]: ...
+    def counts() -> Annotated[dict[str, int], "a note"]: ...
+
+    assert refused(lines) == _NESTED.format("lines", "Lines")
+    assert refused(nested) == _NESTED.format("nested", "Annotated[list[list[str]], 'a note']")
+    assert refused(counts) == (
+        "counts returns Annotated[dict[str, int], 'a note'], which can't be printed: its text would be its repr. "
+        "Return a str (or something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
+        )
+
+
+def test_a_bare_collection_is_printed_and_a_bare_item_collection_is_no_line() -> None:
+    def bare() -> list: ...                             # type: ignore[type-arg]
+    def grid() -> list[list]: ...                       # type: ignore[type-arg]
+
+    Main(bare)
+    assert refused(grid) == _NESTED.format("grid", "list[list]")
+
+
+def test_a_return_annotation_no_check_can_read_builds() -> None:
+    def names() -> Names: ...
+    def noted() -> Annotated[list[str], "a note"]: ...
+    def choice() -> Literal["a", "b"]: ...
+    def user() -> UserId: ...                           # a NewType is no class: left to the check when it returns
+
+    for command in (names, noted, choice, user):
+        Main(command)
+
+
+def test_an_annotation_that_can_t_be_resolved_is_checked_when_it_returns() -> None:
+    def later() -> "Nowhere": ...                       # type: ignore[name-defined]  # noqa: F821
+
+    check_return(later)                                 # nothing to read: no refusal
+
+
 def test_a_union_is_refused_only_when_none_of_it_can_be_printed(capsys: pytest.CaptureFixture[str]) -> None:
     def maybe(text: bool = False) -> str | dict[str, int]:
         return "fine" if text else {"a": 1}
@@ -168,13 +221,12 @@ def test_a_union_is_refused_only_when_none_of_it_can_be_printed(capsys: pytest.C
     assert capsys.readouterr().out == "fine\n"
     assert cli([]) == 1                                 # the dict, refused when it comes
     assert capsys.readouterr().err.splitlines()[0] == (
-        "KremyDefinitionError: maybe returned an object of type dict, which can't be printed: its text would be its "
-        "repr. Return a str (or something with a __str__ of its own), or format it"
+        f"KremyDefinitionError: maybe returned an object of type dict, {_REPR}"
         )
     Main(items)
     assert refused(counts) == (                         # None prints nothing: the rest is a dict
         "counts returns dict[str, int] | None, which can't be printed: its text would be its repr. Return a str (or "
-        "something with a __str__ of its own), or format it"
+        "something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )
     assert refused(both).startswith("both returns dict[str, int] | ")
 

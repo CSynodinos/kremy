@@ -366,11 +366,16 @@ def _(e: UsageError, ctx: RunContext) -> KremyIssueDisplay:
 
 @error_renderer.register
 def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:
-    """kremy refused the app: the place of the definition refused, the class it is about, else the app's."""
+    """
+    kremy refused the app: the place of the definition refused, the class it is about, else the app's; for a refusal
+    met while a command ran (`at`), the app's line that met it.
+    """
     import traceback
     return LibTracebackDisplay(
         message = str(e),
-        place = _definition_place(e.about if e.about is not None else ctx.target),
+        place = _code_place(*e.at) if e.at is not None else _definition_place(
+            e.about if e.about is not None else ctx.target
+            ),
         traceback = "".join(traceback.format_exception(e)) if ctx.debug else "",
         )
 
@@ -840,10 +845,17 @@ def _definition_place(target: Callable[..., object]) -> str:
         if code is None:
             return ""
         file, line, name = Path(code.co_filename), code.co_firstlineno, getattr(function, "__qualname__", code.co_name)
+    return _code_place(str(file), line, name)
+
+
+def _code_place(file: str, line: int, name: str) -> str:
+    """A place in the code, as a developer looks it up: the file relative to the working directory when it is under it."""
+    from pathlib import Path
+
     try:
-        shown = file.resolve().relative_to(Path.cwd().resolve()).as_posix()
+        shown = Path(file).resolve().relative_to(Path.cwd().resolve()).as_posix()
     except ValueError:
-        shown = str(file)
+        shown = file
     return f"{shown}:{line}, in {name}"
 
 

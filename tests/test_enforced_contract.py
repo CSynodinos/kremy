@@ -1,13 +1,15 @@
 """
 What kremy reads of enforced, held here: each kind of problem in `InvalidDataError.errors()` kremy words, with the
-keys it reads (`type`, `loc`, `input`, `msg`, `ctx`'s `expected` and `reason`), and `Transform.wrong_output` as
-`TextTransform` uses it. A change in enforced fails here, by name, instead of making kremy's messages vaguer.
+keys it reads (`type`, `loc`, `input`, `msg`, `ctx`'s `expected` and `reason`), `Transform.wrong_output` as
+`TextTransform` uses it, and `to_json`'s text and refusals as `JsonOut` reads them. A change in enforced fails here,
+by name, instead of making kremy's messages vaguer.
 """
+from datetime import timedelta
 from typing import Any
 
 import pytest
-from enforced import InvalidDataError, Transform, validate, with_options
-from enforced.data_types import Port
+from enforced import InvalidDataError, Transform, to_json, validate, with_options
+from enforced.data_types import Port, SecretStr
 
 
 _VALUES = with_options(coerce = True, deep = True)                 # what kremy reads a value typed with
@@ -144,3 +146,33 @@ def test_wrong_output_is_not_called_for_what_converts() -> None:
 
     held = Whole("10").value
     assert (held, type(held)) == (10.0, float)
+
+
+# ── to_json's refusals, as JsonOut reads them ────────────────────────────────
+
+@pytest.mark.parametrize(("value", "start"), [
+    ([{"total": timedelta(1)}], "to_json: a timedelta can't be written as JSON at [0].total: "),
+    (b"ab", "to_json: a bytes can't be written as JSON: "),
+    ({"counts": {(1, 2): 3}}, "to_json: a key must be text or a number, got a tuple at counts: "),
+    ])
+def test_to_json_names_a_type_it_can_t_write_and_where(value: object, start: str) -> None:
+    #* JsonOut reads what and where from this start, and leaves out the repr after it.
+    with pytest.raises(TypeError) as caught:
+        to_json(value)
+    assert str(caught.value).startswith(start)
+
+
+def test_to_json_refuses_nan_and_a_loop_with_a_value_error() -> None:
+    loop: list[object] = []
+    loop.append(loop)
+    with pytest.raises(ValueError) as nan:
+        to_json(float("nan"))
+    with pytest.raises(ValueError) as looped:
+        to_json(loop)
+    assert str(nan.value).startswith("to_json: ")
+    assert str(looped.value) == "to_json: the value contains itself at [0]"
+
+
+def test_to_json_writes_one_line_and_masks_a_secret() -> None:
+    assert to_json({"a": [1, 2], "s": SecretStr("x"), "ü": "é"}) == '{"a": [1, 2], "s": "**********", "ü": "é"}'
+    assert to_json({"s": SecretStr("x")}, reveal_secrets = True) == '{"s": "x"}'

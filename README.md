@@ -141,6 +141,43 @@ as it yields them, so long work streams), anything else by its own `__str__`. A 
 (a `dict`, a dataclass) is refused, with the fix: when the app is built if the return annotation says so
 (`-> dict[str, int]`), else when it is returned.
 
+**To print a `dict`, a dataclass or a list as data, return `JsonOut(value)`:** one line of JSON, the same on a
+terminal and in a pipe, ready for `jq`. A list or a generator of them is JSON Lines, one object a line. Secrets are
+masked (`"**********"`) unless `JsonOut(value, reveal_secrets = True)`; dates are ISO 8601, an `Enum` its value:
+
+<!-- file: stats -->
+```python
+from collections.abc import Iterator
+
+from kremy import JsonOut, run
+
+
+def stats(*, by_day: bool = False) -> JsonOut[dict[str, int]] | Iterator[JsonOut[dict[str, object]]]:
+    """
+    Count the tasks.
+
+    Args:
+        by_day: One line of JSON per day.
+    """
+    if not by_day:
+        return JsonOut({"open": 3, "done": 12})
+    return (JsonOut({"day": day, "done": done}) for day, done in (("mon", 5), ("tue", 7)))
+
+
+run(stats)
+```
+
+```console
+$ stats
+{"open": 3, "done": 12}
+$ stats --by-day
+{"day": "mon", "done": 5}
+{"day": "tue", "done": 7}
+```
+
+A value JSON can't hold (`bytes`, a `timedelta`, NaN) is refused at the line that made the `JsonOut`, naming where
+it is (`JsonOut can't write orders[2].total: a timedelta has no JSON form`), exit 1.
+
 The exit code says what happened: **0** it ran, **2** the command line was wrong (your code never ran), **1** your
 code raised, or kremy refused the app itself, **130** Ctrl-C. An `int` a command returns is printed, never taken for
 the code: `sys.exit(code)` sets it, as anywhere in Python.
@@ -619,7 +656,7 @@ see: pairs --help
 
 A key typed twice is refused, since which value was meant is yours to say. Only `dict` is read (not `Mapping`, not
 `defaultdict`), only as a flag (a positional is one word), and a value is one thing, never a list. A command that
-wants to print a `dict` returns text.
+wants to print a `dict` returns `JsonOut(value)`.
 
 ### Your own types
 

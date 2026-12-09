@@ -93,8 +93,11 @@ class KremyDefinitionError(Exception):
     Attributes:
         about (type | None): For a class app, the class the refusal is about, whose line the display points at;
             `None` for the app's function or class.
+        at (tuple[str, int, str] | None): For a refusal met while a command runs (a `JsonOut` JSON can't write),
+            the app's line that met it, as (file, line, function); the display points there instead.
     """
     about: type | None = None
+    at: tuple[str, int, str] | None = None
 
 
 KremyDefinitionError.__module__ = "kremy"

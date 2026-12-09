@@ -18,6 +18,17 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   needed; not thread-safe. Its arguments are checked by enforced (`InvalidDataError`). `import kremy` doesn't load it.
   The README's "Testing an app" shows it, and its example is run by the README's tests.
 
+- **A `dict` flag, typed as `KEY=VALUE` pairs.** `def deploy(*, env: dict[str, str] = {}, limit: dict[str, int] = {})`
+  is typed `--env REGION=eu --env DEBUG= --limit cpu=2`: repeated, one pair a word, split at the first `=` (a value may
+  hold `=`, or be empty), the dict in the order typed. Keys are text (`dict[int, str]` is refused when the app is
+  built); the value is read through enforced as any value is (`dict[str, int]`, `dict[str, timedelta]`), text for a
+  bare `dict`; a value that is a collection, a type no text makes, `Mapping`, `defaultdict` and a `dict` that is not a
+  flag (a positional, `*args`) are refused with their fix. New usage problems, each with its fix line: `--env needs
+  KEY=VALUE: "REGION" has no =`, `--env needs a key before the =: "=eu"`, `--env gives A twice: type it once`. A
+  value problem names its key, in the form typed (`--limit cpu: "x" is not an int`). The help: `[--env <KEY=VALUE>]...`
+  and `repeatable KEY=VALUE` (`KEY=int` for a typed value), a default shown as typed (`A=1, B=2`). Works on an
+  app's and a group's flags too, with `short`. Before this, a `dict` flag was refused as a type no text makes.
+
 ### Changed
 
 - **The entry points code calls are checked by enforced.** A wrong argument is now an `InvalidDataError` at the call

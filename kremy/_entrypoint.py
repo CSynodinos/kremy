@@ -199,7 +199,7 @@ class Main:
             bound = bind_parameters(spec, scanned)
         except (UsageProblem, ValueProblems, KremyDefinitionError) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
-            #* KremyDefinitionError here is a TextTransform's parse returning what isn't its type.
+            #* KremyDefinitionError here is a TextTransform's transform returning what isn't its type.
             from ._errors import RunContext, error_renderer
             from ._kremy_env import KremyEnv, env_flag
             context = RunContext(

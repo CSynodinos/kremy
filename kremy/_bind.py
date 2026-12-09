@@ -7,7 +7,7 @@ command itself afterwards, so an `InvalidDataError` raised inside the app's own 
 command line. Every value problem is reported at once, in terms of what the user typed. A default its annotation
 refuses is the developer's mistake: a `KremyDefinitionError`.
 """
-from ._scan import ScannedCommand
+from ._scan import FlagText, ScannedCommand
 from ._spec import (
     UNANNOTATED,
     LayerSpec,
@@ -79,6 +79,7 @@ class ValueProblem:
         text (str | None): What was typed; `None` when nothing was, or for a secret.
         expected (str): What enforced expected, as it names it (`int`, `Port`).
         reason (str): enforced's reason for an invalid value (`must be between 1 and 65535`), else its message.
+        key (str | None): For a dict flag, the key whose value it is; `None` for any other.
     """
     name: str
     typed_as: str
@@ -87,6 +88,7 @@ class ValueProblem:
     text: str | None
     expected: str
     reason: str
+    key: str | None = None
 
 
 class ValueProblems(Exception):
@@ -111,6 +113,13 @@ class EnforcedProblem(TypedDict):
     msg: str
     input: NotRequired[object]
     ctx: NotRequired[dict[str, object]]
+
+
+def _copied(text: FlagText) -> object:
+    """What was typed for a flag, a list's or a dict's as a new object (enforced converts it, the scanner's stays)."""
+    if isinstance(text, list):
+        return list(text)
+    return dict(text) if isinstance(text, dict) else text
 
 
 def _problems_of(error: InvalidDataError) -> list[EnforcedProblem]:
@@ -201,7 +210,7 @@ def _validation_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, An
     """
     names = {flag.name for flag in layer.flags}
     typed = {
-        name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items() if name in names
+        name: _copied(text) for name, text in scanned.flags.items() if name in names
         }
     _, kwargs = _DeepLaxValidator.validate_record({
         "object_name": layer.check,
@@ -274,7 +283,7 @@ def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) 
     #* the command's own: a class's flags are checked for its object (`_validate_layer`).
     own = {flag.name for flag in _own_flags(spec)}
     kwargs: dict[str, object] = {
-        name: list(text) if isinstance(text, list) else text for name, text in scanned.flags.items() if name in own
+        name: _copied(text) for name, text in scanned.flags.items() if name in own
         }
     args: list[object] = [None] if has_self else []
     #* Each positional gets its text typed by name, else the word the scanner filled it with; *args the words after.
@@ -333,9 +342,12 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
     if parameter is None:
         return None
     item = loc[1] if len(loc) > 1 and isinstance(loc[1], int) else None
-    #* As the user typed it: <times> by place, -t or --times by name (a list's item by its own word's form).
+    key = loc[1] if len(loc) > 1 and isinstance(loc[1], str) else None
+    #* As the user typed it: <times> by place, -t or --times by name (a list's item, a dict's pair, by its own word's form).
     by_name = isinstance(parameter, Flag) or name in scanned.named_positionals
-    flag_format = _determine_flag_format(parameter, scanned, item) if by_name else f"<{without_trailing_underscore(name)}>"
+    pairs = scanned.flags.get(name)
+    place = list(pairs).index(key) if key is not None and isinstance(pairs, dict) and key in pairs else item
+    flag_format = _determine_flag_format(parameter, scanned, place) if by_name else f"<{without_trailing_underscore(name)}>"
     typed = problem.get("input")
     #* A secret is never echoed back, whatever was wrong with it.
     text = typed if isinstance(typed, str) and not is_secret(parameter.annotation) else None
@@ -349,6 +361,7 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
         expected = str(context.get("expected", "")),
         #* enforced's own reason where it has one (an invalid value: "must be between 1 and 65535"), else its message.
         reason = str(context.get("reason") or problem.get("msg", "")),
+        key = key,
         )
 
 

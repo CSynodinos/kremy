@@ -144,7 +144,8 @@ as it yields them, so long work streams), anything else by its own `__str__`. A 
 
 **To print a `dict`, a dataclass or a list as data, return `JsonOut(value)`:** one line of JSON, the same on a
 terminal and in a pipe, ready for `jq`. A list or a generator of them is JSON Lines, one object a line. Secrets are
-masked (`"**********"`) unless `JsonOut(value, reveal_secrets = True)`; dates are ISO 8601, an `Enum` its value:
+always masked (`"**********"`; to print one, unwrap it yourself with `.get_secret_value()`); dates are ISO 8601, an `Enum` its
+value:
 
 <!-- file: stats -->
 ```python
@@ -529,6 +530,9 @@ included.
 Short switches bundle: `-lq` is `-l -q`, in any order, before the command or after it. Only switches bundle. A value
 flag ends a bundle with the fix that writes it apart (`-qn 3` gives `write: ... -q -n 3`), and a switch typed twice is
 still refused, a letter of a bundle included.
+
+No flag counts (`-nn` is never 2). A level is a value: give the flag a `Literal` or an `Enum` (`--level 2`, checked and
+shown in the help). Only the verbosity flag counts, `-v`, `-vv`, `-vvv`.
 
 ## Values
 

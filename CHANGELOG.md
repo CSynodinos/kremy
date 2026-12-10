@@ -21,9 +21,19 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   command line is read and put back when the run ends (also on an error). A flag or positional that would be typed
   `--verbose` or `-v` or is named `v` or `verbose`, and a command or group named `verbose`, are refused when the app
   is built, with the fix. Off by default: nothing is reserved.
+- **`echo(message, verbose = 0, *, err, nl, color)`**: level 0 always prints on stdout; a verbose message (1 to 3)
+  prints on stderr when the run's verbosity (`-v`, `-vv`, `-vvv`) reaches it. `err` picks stderr or stdout, `nl = False`
+  leaves the line open, and `color` keeps (`True`) or removes (`False`) terminal escape sequences; by default they stay
+  only on a terminal. It writes only to `sys.stdout` or `sys.stderr`, so whatever replaces them (the test runner, later
+  `--log`) sees every message; there is no `file`. Independent of any app; outside a run, or without `verbosity`, only
+  level 0 prints. A wrong argument (a level that isn't 0 to 3, `True` too) is refused by enforced.
+- **`verbosity_level()`**: the level of the run in progress, 0 to 3, for what `echo` doesn't do (writing more to a file of
+  your own at `-vv`); a function app's way to read it, as `self.kremy.verbose` is a class app's.
 
 ### Changed
 
+- **`JsonOut` no longer takes `reveal_secrets`** (**breaking**): a secret is always masked (`"**********"`). To print one, call
+  `.get_secret_value()` where you mean to, so the reveal is on that line of your code, never a setting of the output.
 - `-vq` (two switches bundled) is no longer refused.
 
 ## [0.3.2] - 2026-12-09

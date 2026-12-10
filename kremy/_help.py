@@ -486,7 +486,7 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
 
 def _flag_usage(flag: Flag, *, aliases: Aliases = ()) -> str:
     """A flag in the usage line: `[--loud]`, `--token <text>`, `[--times <int>]`, `[--tag <text>]...` for a list."""
-    if flag.kind == "switch":
+    if flag.kind in ("switch", "count"):
         return f"[{flag.form}]"
     typed = f"{flag.form} <{type_wording(flag.annotation, short = True, aliases = aliases)}>"
     repeated = "..." if flag.kind in ("list", "dict") else ""
@@ -626,12 +626,12 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
 
 def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
     """A flag's row: its form (`--dry-run`), its wording (none for a switch, `repeatable ...` for a list)."""
-    wording = "" if flag.kind == "switch" else type_wording(flag.annotation, aliases = aliases)
+    wording = "" if flag.kind in ("switch", "count") else type_wording(flag.annotation, aliases = aliases)
     return HelpRow(
         name = ", ".join(reversed(forms_of(flag))),
         wording = f"repeatable {wording}" if flag.kind in ("list", "dict") else wording,
         #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
-        default = "" if flag.kind == "switch" else default_wording(flag.annotation, flag.default),
+        default = "" if flag.kind in ("switch", "count") else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
         doc = flag.doc,
         )

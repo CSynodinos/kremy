@@ -549,7 +549,13 @@ def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
             aliases = named_aliases(spec)
             kind = type_wording(entry.annotation, short = True, aliases = aliases) if entry else "value"
             return f"{shown} needs a value", _replace_word(problem, ctx, word, Placeholder(f"<{kind}>"))
+        case "count_too_high":
+            #* -lvvvv: the run of one letter is cut to three; the rest of the word stays.
+            return f"{word}: -{problem.value} counts to three at most", _replace_word(problem, ctx, fix)
         case "given_twice":
+            entry = flag_table(spec).get(form)
+            if isinstance(entry, Flag) and entry.kind == "count" and entry.short:
+                return f"{shown} is given twice: type it once, as -{entry.short * 2} to count two", _Fix()
             return f"{shown} is given twice: type it once", _Fix()
         case "pair_no_equals":
             return (

@@ -20,6 +20,7 @@ from ._spec import (
     )
 from dataclasses import dataclass, field, replace
 from collections.abc import Iterable
+from itertools import groupby
 from typing import Final, Literal, NamedTuple
 import difflib
 import re
@@ -39,13 +40,14 @@ __all__ = [
 
 
 #* What a flag was given as: a switch typed (True), a value's text, a list's texts, a dict's pairs, in the order typed.
-type FlagText = bool | str | list[str] | dict[str, str]
+type FlagText = bool | int | str | list[str] | dict[str, str]
 
 #* Every usage problem the scanner reports. Those marked "path" are met only before a class app's command.
 type ProblemKind = Literal[
     "unknown_flag",             # --regoin: not a flag of this command (closest names offered, never a private one)
     "negated_switch",           # --no-verbose, for the switch --verbose: off unless typed, so the word is left out
     "dash_count",               # --x (one letter takes one dash), -verbose (a word takes two)
+    "count_too_high",           # -vvvv: a counted flag counts to three at most, so write -vvv
     "bundled_value",            # -qn 3: write -q -n 3 (a value flag ends a bundle: its value is the next word)
     "glued_value",              # -n5: write -n 5
     "switch_value",             # --verbose=yes: a switch is typed alone
@@ -227,20 +229,15 @@ def scan_commandspec(
                 )
             continue
         if value is None and (bundle := _switch_bundle(form, table)) is not None:
-            #* -lv is -l -v: each switch read as if typed alone, in order. A switch takes no word, so the place is kept.
-            for letter, switch in bundle:
-                index = _read_named(
-                    spec = spec,
-                    entry = switch,
-                    word = f"-{letter}",
-                    value = None,
-                    words = words,
-                    index = index,
-                    flags = flags,
-                    named_positionals = named_positionals,
-                    flag_forms = flag_forms,
-                    problems = problems,
-                    )
+            _read_bundle(
+                spec = spec,
+                bundle = bundle,
+                word = word,
+                index = index,
+                flags = flags,
+                flag_forms = flag_forms,
+                problems = problems,
+                )
             continue
         misread = _unknown_flag_problem(
             spec = spec,
@@ -343,7 +340,7 @@ def _read_named(
             problems.append(problem("switch_value", spellings))
         elif entry.name in flags:
             problems.append(problem("given_twice", spellings))
-        flags[entry.name] = True
+        flags[entry.name] = 1 if isinstance(entry, Flag) and entry.kind == "count" else True
         return index
     if value is None:
         #* The next word is the value unless it looks like a flag: --region --verbose is never region "--verbose".
@@ -441,6 +438,9 @@ def _closest_name(word: str, candidates: Iterable[str]) -> str:
     return lowered[match[0]] if match else ""
 
 
+#* The most a counted flag counts to: -vvv.
+_MOST_COUNTED: Final = 3
+
 #* The problems whose word is one word, with no value after it to read past.
 _ONE_WORD: Final = frozenset({"glued_value", "negated_switch"})
 
@@ -491,6 +491,63 @@ def _switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple
     return bundle
 
 
+def _read_bundle(
+    spec: Node,
+    bundle: list[tuple[str, Flag | Positional]],
+    word: str,
+    index: int,
+    flags: dict[str, FlagText],
+    flag_forms: dict[str, list[str]],
+    problems: list[UsageProblem],
+    ) -> None:
+    """
+    The switches of a bundled word (`-lv` is `-l -v`), each read as if typed alone, in order. A switch takes no word, so
+    the place is kept. A counted flag's letters side by side (`-vv`) are one count, up to three; the same letter
+    apart (`-vlv`) is the flag typed twice.
+
+    Args:
+        spec (Node): What the line is read against (a problem's).
+        bundle (list[tuple[str, Flag | Positional]]): Each letter of the word, with its switch.
+        word (str): The word as typed.
+        index (int): The place after the word.
+        flags (dict[str, FlagText]): The flags read so far.
+        flag_forms (dict[str, list[str]]): How each was typed so far.
+        problems (list[UsageProblem]): The line's problems.
+    """
+    for letter, run in groupby(bundle, key = lambda item: item[0]):
+        switches = list(run)
+        entry = switches[0][1]
+        counted = isinstance(entry, Flag) and entry.kind == "count"
+        #* A run of a plain switch is the switch typed again and again; a counted flag's run is read once.
+        for _ in range(1 if counted else len(switches)):
+            _read_named(
+                spec = spec,
+                entry = entry,
+                word = f"-{letter}",
+                value = None,
+                words = [],
+                index = index,
+                flags = flags,
+                named_positionals = {},
+                flag_forms = flag_forms,
+                problems = problems,
+                )
+        if not counted or len(switches) == 1:
+            continue
+        assert isinstance(entry, Flag)
+        if len(switches) > _MOST_COUNTED:
+            capped = word.replace(letter * len(switches), letter * _MOST_COUNTED)
+            problems.append(UsageProblem(
+                kind = "count_too_high",
+                word = word,
+                spec = spec,
+                fix = capped,
+                at = index - 1,
+                value = letter,
+                ))
+        flags[entry.name] = min(len(switches), _MOST_COUNTED)
+
+
 def _switches_then_value(
     form: str,
     word: str,
@@ -515,7 +572,7 @@ def _switches_then_value(
 
 def is_switch(entry: Flag | Positional) -> bool:
     """Whether what a name was typed for takes no value. A positional typed by name always takes one."""
-    return isinstance(entry, Flag) and entry.kind == "switch"
+    return isinstance(entry, Flag) and entry.kind in ("switch", "count")
 
 
 def _flag_spellings(entry: Flag | Positional) -> str:
@@ -746,19 +803,15 @@ def _read_flags_before_path(
         entry = table.get(form)
         if entry is None and value is None and (bundle := _switch_bundle(form, table)) is not None:
             index += 1                                  # -lq before the command: the app's switches, one at a time
-            for letter, switch in bundle:
-                index = _read_named(
-                    spec = app,
-                    entry = switch,
-                    word = f"-{letter}",
-                    value = None,
-                    words = words,
-                    index = index,
-                    flags = before,
-                    named_positionals = {},
-                    flag_forms = before_flag_forms,
-                    problems = problems,
-                    )
+            _read_bundle(
+                spec = app,
+                bundle = bundle,
+                word = word,
+                index = index,
+                flags = before,
+                flag_forms = before_flag_forms,
+                problems = problems,
+                )
             continue
         if not isinstance(entry, Flag):
             index = _read_past_misplaced(

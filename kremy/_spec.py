@@ -80,7 +80,7 @@ UNANNOTATED: Final = _Marker("UNANNOTATED")
 
 #* A switch (exactly `bool`: typed alone, sets True), a value (one word), a list (repeated, gathered in order), a dict
 #* (repeated, one KEY=VALUE each, gathered in order).
-type FlagKind = Literal["switch", "value", "list", "dict"]
+type FlagKind = Literal["switch", "count", "value", "list", "dict"]
 
 
 class KremyDefinitionError(Exception):
@@ -139,7 +139,8 @@ class Flag:
         name (str): The Python name (`dry_run`).
         form (str): How it is typed (`--dry-run`, `-n`).
         annotation (object): Its annotation, or `UNANNOTATED`.
-        kind (FlagKind): `switch`, `value`, `list` or `dict`.
+        kind (FlagKind): `switch`, `count` (a switch typed up to three times in one word, as `-vvv`), `value`, `list`
+            or `dict`.
         default (object): Its default, or `REQUIRED`.
         owner (str): Who declares it, for the messages (`greet`, `Deploy.run`, `App`).
         doc (str): Its doc, or empty.

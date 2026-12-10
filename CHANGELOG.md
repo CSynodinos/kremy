@@ -9,32 +9,49 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 
 ### Added
 
+- **`Main(..., verbosity = True)`** (and `run`): the app takes `-v`, `-vv`, `-vvv` and `--verbose` (1), kremy's, anywhere
+  on the line, bundled with switches too (`-lvv`), and listed in the help with the global flags. `-v -v`, `-v
+  --verbose` and `--verbose --verbose` are refused as the flag typed twice (type `-vv`), `-vvvv` as more than three,
+  `--verbose=2` as a switch given a value. The level is set when the line is read and put back when the run ends (an
+  error too). A flag or positional that would be typed `--verbose` or `-v`, or is named `v` or `verbose`, and a
+  command or group named `verbose`, are refused when the app is built, with the fix. Off by default: nothing is
+  reserved. No flag of an app's counts: a level is a `Literal` or an `Enum` value.
+- **`echo(message, verbose = 0, *, err, nl, color)`**: level 0 always prints on stdout; a verbose message (1 to 3) prints
+  on stderr when the run's verbosity reaches it. `err` picks stderr or stdout, `nl = False` leaves the line open, and
+  `color` keeps (`True`) or removes (`False`) terminal escape sequences; by default they stay only on a terminal. It
+  writes only to `sys.stdout` or `sys.stderr`, so whatever replaces them (the test runner, later `--log`) sees every
+  message; there is no `file`. Independent of any app; outside a run, or without `verbosity`, only level 0 prints. A
+  wrong argument (a level that isn't 0 to 3, `True` too) is refused by enforced.
+- **`verbosity_level()`**: the level of the run, 0 to 3, for what `echo` doesn't do (writing more to a file of your own at
+  `-vv`); a class app's command also reads it as `self.kremy.verbose`.
 - **Short switches bundle:** `-lq` is `-l -q`, in any order, before the command or after it, in a function app and a
   class app. A value flag ends a bundle with a refusal that writes it apart (`-qn 3`: `write: app -q -n 3`), and a
   switch typed twice is refused, a letter of a bundle included.
-- **Counted flags** (the scanner and the help; the verbosity flag is the one that will use them): `-v` is 1, `-vv` 2,
-  `-vvv` 3 and `--verbose` 1. `-v -v`, `-v --verbose` and `--verbose --verbose` are refused as the flag typed twice
-  (`-vv` counts two), `-vvvv` as more than three, and `--verbose=2` as a switch given a value.
-
-- **`Main(..., verbosity = True)`** (and `run`): the app takes `-v`, `-vv`, `-vvv` and `--verbose`, kremy's, listed in the
-  help with the global flags. The level of the run (0 to 3) is `self.kremy.verbose` in a class app; it is set when the
-  command line is read and put back when the run ends (also on an error). A flag or positional that would be typed
-  `--verbose` or `-v` or is named `v` or `verbose`, and a command or group named `verbose`, are refused when the app
-  is built, with the fix. Off by default: nothing is reserved.
-- **`echo(message, verbose = 0, *, err, nl, color)`**: level 0 always prints on stdout; a verbose message (1 to 3)
-  prints on stderr when the run's verbosity (`-v`, `-vv`, `-vvv`) reaches it. `err` picks stderr or stdout, `nl = False`
-  leaves the line open, and `color` keeps (`True`) or removes (`False`) terminal escape sequences; by default they stay
-  only on a terminal. It writes only to `sys.stdout` or `sys.stderr`, so whatever replaces them (the test runner, later
-  `--log`) sees every message; there is no `file`. Independent of any app; outside a run, or without `verbosity`, only
-  level 0 prints. A wrong argument (a level that isn't 0 to 3, `True` too) is refused by enforced.
-- **`verbosity_level()`**: the level of the run in progress, 0 to 3, for what `echo` doesn't do (writing more to a file of
-  your own at `-vv`); a function app's way to read it, as `self.kremy.verbose` is a class app's.
 
 ### Changed
 
-- **`JsonOut` no longer takes `reveal_secrets`** (**breaking**): a secret is always masked (`"**********"`). To print one, call
-  `.get_secret_value()` where you mean to, so the reveal is on that line of your code, never a setting of the output.
+- **A broken plugin no longer breaks the app.** Each plugin is checked on its own when the app is built, and one that
+  fails anything (it can't be imported, it isn't a `Command` or a group, its name or a flag clashes with the app's,
+  kremy's `--version` or `--verbose`, a default that doesn't fit) is **disabled whole**: the app runs without it.
+  `--help` lists it under Plugins with `broken:` and why (in red on a terminal), and typing it is refused with the
+  reason, the author's fix and what the app's user can do (`plugin "cache" (mycli_cache) is disabled: ... If it is not
+  yours, update or uninstall mycli_cache`, exit 2). An app made only of plugins still
+  builds when all of them are disabled. (Before, such a plugin refused the whole app.)
+- **Names typed the same are reported all at once:** three flags on `-q` give `quiet, queue and quest would all be typed
+  -q`, two clashing forms are one refusal, and along a path every owner is named (`-q is declared by App, by Deploy and
+  by Deploy.run`).
+- **`JsonOut` no longer takes `reveal_secrets`** (**breaking**): a secret is always masked (`"**********"`). To print one,
+  call `.get_secret_value()` where you mean to, so the reveal is on that line of your code, never a setting of the
+  output.
 - `-vq` (two switches bundled) is no longer refused.
+- **`--version` on a plugin:** `app plugin --version` (or `app plugin command --version`) prints the plugin's own
+  distribution and version (`mycli-cache 0.4.1`), when its metadata has a version; `app --version` stays the app's.
+  The plugin's help lists it, and a flag or positional of a plugin typed `--version` is refused, whatever its metadata
+  says.
+- **Plugins are loaded sorted by name** (then by distribution), not in the order `importlib.metadata` happens to give
+  them, so when two plugins clash, which one is disabled doesn't depend on how the environment was built.
+- A flag typed three times or more is one refusal (`-v -v -v` was two of `given twice`), and a one-letter name given its
+  own letter as its short name (`n` with `short = "n"`) is typed one way, not refused as clashing with itself.
 
 ## [0.3.2] - 2026-12-09
 

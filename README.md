@@ -83,7 +83,7 @@ see: greet --help
 
 **Contents:** [Install](#install) · [A function app](#a-function-app) · [A class app](#a-class-app) ·
 [Flags](#flags) · [Values](#values) · [When it goes wrong](#when-it-goes-wrong) · [Version](#version) ·
-[Plugins](#plugins) · [Testing an app](#testing-an-app) · [Compared](#compared-with-typer-click-and-fire)
+[Verbose output](#verbose-output) · [Plugins](#plugins) · [Testing an app](#testing-an-app) · [Compared](#compared-with-typer-click-and-fire)
 
 ## Install
 
@@ -914,6 +914,50 @@ from kremy import from_distribution, run
 run(Shop, [Deploy, Build], version = from_distribution("shop"))
 ```
 
+## Verbose output
+
+Give `Main` or `run` `verbosity = True`, and the app takes `-v`, `-vv`, `-vvv` and `--verbose` (the same as `-v`),
+anywhere on the command line, listed in the help with the global flags. `echo` prints a message always, or only at a
+level: a verbose message goes to stderr, and shows when the user asked for that level or more.
+
+<!-- file: sync -->
+```python
+from kremy import echo, run
+
+
+def sync(folder: str, /) -> str:
+    """Sync a folder."""
+    echo("reading the file list", verbose = 1)
+    echo("a.txt b.txt", verbose = 2)
+    return f"synced {folder}"
+
+
+run(sync, verbosity = True)
+```
+
+```console
+$ sync docs
+synced docs
+$ sync docs -v
+reading the file list
+synced docs
+$ sync docs -vv
+reading the file list
+a.txt b.txt
+synced docs
+```
+
+- `echo(message)` always prints, on stdout. `err = True` sends it to stderr, `nl = False` leaves the line open, and
+  colour codes in the message are kept on a terminal and removed in a pipe or a log (`color = True` or `False` to
+  choose). It writes only to stdout and stderr; a file of your own is your own `print` or `write`.
+- `verbosity_level()` is the level of the run, 0 to 3, for what `echo` doesn't do; a class app's command also reads it
+  as `self.kremy.verbose`. Outside a run, and in an app without verbosity, it is 0. The level belongs to the run in
+  progress and is one number for the whole process: runs in threads at the same time share it (a run inside a run
+  gives it back as it found it), so run one command line at a time per process.
+- With verbosity on, `-v` and `--verbose` are kremy's: a flag or positional typed either (or named `v` or `verbose`),
+  and a command or group named `verbose`, are refused when the app is built, with the fix. `-v -v` is refused too:
+  type `-vv`. Off (the default), nothing is reserved.
+
 ## Plugins
 
 An app that names its plugins, `class Shop(BaseApp, plugins = "shop")`, takes commands from other installed
@@ -993,8 +1037,22 @@ $ shop cache stats --size 128
 
 </details>
 
-A plugin is checked as your own commands are, and refused by its name and package when it breaks a rule. It is
-added to the app's top level only, never into one of the app's groups.
+A plugin is checked as your own commands are, each on its own, and added to the app's top level only, never into one
+of the app's groups. **A broken plugin never breaks the app:** one that can't be imported, or breaks any rule (a name
+or a flag that clashes with the app's, a default that doesn't fit), is disabled whole. The help lists it under
+Plugins with `broken:` and why (in red on a terminal), and typing its name is refused with the reason, the plugin
+author's fix, and what the app's user can do:
+
+```text
+error: plugin "cache" (shop-cache 0.3.1) is disabled: --verbose is declared by Shop and by plugin "cache"
+(shop-cache 0.3.1). Rename one of them. If it is not yours, update or uninstall shop-cache
+```
+
+`app cache --version` prints the plugin's own version (`shop-cache 0.3.1`, its package's) when the package has one, and
+`app --version` the app's. Plugins are found in the order of their names, so when two clash the same one wins in every
+environment. A plugin is
+Python code that runs when the app starts: any installed package that declares one in the app's group is loaded, so
+install only what you trust. (Choosing which plugins may load is planned for after 1.0.)
 
 ## Testing an app
 

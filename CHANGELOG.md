@@ -16,6 +16,12 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   `-vvv` 3 and `--verbose` 1. `-v -v`, `-v --verbose` and `--verbose --verbose` are refused as the flag typed twice
   (`-vv` counts two), `-vvvv` as more than three, and `--verbose=2` as a switch given a value.
 
+- **`Main(..., verbosity = True)`** (and `run`): the app takes `-v`, `-vv`, `-vvv` and `--verbose`, kremy's, listed in the
+  help with the global flags. The level of the run (0 to 3) is `self.kremy.verbose` in a class app; it is set when the
+  command line is read and put back when the run ends (also on an error). A flag or positional that would be typed
+  `--verbose` or `-v` or is named `v` or `verbose`, and a command or group named `verbose`, are refused when the app
+  is built, with the fix. Off by default: nothing is reserved.
+
 ### Changed
 
 - `-vq` (two switches bundled) is no longer refused.

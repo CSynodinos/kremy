@@ -46,7 +46,7 @@ type ProblemKind = Literal[
     "unknown_flag",             # --regoin: not a flag of this command (closest names offered, never a private one)
     "negated_switch",           # --no-verbose, for the switch --verbose: off unless typed, so the word is left out
     "dash_count",               # --x (one letter takes one dash), -verbose (a word takes two)
-    "bundled",                  # -vq: write -v -q
+    "bundled_value",            # -qn 3: write -q -n 3 (a value flag ends a bundle: its value is the next word)
     "glued_value",              # -n5: write -n 5
     "switch_value",             # --verbose=yes: a switch is typed alone
     "help_value",               # --help=x, -h=x (and --version=x, when the app has a version): typed alone
@@ -156,7 +156,8 @@ def scan_commandspec(
 
     Each word is one of: `--` (every word after it is a positional); `--help` or `-h` (help, at once, nothing else
     read); a flag, `--name` or `-x`, its value after `=` or in the next word (which may not look like a flag), `_`
-    read as `-`; a negative number (`-5`), a value; anything else a positional (`-` alone too). A positional typed by
+    read as `-`; short switches bundled (`-lq` is `-l -q`); a negative number (`-5`), a value; anything else a
+    positional (`-` alone too). A positional typed by
     name takes a value as a value flag does, and the words typed by place fill the positionals left, in order.
 
     Args:
@@ -224,6 +225,22 @@ def scan_commandspec(
                 flag_forms = flag_forms,
                 problems = problems,
                 )
+            continue
+        if value is None and (bundle := _switch_bundle(form, table)) is not None:
+            #* -lv is -l -v: each switch read as if typed alone, in order. A switch takes no word, so the place is kept.
+            for letter, switch in bundle:
+                index = _read_named(
+                    spec = spec,
+                    entry = switch,
+                    word = f"-{letter}",
+                    value = None,
+                    words = words,
+                    index = index,
+                    flags = flags,
+                    named_positionals = named_positionals,
+                    flag_forms = flag_forms,
+                    problems = problems,
+                    )
             continue
         misread = _unknown_flag_problem(
             spec = spec,
@@ -425,7 +442,7 @@ def _closest_name(word: str, candidates: Iterable[str]) -> str:
 
 
 #* The problems whose word is one word, with no value after it to read past.
-_ONE_WORD: Final = frozenset({"bundled", "glued_value", "negated_switch"})
+_ONE_WORD: Final = frozenset({"glued_value", "negated_switch"})
 
 _HELP: Final = ("--help", "-h")
 #* A dash then a digit (or a dot and a digit) is a value, never a flag: a flag's name can't start with a digit. So
@@ -455,6 +472,45 @@ def split_flag_word(word: str) -> tuple[str, str | None]:
 def looks_like_flag(word: str) -> bool:
     """Whether a word is read as a flag: it starts with `-`, and is neither `-` alone nor like a negative number."""
     return word.startswith("-") and word != "-" and _NUMBER_LIKE.fullmatch(word) is None
+
+
+def _switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple[str, Flag | Positional]] | None:
+    """
+    The switches a bundled word names (`-lv` is `-l` and `-v`), each with its letter, in the order typed; `None` when
+    the word is no bundle of short switches: a letter that is no short switch of this command, a value after `=`, or
+    one letter (which names no flag, so is left to the other rules).
+    """
+    if not form.startswith("-") or form.startswith("--") or len(form) < 3:
+        return None
+    bundle: list[tuple[str, Flag | Positional]] = []
+    for letter in form[1:]:
+        entry = table.get(f"-{letter}")
+        if entry is None or not is_switch(entry):
+            return None
+        bundle.append((letter, entry))
+    return bundle
+
+
+def _switches_then_value(
+    form: str,
+    word: str,
+    table: dict[str, Flag | Positional],
+    ) -> tuple[str, Flag | Positional] | None:
+    """
+    A bundle of short switches ending in a short value flag (`-qn`): what to write instead (`-q -n`, the value after
+    it), and the value flag. `None` for anything else, and for a word with a value after `=`.
+    """
+    if not form.startswith("-") or form.startswith("--") or len(form) < 3 or "=" in word:
+        return None
+    last = table.get(f"-{form[-1]}")
+    if last is None or is_switch(last):
+        return None
+    leading = form[1:-1]
+    for letter in leading:
+        entry = table.get(f"-{letter}")
+        if entry is None or not is_switch(entry):
+            return None
+    return " ".join([*(f"-{letter}" for letter in leading), f"-{form[-1]}"]), last
 
 
 def is_switch(entry: Flag | Positional) -> bool:
@@ -525,8 +581,6 @@ def _unknown_flag_problem(
             entry = table[f"--{name}"]
             return _Misread(UsageProblem("dash_count", word, spec, fix = _dash_count_fix(entry, word)), entry)
         first = table.get(f"-{name[0]}")
-        if first is not None and is_switch(first) and all(f"-{letter}" in table for letter in name):
-            return _Misread(UsageProblem("bundled", word, spec, fix = " ".join(f"-{letter}" for letter in name)), None)
         if first is not None and not is_switch(first):
             #* The value as typed, not as the name was read (`_` kept): -nmy_file is -n my_file, never -n my-file.
             glued = word[2:]
@@ -537,6 +591,9 @@ def _unknown_flag_problem(
     switch = table.get(f"--{name[3:]}") if dashes == "--" and name.startswith("no-") else None
     if switch is not None and is_switch(switch):
         return _Misread(UsageProblem("negated_switch", word, spec, fix = switch.form), None)
+    if (ended := _switches_then_value(form, word, table)) is not None:
+        fixed, last = ended
+        return _Misread(UsageProblem("bundled_value", word, spec, fix = fixed), last)
     #* Only one typed by place only can be here: one that can be typed by name is in the table.
     by_place = {flag_form(positional.name): positional for positional in spec.positionals if not positional.form}
     positional = by_place.get(f"--{name}") or by_place.get(f"-{name}")
@@ -687,6 +744,22 @@ def _read_flags_before_path(
             index += 1
             continue
         entry = table.get(form)
+        if entry is None and value is None and (bundle := _switch_bundle(form, table)) is not None:
+            index += 1                                  # -lq before the command: the app's switches, one at a time
+            for letter, switch in bundle:
+                index = _read_named(
+                    spec = app,
+                    entry = switch,
+                    word = f"-{letter}",
+                    value = None,
+                    words = words,
+                    index = index,
+                    flags = before,
+                    named_positionals = {},
+                    flag_forms = before_flag_forms,
+                    problems = problems,
+                    )
+            continue
         if not isinstance(entry, Flag):
             index = _read_past_misplaced(
                 app = app,
@@ -929,6 +1002,19 @@ def _misplaced_flag(
     word = words[index]
     form, value = split_flag_word(word)
     anywhere = entries.get(form)
+    if anywhere is None and value is None and _switch_bundle(form, entries) is not None:
+        #* -dl before the command, both switches of the app's: moved whole, as one flag typed too early is.
+        moved = [*words[:index], *words[index + 1:]]
+        at = moved.index("--") if "--" in moved else len(moved)
+        problem = UsageProblem(
+            kind = "flag_too_early",
+            word = word,
+            spec = node,
+            at = index,
+            line = (*moved[:at], word, *moved[at:]),
+            moved = 1,
+            )
+        return _Skipped(problem, 1)
     if anywhere is None:
         problem, meant = _unknown_flag_problem(node, word, form, flag_table(node))
         problem.at = index

@@ -528,9 +528,10 @@ def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
             one_letter = not spelling.startswith("--")
             rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
             return f"{shown} {rule}", _replace_word(problem, ctx, spelling)
-        case "bundled":
-            #* -v -q: the scanner's fix is one-letter switches, each a word of its own.
-            return f"{word}: switches are typed one at a time", _replace_word(problem, ctx, *fix.split())
+        case "bundled_value":
+            #* -qn 3: the switches are words of their own, and the value flag keeps the value after it.
+            text = f"{word}: -{word[-1]} takes a value, so it is a word of its own"
+            return text, _replace_word(problem, ctx, *fix.split())
         case "glued_value":
             #* The value as typed, one word, even with spaces in it: never split again.
             flag_word, _, value = fix.partition(" ")

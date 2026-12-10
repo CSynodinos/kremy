@@ -7,6 +7,12 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 
 ## [0.4.1] - 2026-12-11
 
+### Added
+
+- **Free-threaded Python (3.14t) is supported**, with the GIL off: the suite passes on it, and the CI runs it on Linux
+  and Windows. The level of a run (`verbosity_level()`) is now per thread, where it was one number for the process, so apps run
+  in threads at the same time no longer see each other's `-v`. It needs `enforced>=0.3.2`, which supports free threading.
+
 ### Changed
 
 - Internal: the code is reorganised, with no change in behaviour, messages or public names. The five largest

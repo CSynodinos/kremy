@@ -1,0 +1,147 @@
+"""
+`kremy._app.checks`: a class's parent checked against the app; every flag unique along every path.
+"""
+from dataclasses import field
+from typing import Protocol, runtime_checkable
+
+import pytest
+
+from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main
+from kremy._app import build_app_spec
+from app_cases import App, Deploy, Status, Clean, refused
+
+
+class Like(Protocol):
+    verbose: bool
+
+
+@runtime_checkable
+class RuntimeLike(Protocol):
+    verbose: bool
+
+
+class Needs(Protocol):
+    verbose: bool
+    config: str
+    token: str
+
+
+def test_the_parent_checked_against_the_app() -> None:
+    class Other(BaseApp):
+        def check(self) -> None: ...
+
+    class Bare(CommandGroup):                       # type: ignore[type-arg]
+        def go(self) -> None: ...
+
+    class Elsewhere(CommandGroup[Other]):
+        def go(self) -> None: ...
+
+    class Lost(CommandGroup["Nope"]):              # type: ignore[name-defined]  # noqa: F821
+        def go(self) -> None: ...
+
+    class Missing(Command[Needs]):                  # type: ignore[type-var]
+        def __call__(self) -> None: ...
+
+    assert refused(App, [Bare]) == "Bare names no parent: class Bare(CommandGroup[App])"
+    assert refused(App, [Elsewhere]) == (
+        "Elsewhere's parent is Other, and the app is App: class Elsewhere(CommandGroup[App])"
+        )
+    assert refused(App, [Lost]) == "Lost's parent Nope can't be found where Lost is defined. Import it there"
+    assert refused(App, [Missing]) == "Missing's parent Needs needs config and token, which App doesn't have"
+
+
+def test_protocol_itself_is_no_parent() -> None:
+    #* typing.Protocol names no member: it is refused as a class the app isn't, on every Python.
+    class Vague(CommandGroup[Protocol]):            # type: ignore[type-var]
+        def go(self) -> None: ...
+
+    assert refused(App, [Vague]) == "Vague's parent is Protocol, and the app is App: class Vague(CommandGroup[App])"
+
+
+def test_a_parent_the_app_fits() -> None:
+    class Sub(App):
+        pass
+
+    class Fits(CommandGroup[RuntimeLike]):          # type: ignore[type-var]
+        def go(self) -> None: ...
+
+    class Plain(CommandGroup[Like]):                # a plain Protocol: its members are read, no isinstance
+        def go(self) -> None: ...
+
+    assert list(build_app_spec(App, [Status, Fits, Plain]).commands) == ["version", "status", "fits", "plain"]
+    assert "deploy" in build_app_spec(Sub, [Deploy]).commands               # an app derived from the parent
+
+
+def test_a_clash_along_a_path_names_both_owners() -> None:
+    class Loud(CommandGroup[App]):
+        verbose: bool = False
+
+        def go(self) -> None: ...
+
+    class Region(CommandGroup[App]):
+        region: str = "eu"
+
+        def go(self, *, region: str = "us") -> None: ...
+
+    class Named(CommandGroup[App]):
+        def go(self, verbose: str) -> None: ...
+
+    class Fast(Command[App]):
+        def __call__(self, *, verbose: bool = False) -> None: ...
+
+    assert refused(App, [Loud]) == "--verbose is declared by App and by Loud. Rename one of them"
+    assert refused(App, [Region]) == "--region is declared by Region and by Region.go. Rename one of them"
+    assert refused(App, [Named]) == "--verbose is declared by App and by Named.go. Rename one of them"
+    assert refused(App, [Fast]) == "--verbose is declared by App and by Fast.__call__. Rename one of them"
+
+
+def test_siblings_may_share_a_flag() -> None:
+    assert list(build_app_spec(App, [Status, Clean]).commands) == ["version", "status", "clean"]
+
+
+def test_a_flag_spelled_with_a_dash_clashes_too() -> None:
+    class Spelled(CommandGroup[App]):
+        def go(self, *, verbose_: bool = False) -> None: ...
+
+    assert refused(App, [Spelled]) == "--verbose is declared by App and by Spelled.go. Rename one of them"
+
+
+def test_a_private_factory_never_runs_when_main_builds() -> None:
+    from dataclasses import field
+
+    made: list[str] = []
+
+    class Client:
+        def __init__(self) -> None:
+            made.append("connected")
+
+    class WithClient(BaseApp):
+        _client: Client = field(default_factory = Client)
+
+        def check(self) -> None: ...
+
+    cli = Main(WithClient)
+    assert made == []
+    assert cli(["check"]) == 0
+    assert made == ["connected"]                    # made with the object, when a command runs
+
+
+def test_a_clash_between_two_classes_of_one_name() -> None:
+    class Twin(CommandGroup[App]):
+        verbose: bool = False
+
+        def go(self) -> None: ...
+
+    Twin.__name__ = "App"
+    assert refused(App, [Twin]) == "--verbose is declared by App and by App. Rename one of them"
+
+
+def test_a_bad_default_points_at_its_class() -> None:
+    class Bad(CommandGroup[App]):
+        port: int = "x"                             # type: ignore[assignment]
+
+        def go(self) -> None: ...
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(App, [Bad])
+    assert caught.value.about is Bad

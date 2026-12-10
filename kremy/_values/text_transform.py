@@ -6,7 +6,7 @@ A command line types text, so a type of the app's own is made from text only: `t
 value's.
 `words` gives the help its wording, short and long, as kremy's own table gives `a duration (30s, 5m, 1h30m)`.
 """
-from ._spec import KremyDefinitionError, describe_object
+from .._spec import KremyDefinitionError, describe_object
 from typing import Any, ClassVar, Final, Protocol
 from enforced import Transform, validate
 from enforced.data_types import NonEmptyStr

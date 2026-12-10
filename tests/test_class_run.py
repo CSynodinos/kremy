@@ -4,6 +4,7 @@ help of a path, the path's problems worded with their fix lines.
 """
 from dataclasses import dataclass
 import asyncio
+import os
 import random
 import re
 import shlex
@@ -171,7 +172,7 @@ def test_the_app_s_exception_is_its_traceback_from_the_method(capsys: pytest.Cap
     code, out, err = run(["deploy", "fail", "--token", "T"], capsys)
     assert (code, out) == (1, "")
     assert err.startswith("Traceback (most recent call last):\n")
-    assert ", in fail\n" in err and "_entrypoint" not in err
+    assert ", in fail\n" in err and f"kremy{os.sep}" not in err
     assert err.endswith("RuntimeError: the server is down\n")
 
 

@@ -1,0 +1,113 @@
+"""
+Names as they are typed and as messages say them: a flag's form (`--dry-run`, `-n`), a command's key, every form of
+a flag (no two typed alike), an annotation, a function or an object as a refusal names it, a list of names.
+"""
+from .layers import Flag, KremyDefinitionError, Positional
+from typing import get_origin
+from collections.abc import Callable, Iterable
+
+
+__all__ = [
+    "annotation_name",
+    "check_typed_once",
+    "command_key",
+    "describe_object",
+    "flag_form",
+    "forms_of",
+    "function_label",
+    "listed",
+    "without_trailing_underscore",
+    ]
+
+
+def without_trailing_underscore(name: str) -> str:
+    """
+    A name as it is typed and shown: one trailing `_` dropped (`from_` is `from`), PEP 8's way around a keyword that
+    nobody types.
+    """
+    return name[:-1] if name.endswith("_") and len(name) > 1 else name
+
+
+def forms_of(entry: "Flag | Positional") -> tuple[str, ...]:
+    """Every way a flag, or a positional typed by name, is typed: its form, then its short one (`--verbose`, `-v`)."""
+    if not entry.form:
+        return ()
+    #* A one-letter name given its own letter as its short name (`n` with short "n") is typed one way, not two.
+    return (entry.form, f"-{entry.short}") if entry.short and f"-{entry.short}" != entry.form else (entry.form,)
+
+
+def listed(names: list[str]) -> str:
+    """Names read as a list: `a and b`, `a, b and c`."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def check_typed_once(label: str, entries: "Iterable[Flag | Positional]") -> None:
+    """
+    Refuse names that would be typed the same: every form (`--type`, `-n`) shared by two or more, all of them at once.
+
+    Args:
+        label (str): What the message starts with (a function's or a class's name).
+        entries (Iterable[Flag | Positional]): What is typed by name.
+
+    Raises:
+        KremyDefinitionError: Every clash, each with all the names that share its form, and the fix.
+    """
+    owners: dict[str, list[str]] = {}
+    for entry in entries:
+        for typed in forms_of(entry):
+            owners.setdefault(typed, []).append(entry.name)
+    clashes = [(typed, names) for typed, names in owners.items() if len(names) > 1]
+    if not clashes:
+        return
+    said = [
+        f"{listed(names)} would {'both' if len(names) == 2 else 'all'} be typed {typed}" for typed, names in clashes
+        ]
+    pair = len(clashes) == 1 and len(clashes[0][1]) == 2
+    fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
+    raise KremyDefinitionError(f"{label}: {'; '.join(said)}. {fix}")
+
+
+def flag_form(name: str) -> str:
+    """
+    How a flag's name is typed: one dash for one letter, two for a word, `_` as `-`, one trailing `_` dropped.
+
+    Args:
+        name (str): The Python name (`dry_run`, `n`, `from_`).
+
+    Returns:
+        str: `--dry-run`, `-n`, `--from`.
+    """
+    name = without_trailing_underscore(name)
+    formatted_name = name.replace("_", "-")
+    return f"-{formatted_name}" if len(name) == 1 else f"--{formatted_name}"
+
+
+def command_key(name: str) -> str:
+    """
+    A command's name as the scanner looks it up, by the flags' rules: one trailing `_` dropped, `_` read as `-`
+    (`deploy_all` and `deploy-all` are one command).
+    """
+    return without_trailing_underscore(name).replace("_", "-")
+
+
+def annotation_name(annotation: object) -> str:
+    """An annotation as a refusal names it, as it is written: `Pos`, `dict[str, str]`, never with `typing.`."""
+    if isinstance(annotation, type) and get_origin(annotation) is None:
+        return annotation.__name__
+    return str(annotation).replace("typing.", "")
+
+
+def function_label(fn: Callable[..., object]) -> str:
+    """How a command is named in a message: `greet`, `Deploy.run`; never the `<locals>` of where it was defined."""
+    qualname: str = getattr(fn, "__qualname__", getattr(fn, "__name__", "?"))
+    return qualname.rsplit("<locals>.", 1)[-1]
+
+
+def describe_object(obj: object) -> str:
+    """
+    An object as a message names it, never by its `repr` (which holds an address, so a message could not be asserted
+    whole): `the class Deploy`, `an object of type int`.
+    """
+    if isinstance(obj, type):
+        return f"the class {obj.__name__}"
+    return f"an object of type {type(obj).__name__}"

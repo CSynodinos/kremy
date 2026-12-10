@@ -5,16 +5,7 @@ The level is one module-level number, set when a run has read its command line a
 anything printing a verbose message (`echo`) reads it without knowing the app. The flag is kremy's: added to the specs
 the scanner and the help read, never to those a command is bound with, so no command takes it as a parameter.
 """
-from ._spec import (
-    AppSpec,
-    CommandSpec,
-    Flag,
-    GroupSpec,
-    KremyDefinitionError,
-    LayerSpec,
-    Positional,
-    function_label,
-    )
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, KremyDefinitionError, LayerSpec, Positional, function_label
 from dataclasses import replace
 from typing import Final
 

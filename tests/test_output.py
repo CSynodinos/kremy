@@ -16,7 +16,7 @@ import sys
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
-from kremy._returns import check_return
+from kremy._output.returns import check_return
 
 
 @pytest.fixture(autouse = True)

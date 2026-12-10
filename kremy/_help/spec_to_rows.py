@@ -1,0 +1,222 @@
+"""
+What a spec shows in its help (`get_help_display`): the usage line, a row per positional and per flag (grouped by
+the class that owns it), a row per command and per plugin (a disabled one with why).
+"""
+from .display import HelpDisplay, HelpRow
+from .wording import Aliases, default_wording, named_aliases, type_wording
+from .doc import docstring_parts
+from .._spec import (
+    REQUIRED,
+    AppSpec,
+    CommandSpec,
+    Flag,
+    GroupSpec,
+    Node,
+    Positional,
+    forms_of,
+    without_trailing_underscore,
+    )
+from typing import Final
+from collections.abc import Iterable
+
+
+__all__ = [
+    "get_help_display",
+    "usage_line",
+    ]
+
+
+def get_help_display(
+    spec: Node,
+    *,
+    program: str,
+    version: bool = False,
+    plugin_version: bool = False,
+    ) -> HelpDisplay:
+    """
+    Word the help of what a line reached: a command, or for a class app the app or a group.
+
+    A command's flags are grouped by owner, its own first (`Flags`), then each class's along its path, the innermost
+    first (`deploy flags`, `Global flags`); the app's and a group's help list what can be typed next (`Commands`).
+
+    Args:
+        spec (Node): The command, the group or the app.
+        program (str): The program's name as the user types it.
+        version (bool): The app has a version: `--version` is listed with the flags typed anywhere.
+        plugin_version (bool): The path is a plugin's, whose distribution has a version: `--version` is listed among
+            its flags, printing the plugin's.
+    """
+    summary, description, sections = docstring_parts(spec.doc)
+    aliases = named_aliases(spec)
+    own, groups = _flags_by_owner(spec)
+
+    def rows(flags: Iterable[Flag]) -> tuple[HelpRow, ...]:
+        return tuple(_flag_row(flag, aliases = aliases) for flag in flags)
+
+    own_rows = rows(own)
+    group_rows = [(heading, rows(flags)) for heading, flags in groups]
+    if version:
+        if spec.layers or isinstance(spec, AppSpec):
+            found = next((index for index, (heading, _) in enumerate(group_rows) if heading == "Global flags"), None)
+            if found is None:
+                group_rows.append(("Global flags", (_VERSION_ROW,)))
+            else:
+                group_rows[found] = ("Global flags", (*group_rows[found][1], _VERSION_ROW))
+        else:
+            own_rows = (*own_rows, _VERSION_ROW)
+    if plugin_version:
+        own_rows = (*own_rows, _PLUGIN_VERSION_ROW)
+    next_rows = _command_rows(spec)
+    return HelpDisplay(
+        usage = usage_line(spec, program, every_flag = True, aliases = aliases),
+        usage_short = usage_line(spec, program, every_flag = False, aliases = aliases),
+        summary = summary,
+        description = description,
+        positionals = tuple(_positional_row(positional, aliases = aliases) for positional in spec.positionals),
+        flags = own_rows,
+        sections = sections,
+        commands = tuple(row for row in next_rows if not row.plugin),
+        plugins = tuple(row for row in next_rows if row.plugin),
+        flag_groups = tuple((heading, entries) for heading, entries in group_rows if entries),
+        )
+
+
+#* `--version`, when the app has one: kremy's, typed alone, anywhere.
+_VERSION_ROW: Final = HelpRow(name = "--version", wording = "", default = "", required = False, doc = "Print the version.")
+
+
+#* `--version` on a plugin's path, when its distribution has a version: kremy's, typed alone, anywhere on the path.
+_PLUGIN_VERSION_ROW: Final = HelpRow(
+    name = "--version",
+    wording = "",
+    default = "",
+    required = False,
+    doc = "Print the plugin's version.",
+    )
+
+
+def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple[Flag, ...]]]]:
+    """
+    A path's flags split by owner: the command's own (a group's own for a group), then each class's along the path,
+    the innermost first, as (heading, flags): `Global flags` for the app's, `deploy flags` for a group's.
+    """
+    if isinstance(spec, AppSpec):
+        return (), [("Global flags", spec.flags)]
+    if not spec.layers:
+        return spec.flags, []                           # a function app: every flag is its own
+    from .._classes import is_command_class
+    app_class, inner = spec.layers[0].cls, spec.layers[-1].cls
+    own_class = inner if isinstance(spec, GroupSpec) or is_command_class(inner) else None
+    own = tuple(flag for flag in spec.flags if flag.of_class is None or flag.of_class is own_class)
+    groups: list[tuple[str, tuple[Flag, ...]]] = []
+    for layer in reversed(spec.layers):
+        if layer.cls is own_class:
+            continue
+        #* By the name the user types (`ship flags` for name = "ship"), never a Python name: the group is the path's
+        #* first word.
+        heading = "Global flags" if layer.cls is app_class else f"{spec.command_sequence[0]} flags"
+        groups.append((heading, layer.flags))
+    return own, groups
+
+
+def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
+    """What can be typed after the app or a group: each command and group, with its summary. None for a command."""
+    if isinstance(spec, CommandSpec):
+        return ()
+    plugins = spec.plugins if isinstance(spec, AppSpec) else {}
+    found: list[HelpRow] = []
+    for name, entry in spec.commands.items():
+        found.append(HelpRow(
+            name = name,
+            wording = "",
+            default = "",
+            required = False,
+            doc = docstring_parts(entry.doc)[0],
+            plugin = plugins.get(name, ""),
+            ))
+    if isinstance(spec, AppSpec):
+        #* A disabled plugin is listed too, with why: the user installed it and expects to see it.
+        found.extend(
+            HelpRow(
+                #* With its package, which is what the user acts on (update, uninstall), and what tells it from a command of
+                #* the same name.
+                name = f"{plugin.name} ({plugin.distribution})" if plugin.distribution else plugin.name,
+                wording = "",
+                default = "",
+                required = False,
+                doc = "",
+                plugin = plugin.distribution or plugin.name,    # any non-empty text: the row is in Plugins
+                broken = plugin.reason,
+                )
+            for plugin in spec.broken
+            )
+    return tuple(found)
+
+
+def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases = ()) -> str:
+    """
+    The usage line after `usage: `: no dash means a value goes there, a dash is typed as shown, brackets are what can
+    be left out (`mycli deploy run <tag: text> --token <text> [--loud] [--tag <text>]...`). The app or a group is
+    followed by `<command>`.
+
+    Args:
+        spec (Node): The command, the group or the app.
+        program (str): The program's name.
+        every_flag (bool): List every flag, or the required ones and `[flags]`.
+        aliases (Aliases): The names its `Annotated` types go by (`named_aliases`).
+    """
+    words = [program, *spec.command_sequence]
+    if not isinstance(spec, CommandSpec):
+        words.append("<command>")
+    for positional in spec.positionals:
+        wording = type_wording(positional.annotation, short = True, aliases = aliases)
+        token = f"<{without_trailing_underscore(positional.name)}: {wording}>"
+        if positional.variadic:
+            words.append(f"[{token}...]")
+        elif positional.default is REQUIRED:
+            words.append(token)
+        else:
+            words.append(f"[{token}]")
+    left_out = False
+    for flag in spec.flags:
+        if flag.default is not REQUIRED and not every_flag:
+            left_out = True
+            continue
+        words.append(_flag_usage(flag, aliases = aliases))
+    if left_out:
+        words.append("[flags]")
+    return " ".join(words)
+
+
+def _flag_usage(flag: Flag, *, aliases: Aliases = ()) -> str:
+    """A flag in the usage line: `[--loud]`, `--token <text>`, `[--times <int>]`, `[--tag <text>]...` for a list."""
+    if flag.kind in ("switch", "count"):
+        return f"[{flag.form}]"
+    typed = f"{flag.form} <{type_wording(flag.annotation, short = True, aliases = aliases)}>"
+    repeated = "..." if flag.kind in ("list", "dict") else ""
+    return f"{typed}{repeated}" if flag.default is REQUIRED else f"[{typed}]{repeated}"
+
+
+def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow:
+    """A positional's row: `<name>, --name` (`<name>` by place only, `<extra>...` for `*args`)."""
+    shown = f"<{without_trailing_underscore(positional.name)}>" + ("..." if positional.variadic else "")
+    return HelpRow(
+        name = ", ".join((shown, *reversed(forms_of(positional)))) if positional.form else shown,
+        wording = type_wording(positional.annotation, aliases = aliases),
+        default = default_wording(positional.annotation, positional.default),
+        required = positional.default is REQUIRED and not positional.variadic,
+        doc = positional.doc,
+        )
+
+
+def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
+    """A flag's row: its form (`--dry-run`), its wording (none for a switch, `repeatable ...` for a list)."""
+    wording = "" if flag.kind in ("switch", "count") else type_wording(flag.annotation, aliases = aliases)
+    return HelpRow(
+        name = ", ".join(reversed(forms_of(flag))),
+        wording = f"repeatable {wording}" if flag.kind in ("list", "dict") else wording,
+        #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
+        default = "" if flag.kind in ("switch", "count") else default_wording(flag.annotation, flag.default),
+        required = flag.default is REQUIRED,
+        doc = flag.doc,
+        )

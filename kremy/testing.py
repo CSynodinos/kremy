@@ -1,4 +1,4 @@
-from ._entrypoint import Main
+from ._run.main import Main
 from contextlib import redirect_stdout, redirect_stderr
 from enforced import enforce, dataclass, validate
 from enforced.data_types import PositiveInt

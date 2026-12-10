@@ -1,0 +1,239 @@
+"""
+What an annotation is to a command line: a switch, a list or a dict flag, a value; whether text is read as it
+(`unreadable_type`), and what is typed for a `TypeModel` or a `Transform`.
+"""
+from .layers import UNANNOTATED, FlagKind
+from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin
+from types import UnionType, get_original_bases
+from decimal import Decimal
+from enum import Enum
+from fractions import Fraction
+from pathlib import PurePath
+from uuid import UUID
+from collections.abc import Iterable, Mapping
+from datetime import date, datetime, time, timedelta
+from enforced import Transform, TypeModel
+import inspect
+
+
+__all__ = [
+    "dict_types",
+    "fixed_tuple",
+    "flag_kind",
+    "how_bool_appears",
+    "is_dict",
+    "is_mapping",
+    "is_plain_switch",
+    "is_repeated",
+    "is_transform",
+    "is_type_model",
+    "READABLE_FROM_TEXT",
+    "the_mapping",
+    "transform_input",
+    "typemodel_base",
+    "unreadable_type",
+    ]
+
+
+#* TypeModel as a class to test against: enforced types the name as the model's type variable.
+_TYPE_MODEL: Final = cast(type, TypeModel)
+
+
+def is_type_model(cls: type) -> bool:
+    """Whether a class is a `TypeModel` (`Email`, `Port`, an app's own)."""
+    return issubclass(cls, _TYPE_MODEL)
+
+
+def is_transform(cls: type) -> bool:
+    """Whether a class is a `Transform`."""
+    return issubclass(cls, Transform)
+
+
+def typemodel_base(model: type) -> type | None:
+    """
+    The builtin a `TypeModel` is made from, what the user types (`str` for `Email`, `int` for `Port`): the first class
+    of its MRO that is no `TypeModel` and no part of `typing`.
+    """
+    return next(
+        (
+            base for base in model.__mro__
+            if not is_type_model(base) and base.__module__ != "typing" and base is not object
+            ),
+        None,
+        )
+
+
+def transform_input(transform: type) -> object | None:
+    """What a `Transform[In, Out]` takes, what the user types (`int` for `Seconds(Transform[int, int])`)."""
+    for klass in transform.__mro__:
+        for base in get_original_bases(klass):
+            if get_origin(base) is Transform and get_args(base):
+                return get_args(base)[0]
+    return None
+
+
+def unreadable_type(annotation: object) -> object | None:
+    """
+    The part of an annotation no text can be read as, or `None` when a command line can type it.
+
+    Read from text: `READABLE_FROM_TEXT`, an `Enum`, a `Literal`, no annotation, `Any` or `object` (the text as it
+    is), a `TypeModel` by what it is made from, a `Transform` by what it takes; through `Annotated` and a type alias;
+    a collection by its items; a union when any member but `None` is. Any other class is refused (`dict`, an app's
+    own class).
+    """
+    if annotation is UNANNOTATED or annotation is Any or annotation is object or annotation is type(None):
+        return None                                     # object takes any value, text included, as Any does
+    if isinstance(annotation, TypeAliasType):
+        return unreadable_type(annotation.__value__)
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return unreadable_type(get_args(annotation)[0])
+    if origin is Literal:
+        return None
+    if origin in (Union, UnionType):
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        found = [unreadable_type(member) for member in members]
+        return None if any(item is None for item in found) else (found[0] if found else None)
+    if origin in _REPEATED or _is_abstract_collection(origin):
+        #* A list or a set, or an abstract one (Sequence[str], Iterable[Path]): read by its items, each one word.
+        items = [item for item in get_args(annotation) if item is not Ellipsis]
+        return next((found for item in items if (found := unreadable_type(item)) is not None), None)
+    if origin is not None:
+        #* Another generic (dict[str, str], a class's own generic): read as its class.
+        return unreadable_type(origin) and annotation
+    if not isinstance(annotation, type):
+        return None                                     # something kremy doesn't know: left to enforced
+    if _is_read_from_text(annotation) or _is_abstract_collection(annotation):
+        return None                                     # an abstract collection: its items text
+    if is_transform(annotation):
+        taken = transform_input(annotation)
+        return None if taken is None or unreadable_type(taken) is None else annotation
+    if is_type_model(annotation):
+        made_from = typemodel_base(annotation)
+        return None if made_from is None or unreadable_type(made_from) is None else annotation
+    return annotation
+
+
+def _is_read_from_text(cls: type) -> bool:
+    """Whether text is read as a class: one of `READABLE_FROM_TEXT`, an `Enum`, or a bare collection (of text)."""
+    return cls in _REPEATED or issubclass(cls, (*READABLE_FROM_TEXT, Enum))
+
+
+def _is_abstract_collection(cls: object) -> bool:
+    """Whether a class is one of `collections.abc`'s collections (`Sequence`, `Iterable`, ...)."""
+    return isinstance(cls, type) and issubclass(cls, Iterable) and cls.__module__ == "collections.abc"
+
+
+#* What enforced reads from text (its coercions from str); an Enum member is read by its value's.
+READABLE_FROM_TEXT: Final = (
+    str, int, float, complex, bytes, Decimal, Fraction, UUID, PurePath, date, datetime, time, timedelta,
+    )
+
+
+def is_plain_switch(parameter: inspect.Parameter, annotation: object) -> bool:
+    """
+    Whether a plain parameter (neither before `/` nor after `*`) is a flag: with `bool` in its annotation and a
+    default it can only be a switch (`verbose: bool = False`), and is checked as one.
+    """
+    return (
+        parameter.kind is parameter.POSITIONAL_OR_KEYWORD
+        and parameter.default is not parameter.empty
+        and how_bool_appears(annotation) is not None
+        )
+
+
+def how_bool_appears(annotation: object) -> Literal["bool", "annotated", "union"] | None:
+    """How `bool` appears in an annotation: exactly, inside `Annotated`, in a union; `None` when it doesn't."""
+    if annotation is bool:
+        return "bool"
+    stripped = annotation
+    while get_origin(stripped) is Annotated:
+        stripped = get_args(stripped)[0]
+    if stripped is bool:
+        return "annotated"
+    if get_origin(stripped) in (Union, UnionType) and any(how_bool_appears(member) for member in get_args(stripped)):
+        return "union"
+    return None
+
+
+def flag_kind(annotation: object) -> FlagKind:
+    """A switch for exactly `bool`, a dict for a `dict`, a list for a collection (`is_repeated`), else a value."""
+    if annotation is bool:
+        return "switch"
+    if is_dict(the_mapping(annotation)):
+        return "dict"
+    return "list" if is_repeated(annotation) else "value"
+
+
+def the_mapping(annotation: object) -> object:
+    """An annotation without its `Annotated`, its alias and its `| None`: what a flag's value is read as."""
+    while True:
+        if isinstance(annotation, TypeAliasType):
+            annotation = annotation.__value__
+        elif get_origin(annotation) is Annotated:
+            annotation = get_args(annotation)[0]
+        elif get_origin(annotation) in (Union, UnionType):
+            members = [member for member in get_args(annotation) if member is not type(None)]
+            if len(members) != 1:
+                return annotation
+            annotation = members[0]
+        else:
+            return annotation
+
+
+def is_dict(annotation: object) -> bool:
+    """Whether an annotation, as `the_mapping` leaves it, is exactly `dict`, bare or with its types."""
+    return annotation is dict or get_origin(annotation) is dict
+
+
+def is_mapping(annotation: object) -> bool:
+    """Whether a flag's value is read as a mapping: a `dict`, or any other (`Mapping`, `defaultdict`, `OrderedDict`)."""
+    mapping = the_mapping(annotation)
+    origin = get_origin(mapping) or mapping
+    return isinstance(origin, type) and issubclass(origin, Mapping)
+
+
+def dict_types(annotation: object) -> tuple[object, object]:
+    """A `dict` flag's key and value types (`str` and `str` for a bare `dict`), as annotated."""
+    args = get_args(the_mapping(annotation))
+    return (args[0], args[1]) if len(args) == 2 else (str, str)
+
+
+#* Several of one type: a repeated flag gathers into any of them.
+_REPEATED: Final[tuple[type, ...]] = (list, set, frozenset, tuple)
+
+
+def is_repeated(annotation: object) -> bool:
+    """
+    Whether a flag is repeated to gather several values: a list, set, frozenset or `tuple[X, ...]`, bare or of a type,
+    or one of them `| None`, inside `Annotated` too. A fixed-length tuple is not (it is refused).
+    """
+    while get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    if isinstance(annotation, type) and annotation in _REPEATED:
+        return True
+    origin = get_origin(annotation)
+    if origin is tuple:
+        return fixed_tuple(annotation) is False
+    if origin in _REPEATED:
+        return True
+    if origin in (Union, UnionType):
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        return len(members) == 1 and len(get_args(annotation)) == 2 and is_repeated(members[0])
+    return False
+
+
+def fixed_tuple(annotation: object) -> bool:
+    """
+    Whether an annotation is, or holds, a fixed-length tuple (`tuple[int, str]`, `tuple[()]`), inside `Annotated` or
+    a union too; `tuple[X, ...]` and a bare `tuple` are not.
+    """
+    while get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    origin = get_origin(annotation)
+    if origin is tuple:
+        items = get_args(annotation)
+        return not (len(items) == 2 and items[1] is Ellipsis)
+    if origin in (Union, UnionType):
+        return any(fixed_tuple(member) for member in get_args(annotation))
+    return False

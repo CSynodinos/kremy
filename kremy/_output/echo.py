@@ -7,7 +7,7 @@ an app without verbosity, the level is 0, so a verbose message prints nothing.
 It writes only to `sys.stdout` or `sys.stderr`, looked up at each call: whatever replaces them (a test runner, and later
 the logging) sees every message.
 """
-from ._verbosity import verbosity_level
+from .._main_flags.verbosity import verbosity_level
 from typing import Literal, TextIO
 from enforced import validate
 import re

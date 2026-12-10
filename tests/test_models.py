@@ -17,7 +17,7 @@ from enforced import InvalidDataError, data_types as enforced_types
 
 from kremy import KremyDefinitionError, Main
 from kremy._help import type_wording
-from kremy._text_transform import words_of
+from kremy._values.text_transform import words_of
 from kremy.models import (
     AlphabeticStr, AlphanumericStr, AwareDatetime, DataSize, Dir, Email, Executable, ExistingDir, ExistingFile, File,
     FileOrStdin, Glob, NegativeFloat, NegativeInt, NewFile, NonEmptyStr, NonNegativeFloat, NonNegativeInt, Number,

@@ -1,12 +1,12 @@
 """
 Whether what a command returns can be printed, read from its return annotation when `Main` builds: a value whose
 text would be its repr (`-> dict[str, int]`, a class with no `__str__` of its own), or a collection holding
-collections (`-> list[list[str]]`), is refused there, with the fix. What is printed, and how, is `_wording`'s.
+collections (`-> list[list[str]]`), is refused there, with the fix. What is printed, and how, is `wording`'s.
 
 Light on purpose: every app is checked when it builds, and the wording (its `dispatch` versions) loads only when a
 result that isn't text is printed.
 """
-from ._spec import KremyDefinitionError, annotation_name, function_label
+from .._spec import KremyDefinitionError, annotation_name, function_label
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from enum import Enum
@@ -31,10 +31,11 @@ __all__ = [
     "REPR",
     "WORDED",
     "check_return",
+    "print_result",
     ]
 
 
-#* The values kremy words itself (`_wording.value_wording`'s versions): their `str()` may be a repr (`int`'s is
+#* The values kremy words itself (`wording.value_wording`'s versions): their `str()` may be a repr (`int`'s is
 #* `object`'s).
 WORDED: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum, timedelta, date, PurePath)
 #* The two refusals' fixes, the same when `Main` builds and when a command returns.
@@ -122,3 +123,23 @@ def _is_iterable_abc(cls: object) -> bool:
         isinstance(cls, type) and issubclass(cls, Iterable) and cls.__module__ == "collections.abc"
         and not issubclass(cls, Mapping) and cls is not str
         )
+
+
+def print_result(result: object, target: Callable[..., object]) -> None:
+    """
+    Print what a command returned: nothing for `None`, a `str` as it is, anything else by `wording`'s rules, a line
+    at a time (a generator's as it yields).
+
+    Raises:
+        KremyDefinitionError: A result whose text would be its repr, or a collection holding a collection.
+    """
+    if result is None:
+        return
+    if isinstance(result, str):
+        print(result)
+        return
+    from .wording import printed_lines
+
+    for line in printed_lines(result, target):
+        print(line, flush = True)
+    return

@@ -75,7 +75,7 @@ class Deploy(CommandGroup[App]):
         return f"run {tag}"
 
 code = Main(App, [Deploy])(sys.argv[1:])
-loaded = [module for module in ("rich", "kremy._help", "kremy._errors", "kremy._plugins") if module in sys.modules]
+loaded = [module for module in ("rich", "kremy._help", "kremy._errors", "kremy._app.plugins") if module in sys.modules]
 print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
 sys.exit(code)
 '''

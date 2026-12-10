@@ -1,0 +1,392 @@
+"""
+A command's own words: `scan_commandspec` reads them, a flag at a time (`read_known`), the words typed by
+place counted against the positionals.
+"""
+from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, first_with_rest
+from .words import (
+    HELP,
+    flag_spellings,
+    flag_table,
+    is_switch,
+    looks_like_flag,
+    split_flag_word,
+    switch_bundle,
+    value_word_count,
+    )
+from .meant import ONE_WORD, unknown_flag_problem, would_guess
+from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, without_trailing_underscore
+from itertools import groupby
+from typing import Final
+
+
+__all__ = [
+    "read_known",
+    "scan_commandspec",
+    ]
+
+
+def scan_commandspec(
+    spec: CommandSpec,
+    argv: list[str],
+    *,
+    elsewhere: dict[str, Flag | Positional] | None = None,
+    ) -> ScannedCommand:
+    """
+    Read a command line against a command.
+
+    Each word is one of: `--` (every word after it is a positional); `--help` or `-h` (help, at once, nothing else
+    read); a flag, `--name` or `-x`, its value after `=` or in the next word (which may not look like a flag), `_`
+    read as `-`; short switches bundled (`-lq` is `-l -q`); a negative number (`-5`), a value; anything else a
+    positional (`-` alone too). A positional typed by
+    name takes a value as a value flag does, and the words typed by place fill the positionals left, in order.
+
+    Args:
+        spec (CommandSpec): The command.
+        argv (list[str]): Its words (for a class app, those after the path).
+        elsewhere (dict[str, Flag | Positional] | None): For a class app, every flag the app declares anywhere: a
+            flag of another branch is read past by its own kind, not given up on.
+
+    Returns:
+        ScannedCommand: The positionals and flags as text, or `help = True`.
+
+    Raises:
+        UsageProblem: The line's first problem, every other one in its `also`.
+    """
+    words = list(argv)
+    #* Help anywhere before `--` wins: nothing else on the line is read.
+    help_boundary = words.index("--") if "--" in words else len(words)
+    if any(word in HELP for word in words[:help_boundary]):
+        return ScannedCommand(command_sequence = spec.command_sequence, help = True)
+
+    positionals: list[str] = []
+    flags: dict[str, FlagText] = {}
+    named_positionals: dict[str, str] = {}
+    flag_forms: dict[str, list[str]] = {}
+    table = flag_table(spec)
+    problems: list[UsageProblem] = []
+    stopped = False                                     # once reading on would be guesswork
+    only_positionals = False
+    index = 0
+    while index < len(words):
+        at = index
+        word = words[index]
+        index += 1
+        if word == "--" and not only_positionals:
+            only_positionals = True
+            continue
+        if only_positionals or not looks_like_flag(word):
+            positionals.append(word)
+            continue
+        form, value = split_flag_word(word)
+        if form in HELP:
+            #* Help typed as written was found before the loop: here it is --help_ (help, as from_ is --from), or
+            #* it has a value, which help never takes.
+            if value is None:
+                return ScannedCommand(command_sequence = spec.command_sequence, help = True)
+            problems.append(UsageProblem(
+                kind = "help_value",
+                word = word,
+                spec = spec,
+                fix = form,
+                at = at,
+                ))
+            continue
+        after = read_known(
+            spec = spec,
+            table = table,
+            word = word,
+            words = words,
+            index = index,
+            flags = flags,
+            named_positionals = named_positionals,
+            flag_forms = flag_forms,
+            problems = problems,
+            )
+        if after is not None:
+            index = after
+            continue
+        misread = unknown_flag_problem(
+            spec = spec,
+            word = word,
+            form = form,
+            table = table,
+            elsewhere = elsewhere,
+            )
+        misread.problem.at = at
+        problems.append(misread.problem)
+        if misread.problem.kind in ONE_WORD:
+            continue
+        meant = misread.meant
+        if meant is None or would_guess(
+            problem = misread.problem,
+            meant = meant,
+            form = form,
+            value = value,
+            words = words,
+            index = index,
+            elsewhere = elsewhere,
+            ):
+            #* Whether the next word is its value can't be known: stop here, never guess.
+            stopped = True
+            break
+        taken = value_word_count(meant, value, words, index)
+        if isinstance(meant, Positional) and meant in spec.positionals:
+            #* Counted as filled: its fix types it (by name, or in its place), so it is no "too few" as well.
+            named_positionals[meant.name] = words[index] if taken else (value or "")
+        index += taken
+
+    if not stopped:
+        try:
+            _check_positional_count(spec, positionals, named_positionals)
+        except UsageProblem as problem:
+            problems.append(problem)
+    if problems:
+        raise first_with_rest(problems)
+    #* Which positional each word by place filled, recorded where they are filled.
+    open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in named_positionals]
+    return ScannedCommand(
+        command_sequence = spec.command_sequence,
+        positionals = tuple(positionals),
+        flags = flags,
+        named_positionals = named_positionals,
+        placed_positionals = dict(zip(open_slots, positionals)),
+        flag_forms = flag_forms,
+        )
+
+
+def read_known(
+    spec: Node,
+    table: dict[str, Flag | Positional],
+    word: str,
+    words: list[str],
+    index: int,
+    flags: dict[str, FlagText],
+    named_positionals: dict[str, str],
+    flag_forms: dict[str, list[str]],
+    problems: list[UsageProblem],
+    ) -> int | None:
+    """
+    A flag word read, when it names something of `table` (`_read_named`) or is a bundle of its short switches
+    (`_read_bundle`); `None` when it is neither, so the caller says what is wrong with it.
+
+    Args:
+        spec (Node): What the line is read against (a problem's).
+        table (dict[str, Flag | Positional]): What can be typed by name there, by form (`flag_table`).
+        word (str): The word as typed.
+        words (list[str]): The words read.
+        index (int): The place after the word.
+        flags (dict[str, FlagText]): The flags read so far.
+        named_positionals (dict[str, str]): The positionals typed by name so far.
+        flag_forms (dict[str, list[str]]): How each was typed so far.
+        problems (list[UsageProblem]): The line's problems.
+
+    Returns:
+        int | None: The place after the flag (and its value), or `None`.
+    """
+    form, value = split_flag_word(word)
+    entry = table.get(form)
+    if entry is not None:
+        return _read_named(
+            spec = spec,
+            entry = entry,
+            word = word,
+            value = value,
+            words = words,
+            index = index,
+            flags = flags,
+            named_positionals = named_positionals,
+            flag_forms = flag_forms,
+            problems = problems,
+            )
+    if value is None and (bundle := switch_bundle(form, table)) is not None:
+        _read_bundle(
+            spec = spec,
+            bundle = bundle,
+            word = word,
+            index = index,
+            flags = flags,
+            flag_forms = flag_forms,
+            problems = problems,
+            )
+        return index                                    # a switch takes no word: the place is kept
+    return None
+
+
+def _read_named(
+    spec: Node,
+    entry: Flag | Positional,
+    word: str,
+    value: str | None,
+    words: list[str],
+    index: int,
+    flags: dict[str, FlagText],
+    named_positionals: dict[str, str],
+    flag_forms: dict[str, list[str]],
+    problems: list[UsageProblem],
+    ) -> int:
+    """
+    A word that names a flag, or a positional typed by name: a switch alone, a value after `=` or in the next word, a
+    list gathered. What it gave is added to `flags` or `named_positionals`, a problem to `problems`.
+
+    Args:
+        spec (Node): What the line is read against (a problem's).
+        entry (Flag | Positional): What the word named.
+        word (str): The word as typed.
+        value (str | None): What followed `=`, if anything.
+        words (list[str]): The words read.
+        index (int): The place after the word.
+        flags (dict[str, FlagText]): The flags read so far.
+        named_positionals (dict[str, str]): The positionals typed by name so far.
+        flag_forms (dict[str, list[str]]): How each was typed so far; this word's form is added.
+        problems (list[UsageProblem]): The line's problems.
+
+    Returns:
+        int: The place after the flag (and its value).
+    """
+    at = index - 1
+    #* A fix keeps the form typed: -v stays -v, never --verbose.
+    typed = split_flag_word(word)[0]
+    spellings = typed if typed != entry.form else flag_spellings(entry)
+    flag_forms.setdefault(entry.name, []).append(typed)
+
+    def problem(kind: ProblemKind, fix: str, typed_value: str = "") -> UsageProblem:
+        return UsageProblem(
+            kind = kind,
+            word = word,
+            spec = spec,
+            fix = fix,
+            at = at,
+            value = typed_value,
+            )
+
+    #* Typed a third time or more, it is still one mistake: reported once, at the second.
+    again = len(flag_forms[entry.name]) == 2
+    if is_switch(entry):
+        if value is not None:
+            problems.append(problem("switch_value", spellings))
+        elif entry.name in flags and again:
+            problems.append(problem("given_twice", spellings))
+        flags[entry.name] = 1 if isinstance(entry, Flag) and entry.kind == "count" else True
+        return index
+    if value is None:
+        #* The next word is the value unless it looks like a flag: --region --verbose is never region "--verbose".
+        if index == len(words) or looks_like_flag(words[index]):
+            problems.append(problem("missing_value", f"{typed}=VALUE"))
+            return index
+        value = words[index]
+        index += 1
+    if isinstance(entry, Positional):
+        if entry.name in named_positionals and again:
+            problems.append(problem("given_twice", spellings))
+        named_positionals[entry.name] = value
+    elif entry.kind == "list":
+        gathered = flags.setdefault(entry.name, [])
+        assert isinstance(gathered, list)
+        gathered.append(value)
+    elif entry.kind == "dict":
+        #* One KEY=VALUE, split at the first =: the value may hold more of them, or be empty.
+        key, equals, text = value.partition("=")
+        pairs = flags.setdefault(entry.name, {})
+        assert isinstance(pairs, dict)
+        if not equals:
+            problems.append(problem("pair_no_equals", f"{value}=VALUE", value))
+        elif not key:
+            problems.append(problem("pair_no_key", f"KEY={text}", value))
+        elif key in pairs:
+            problems.append(problem("pair_key_twice", "", key))
+        else:
+            pairs[key] = text
+    elif entry.name in flags:
+        if again:
+            problems.append(problem("given_twice", spellings))
+    else:
+        flags[entry.name] = value
+    return index
+
+
+#* The most a counted flag counts to: -vvv.
+_MOST_COUNTED: Final = 3
+
+
+def _read_bundle(
+    spec: Node,
+    bundle: list[tuple[str, Flag | Positional]],
+    word: str,
+    index: int,
+    flags: dict[str, FlagText],
+    flag_forms: dict[str, list[str]],
+    problems: list[UsageProblem],
+    ) -> None:
+    """
+    The switches of a bundled word (`-lv` is `-l -v`), each read as if typed alone, in order. A switch takes no word, so
+    the place is kept. A counted flag's letters side by side (`-vv`) are one count, up to three; the same letter
+    apart (`-vlv`) is the flag typed twice.
+
+    Args:
+        spec (Node): What the line is read against (a problem's).
+        bundle (list[tuple[str, Flag | Positional]]): Each letter of the word, with its switch.
+        word (str): The word as typed.
+        index (int): The place after the word.
+        flags (dict[str, FlagText]): The flags read so far.
+        flag_forms (dict[str, list[str]]): How each was typed so far.
+        problems (list[UsageProblem]): The line's problems.
+    """
+    for letter, run in groupby(bundle, key = lambda item: item[0]):
+        switches = list(run)
+        entry = switches[0][1]
+        counted = isinstance(entry, Flag) and entry.kind == "count"
+        #* A run of a plain switch is the switch typed again and again; a counted flag's run is read once.
+        for _ in range(1 if counted else len(switches)):
+            _read_named(
+                spec = spec,
+                entry = entry,
+                word = f"-{letter}",
+                value = None,
+                words = [],
+                index = index,
+                flags = flags,
+                named_positionals = {},
+                flag_forms = flag_forms,
+                problems = problems,
+                )
+        if not counted or len(switches) == 1:
+            continue
+        assert isinstance(entry, Flag)
+        if len(switches) > _MOST_COUNTED:
+            capped = word.replace(letter * len(switches), letter * _MOST_COUNTED)
+            problems.append(UsageProblem(
+                kind = "count_too_high",
+                word = word,
+                spec = spec,
+                fix = capped,
+                at = index - 1,
+                value = letter,
+                ))
+        flags[entry.name] = min(len(switches), _MOST_COUNTED)
+
+
+def _check_positional_count(
+    spec: CommandSpec,
+    positionals: list[str],
+    named_positionals: dict[str, str],
+    ) -> None:
+    """
+    Refuse too few or too many words typed by place. They fill the positionals not typed by name, in order (Python
+    puts the required ones first); the rest go to `*args`, if there is one.
+
+    Raises:
+        UsageProblem: `too_few` (its fix the missing ones as the help names them, `<name> <times>`), or `too_many`
+            (at the first extra word).
+    """
+    fixed = [positional for positional in spec.positionals if not positional.variadic]
+    variadic = len(fixed) < len(spec.positionals)
+    open_slots = [positional for positional in fixed if positional.name not in named_positionals]
+    required = sum(positional.default is REQUIRED for positional in open_slots)
+    if len(positionals) < required:
+        missing = " ".join(
+            f"<{without_trailing_underscore(positional.name)}>" for positional in open_slots[len(positionals):required]
+            )
+        raise UsageProblem("too_few", "", spec, fix = missing)
+    if not variadic and len(positionals) > len(open_slots):
+        raise UsageProblem("too_many", positionals[len(open_slots)], spec)
+    return

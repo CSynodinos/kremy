@@ -8,7 +8,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy import verbosity_level
-from kremy._verbosity import restore, set_level
+from kremy._main_flags.verbosity import restore, set_level
 from kremy.testing import Runner
 
 

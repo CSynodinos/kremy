@@ -141,7 +141,10 @@ def test_a_short_name_v_is_refused() -> None:
 def test_a_positional_named_v_is_refused() -> None:
     def tool(v: int) -> None: ...
 
-    assert "v would be typed --verbose or -v" in _refused(tool)
+    assert _refused(tool) == (
+        "tool: v would be typed --verbose or -v, which kremy keeps for verbosity (Main(..., verbosity = True)). "
+        "Rename it, or leave verbosity off"
+        )
 
 
 def test_the_apps_own_verbose_flag_is_refused() -> None:
@@ -150,7 +153,10 @@ def test_the_apps_own_verbose_flag_is_refused() -> None:
 
         def ping(self) -> None: ...
 
-    assert "verbose would be typed --verbose or -v" in _refused(Loud)
+    assert _refused(Loud) == (
+        "Loud: verbose would be typed --verbose or -v, which kremy keeps for verbosity (Main(..., verbosity = True)). "
+        "Rename it, or leave verbosity off"
+        )
 
 
 def test_a_group_s_flag_named_verbose_is_refused() -> None:
@@ -159,7 +165,10 @@ def test_a_group_s_flag_named_verbose_is_refused() -> None:
 
         def run(self) -> None: ...
 
-    assert "verbose would be typed --verbose or -v" in _refused(App, [Tidy])
+    assert _refused(App, [Tidy]) == (
+        "Tidy: verbose would be typed --verbose or -v, which kremy keeps for verbosity (Main(..., verbosity = True)). "
+        "Rename it, or leave verbosity off"
+        )
 
 
 def test_a_command_named_verbose_is_refused() -> None:
@@ -176,7 +185,10 @@ def test_a_group_named_verbose_is_refused() -> None:
     class Verbose(CommandGroup[App]):
         def run(self) -> None: ...
 
-    assert "a command named verbose clashes" in _refused(App, [Verbose])
+    assert _refused(App, [Verbose]) == (
+        "Verbose: a group named verbose clashes with --verbose, which kremy keeps for verbosity "
+        "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
+        )
 
 
 def test_with_verbosity_off_nothing_is_reserved() -> None:
@@ -184,3 +196,9 @@ def test_with_verbosity_off_nothing_is_reserved() -> None:
         return str(verbose)
 
     assert Runner(Main(tool), program = "app").invoke("--verbose").stdout == "True\n"
+
+
+def test_a_flag_typed_again_and_again_is_one_mistake() -> None:
+    result = function_app.invoke("-v -v -v -v")
+    errors = [line for line in result.stderr.splitlines() if line.startswith("error:")]
+    assert (result.exit_code, errors) == (2, ["error: -v is given twice: type it once, as -vv to count two"])

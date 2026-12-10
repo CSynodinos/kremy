@@ -257,9 +257,11 @@ def test_a_plugin_s_short_name_clashes_with_the_apps() -> None:
     class Build(Command[Global]):
         def __call__(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(Global, plugins = [Plugin(name = "build", distribution = "mycli_build", loaded = Build)])
-    assert str(caught.value) == "-q is declared by Global and by Build.__call__. Rename one of them"
+    spec = build_app_spec(Global, plugins = [Plugin(name = "build", distribution = "mycli_build", loaded = Build)])
+    assert list(spec.commands) == ["ping"]
+    assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [
+        ("build", '-q is declared by Global and by Build.__call__. Rename one of them'),
+        ]
 
 
 def test_the_same_short_name_in_branches_that_never_meet_is_fine() -> None:
@@ -328,3 +330,12 @@ def test_three_levels_sharing_a_short_name_are_all_named() -> None:
     assert refused(lambda: Main(Global, [Mid])) == (
         "-q is declared by Global, by Mid and by Mid.run. Rename them, so each form is typed once"
         )
+
+
+def test_a_one_letter_name_given_its_own_letter_is_typed_one_way() -> None:
+    def tool(*, n: Annotated[bool, flag(short = "n")] = False) -> str:
+        return str(n)
+
+    cli = Main(tool)
+    assert run(cli, ["-n"]) == (0, "True\n", "")
+    assert [row.name for row in get_help_display(get_function_spec(tool), program = "app").flags] == ["-n"]

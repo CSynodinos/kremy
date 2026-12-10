@@ -7,19 +7,20 @@ from typing import Annotated
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
-from kremy._verbosity import level, restore, set_level
+from kremy import verbosity_level
+from kremy._verbosity import restore, set_level
 from kremy.testing import Runner
 
 
 def greet(name: str = "world", *, loud: Annotated[bool, flag(short = "l")] = False) -> str:
-    return f"{name} {loud} {level()}"
+    return f"{name} {loud} {verbosity_level()}"
 
 
 class App(BaseApp):
     loud: bool = flag(default = False, short = "l")
 
     def ping(self) -> str:
-        return f"{self.kremy.verbose} {level()}"
+        return f"{self.kremy.verbose} {verbosity_level()}"
 
 
 class Deploy(CommandGroup[App]):
@@ -61,11 +62,11 @@ def test_a_class_app_reads_the_level(argv: str, printed: str) -> None:
 
 
 def test_the_level_is_put_back_when_the_run_ends() -> None:
-    assert level() == 0
+    assert verbosity_level() == 0
     _out(function_app, "-vvv")
-    assert level() == 0
+    assert verbosity_level() == 0
     assert function_app.invoke("-vvv --nope").exit_code == 2
-    assert level() == 0
+    assert verbosity_level() == 0
 
 
 def test_the_level_is_put_back_when_the_command_raises() -> None:
@@ -73,14 +74,14 @@ def test_the_level_is_put_back_when_the_command_raises() -> None:
         raise RuntimeError("no")
 
     assert Runner(Main(boom, verbosity = True), program = "app").invoke("-vv").exit_code == 1
-    assert level() == 0
+    assert verbosity_level() == 0
 
 
 def test_a_run_gives_back_the_level_it_found() -> None:
     previous = set_level(2)
     try:
         _out(function_app, "-vvv")
-        assert level() == 2
+        assert verbosity_level() == 2
     finally:
         restore(previous)
 

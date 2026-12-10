@@ -135,7 +135,7 @@ def test_only_typed_flags_are_in_scanned() -> None:
         (["v1", "-from_=x"], "dash_count", "-from_=x", "--from=x or --from_=x"),
         (["v1", "-dry_run=yes"], "dash_count", "-dry_run=yes", "--dry-run or --dry_run"),
         (["v1", "--q=1"], "dash_count", "--q=1", "-q"),
-        (["v1", "-qn"], "bundled", "-qn", "-q -n"),
+        (["v1", "-qn"], "bundled_value", "-qn", "-q -n"),
         (["v1", "-n3"], "glued_value", "-n3", "-n 3"),
         #* the glued value as typed: its _ kept, = when it starts with a dash
         (["v1", "-nmy_file"], "glued_value", "-nmy_file", "-n my_file"),
@@ -163,11 +163,14 @@ def test_problem(argv: list[str], kind: str, word: str, fix: str) -> None:
 
 
 def test_bundled_switches() -> None:
-    def tool(*, v: bool = False, q: bool = False) -> None: ...
+    def tool(*, v: bool = False, q: bool = False, n: int = 0) -> None: ...
 
+    spec = get_function_spec(tool)
+    assert scan_commandspec(spec, ["-vq"]).flags == {"v": True, "q": True}
+    assert scan_commandspec(spec, ["-qv"]).flags == {"q": True, "v": True}
     with pytest.raises(UsageProblem) as caught:
-        scan_commandspec(get_function_spec(tool), ["-vq"])
-    assert (caught.value.kind, caught.value.fix) == ("bundled", "-v -q")
+        scan_commandspec(spec, ["-vq", "-v"])
+    assert (caught.value.kind, caught.value.word) == ("given_twice", "-v")
 
 
 def test_first_problem_stops_the_scan() -> None:

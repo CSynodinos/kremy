@@ -8,7 +8,7 @@ is: a class, or a factory of one, called once.
 An app names its plugins' group by its name alone: `class App(BaseApp, plugins = "mycli")` reads `mycli.plugins`; an
 app that names none reads no entry points, and never imports this module.
 """
-from ._app import Plugin
+from .build import Plugin
 from dataclasses import replace
 from importlib.metadata import EntryPoint, entry_points
 

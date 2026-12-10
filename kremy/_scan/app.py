@@ -1,0 +1,333 @@
+"""
+A class app's line: the app's flags before the path, the path to a command (a misplaced flag read past, a misspelled
+name read on as the closest), then the command's own words, and the flags typed before the path joined with them.
+"""
+from .problems import FlagText, ScannedCommand, UsageProblem, first_with_rest
+from .words import HELP, VERSION, flag_spellings, flag_table, looks_like_flag, split_flag_word
+from .meant import closest_name
+from .command import read_known, scan_commandspec
+from .misplaced import read_past_misplaced
+from .tree import broken_plugin, every_entry, help_path, owners_of, plugin_on_path
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, command_key, forms_of
+from dataclasses import replace
+
+
+__all__ = [
+    "scan_app",
+    ]
+
+
+def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
+    """
+    Read a class app's command line: the app's flags before the path, the path to a command, then the command's own
+    words (`scan_commandspec`, with every flag of its path).
+
+    The path comes first, nothing between its words; every flag after the command, in any order; the app's flags may
+    also come before the path (given before and after, one is given twice, a list's gathered in order). `--help`
+    anywhere before `--` is the help of the path typed so far.
+
+    Args:
+        app (AppSpec): The app, as `Main` put it together.
+        argv (list[str]): The words after the program's name.
+
+    Returns:
+        ScannedCommand: Its `command_sequence` the path read (to a command, or as far as it went for help).
+
+    Raises:
+        UsageProblem: The line's first problem, every other one in its `also`.
+    """
+    words = list(argv)
+    end = words.index("--") if "--" in words else len(words)
+    if (version := _ask_plugin_version(app, words[:end])) is not None:
+        return version
+    if any(word in HELP for word in words[:end]):
+        return ScannedCommand(command_sequence = help_path(app, words[:end]), help = True)
+
+    problems: list[UsageProblem] = []
+    entries = every_entry(app)
+    before: dict[str, FlagText] = {}
+    before_flag_forms: dict[str, list[str]] = {}
+    index = _read_flags_before_path(
+        app = app,
+        words = words,
+        entries = entries,
+        before = before,
+        before_flag_forms = before_flag_forms,
+        problems = problems,
+        )
+    command, index = _read_path(
+        app = app,
+        words = words,
+        index = index,
+        entries = entries,
+        problems = problems,
+        )
+    scanned_words = _read_command_words(
+        app = app,
+        command = command,
+        words = words,
+        index = index,
+        entries = entries,
+        problems = problems,
+        )
+    flags = _with_flags_before_path(
+        app = app,
+        command = command,
+        words = words,
+        index = index,
+        end = end,
+        before = before,
+        after = scanned_words.flags,
+        problems = problems,
+        )
+    if problems:
+        raise first_with_rest(problems)
+    #* In the order typed: before the path, then after the command (a list's items are gathered so).
+    flag_forms = {
+        name: [*before_flag_forms.get(name, []), *scanned_words.flag_forms.get(name, [])]
+        for name in (*before_flag_forms, *scanned_words.flag_forms)
+        }
+    return replace(scanned_words, flags = flags, flag_forms = flag_forms)
+
+
+def _ask_plugin_version(app: AppSpec, words: list[str]) -> ScannedCommand | None:
+    """
+    Retrieves the plugin version if `--version` is asked for a plugin's path.
+    Returns `None` if not asked for or the plugin has no version.
+
+    Raises:
+        UsageProblem: `--version=x`: it takes no value, as `--help` takes none.
+    """
+    if not app.plugin_versions:
+        return None
+    asked = next((word for word in words if word in HELP or word == VERSION or word.startswith(f"{VERSION}=")), None)
+    if asked is None or asked in HELP:
+        return None
+    plugin = plugin_on_path(app, words)
+    if plugin not in app.plugin_versions:
+        return None
+    if asked != VERSION:
+        raise UsageProblem("help_value", asked, app, fix = VERSION, at = words.index(asked))
+    return ScannedCommand(command_sequence = help_path(app, words), version = app.plugin_versions[plugin])
+
+
+def _read_flags_before_path(
+    app: AppSpec,
+    words: list[str],
+    entries: dict[str, Flag | Positional],
+    before: dict[str, FlagText],
+    before_flag_forms: dict[str, list[str]],
+    problems: list[UsageProblem],
+    ) -> int:
+    """
+    The app's flags before the path (only they can be there: only they mean one thing everywhere), added to `before`,
+    how each was typed to `before_flag_forms`.
+
+    Returns:
+        int: Where the path starts.
+
+    Raises:
+        UsageProblem: Every problem so far, at a flag that is nobody's.
+    """
+    table = flag_table(app)
+    index = 0
+    while index < len(words) and words[index] != "--" and looks_like_flag(words[index]):
+        word = words[index]
+        form = split_flag_word(word)[0]
+        if form in HELP:
+            #* Help alone was found before: this one has a value.
+            problems.append(UsageProblem(
+                kind = "help_value",
+                word = word,
+                spec = app,
+                fix = form,
+                at = index,
+                ))
+            index += 1
+            continue
+        #* One of the app's flags, or a bundle of its switches (-lq), as after the command.
+        after = read_known(
+            spec = app,
+            table = table,
+            word = word,
+            words = words,
+            index = index + 1,
+            flags = before,
+            named_positionals = {},
+            flag_forms = before_flag_forms,
+            problems = problems,
+            )
+        if after is not None:
+            index = after
+            continue
+        index = read_past_misplaced(
+            app = app,
+            node = app,
+            words = words,
+            index = index,
+            entries = entries,
+            problems = problems,
+            )
+    return index
+
+
+def _read_path(
+    app: AppSpec,
+    words: list[str],
+    index: int,
+    entries: dict[str, Flag | Positional],
+    problems: list[UsageProblem],
+    ) -> tuple[CommandSpec, int]:
+    """
+    The path, a word at a time, to a command; a misspelled name with a close one is read on as that one.
+
+    Returns:
+        tuple[CommandSpec, int]: The command, and where its own words start.
+
+    Raises:
+        UsageProblem: Every problem so far, where the path can't go on.
+    """
+    node: AppSpec | GroupSpec = app
+    while True:
+        if index == len(words) or words[index] == "--":
+            problems.append(UsageProblem(
+                kind = "missing_command",
+                word = "",
+                spec = node,
+                fix = f"<{'|'.join(node.commands)}>",
+                at = index,
+                ))
+            raise first_with_rest(problems)
+        word = words[index]
+        if looks_like_flag(word):
+            index = read_past_misplaced(
+                app = app,
+                node = node,
+                words = words,
+                index = index,
+                entries = entries,
+                problems = problems,
+                )
+            continue
+        found = node.commands.get(command_key(word))
+        if found is None:
+            if word in node.private:
+                problems.append(UsageProblem("private_command", word, node, at = index))
+                raise first_with_rest(problems)
+            if (broken := broken_plugin(node, word)) is not None:
+                problems.append(UsageProblem("broken_plugin", word, node, fix = broken, at = index))
+                raise first_with_rest(problems)
+            close = closest_name(command_key(word), node.commands)
+            problems.append(UsageProblem(
+                kind = "unknown_command",
+                word = word,
+                spec = node,
+                fix = close,
+                at = index,
+                ))
+            if not close:
+                raise first_with_rest(problems)
+            found = node.commands[close]
+        index += 1
+        if isinstance(found, CommandSpec):
+            return found, index
+        node = found
+
+
+def _read_command_words(
+    app: AppSpec,
+    command: CommandSpec,
+    words: list[str],
+    index: int,
+    entries: dict[str, Flag | Positional],
+    problems: list[UsageProblem],
+    ) -> ScannedCommand:
+    """
+    The command's own words, from `index`, every flag of its path among them; a flag of another branch is worded as
+    such (`foreign_flag`).
+
+    Raises:
+        UsageProblem: Every problem of the line, when the command's words have any.
+    """
+    try:
+        return scan_commandspec(command, words[index:], elsewhere = entries)
+    except UsageProblem as first:
+        for problem in (first, *first.also):
+            if problem.kind == "unknown_flag" and (owners := owners_of(app, command, problem.word)):
+                problem = UsageProblem(
+                    kind = "foreign_flag",
+                    word = problem.word,
+                    spec = command,
+                    owners = owners,
+                    at = problem.at,
+                    )
+            problem.start = index
+            if problem.at >= 0:
+                problem.at += index                         # from the command's words to the whole line's
+            problems.append(problem)
+        raise first_with_rest(problems)
+
+
+def _with_flags_before_path(
+    app: AppSpec,
+    command: CommandSpec,
+    words: list[str],
+    index: int,
+    end: int,
+    before: dict[str, FlagText],
+    after: dict[str, FlagText],
+    problems: list[UsageProblem],
+    ) -> dict[str, FlagText]:
+    """
+    The command's flags with the app's typed before the path: a list's or a dict's gathered in the order typed, any other given
+    on both sides a `given_twice` problem (at its word after the command).
+
+    Args:
+        app (AppSpec): The app.
+        command (CommandSpec): The command.
+        words (list[str]): The line.
+        index (int): Where the command's own words start.
+        end (int): Where `--` is, or the line's end.
+        before (dict[str, FlagText]): The flags typed before the path.
+        after (dict[str, FlagText]): The flags typed after the command.
+        problems (list[UsageProblem]): The line's problems.
+    """
+    flags = dict(after)
+    for name, text in before.items():
+        typed_after = flags.get(name)
+        if typed_after is None:
+            flags[name] = text
+        elif isinstance(text, list) and isinstance(typed_after, list):
+            flags[name] = [*text, *typed_after]
+        elif isinstance(text, dict) and isinstance(typed_after, dict):
+            twice = next((key for key in text if key in typed_after), None)
+            flags[name] = {**text, **typed_after}
+            if twice is not None:
+                flag = next(entry for entry in app.flags if entry.name == name)
+                again = next(
+                    position for position in range(index, end)
+                    if looks_like_flag(words[position]) and split_flag_word(words[position])[0] in forms_of(flag)
+                    )
+                problems.append(UsageProblem(
+                    kind = "pair_key_twice",
+                    word = words[again],
+                    spec = command,
+                    at = again,
+                    start = index,
+                    value = twice,
+                    ))
+        else:
+            flag = next(entry for entry in app.flags if entry.name == name)
+            again = next(
+                position for position in range(index, end)
+                if looks_like_flag(words[position]) and split_flag_word(words[position])[0] in forms_of(flag)
+                )
+            problems.append(UsageProblem(
+                kind = "given_twice",
+                word = words[again],
+                spec = command,
+                fix = flag_spellings(flag),
+                at = again,
+                start = index,
+                ))
+    return flags

@@ -1,20 +1,12 @@
 """
 Verbosity: the level of a run (`-v`, `-vv`, `-vvv`), and the flag `Main(..., verbosity = True)` gives an app.
 
-The level is one module-level number, set when a run has read its command line and put back when the run ends, so
+The level is a context variable (so each thread, and each asyncio task, has its own), set when a run has read its command line and put back when the run ends, so
 anything printing a verbose message (`echo`) reads it without knowing the app. The flag is kremy's: added to the specs
 the scanner and the help read, never to those a command is bound with, so no command takes it as a parameter.
 """
-from ._spec import (
-    AppSpec,
-    CommandSpec,
-    Flag,
-    GroupSpec,
-    KremyDefinitionError,
-    LayerSpec,
-    Positional,
-    function_label,
-    )
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, KremyDefinitionError, LayerSpec, Positional, function_label
+from contextvars import ContextVar
 from dataclasses import replace
 from typing import Final
 
@@ -28,7 +20,7 @@ MOST_VERBOSE: Final = 3
 
 _FLAG_DOC: Final = "Print more: -v, -vv, -vvv or --verbose, each one more."
 
-_level: int = 0
+_level: ContextVar[int] = ContextVar("kremy_verbosity_level", default = 0)
 
 
 def verbosity_level() -> int:
@@ -38,26 +30,25 @@ def verbosity_level() -> int:
     For what `echo` doesn't do, such as writing more to a file of your own at `-vv`:
     `if verbosity_level() >= 2: report.write(...)`.
 
-    It is one number for the process, set for the run in progress: runs in threads at the same time share it, and a
-    run inside a run gives it back as it found it.
+    It belongs to the thread (or asyncio task) that runs the app: runs in threads at the same time each have their
+    own, and a run inside a run gives it back as it found it.
 
     Returns:
         int: The level the user typed: `-v` 1, `-vv` 2, `-vvv` 3, `--verbose` 1.
     """
-    return _level
+    return _level.get()
 
 
 def set_level(new: int) -> int:
     """Set the level of the run in progress, and give the one it replaces, for `restore`."""
-    global _level
-    previous, _level = _level, new
+    previous = _level.get()
+    _level.set(new)
     return previous
 
 
 def restore(previous: int) -> None:
     """Put back the level `set_level` replaced: a run that ends never leaves its own for the next."""
-    global _level
-    _level = previous
+    _level.set(previous)
 
 
 def _verbose_flag(of_class: type | None) -> Flag:

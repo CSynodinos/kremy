@@ -1,0 +1,202 @@
+"""
+A usage problem worded: its sentence by its kind (`--lod is not a flag of greet.py`), and its fix as a whole command
+line (`fixes`).
+"""
+from .displays import ErrorLine, RunContext
+from .fixes import (
+    Edit,
+    Fix,
+    Placeholder,
+    apply_edits,
+    positional_in_place,
+    reads_clean,
+    replace_value,
+    replace_word,
+    shell_line,
+    )
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, flag_form, listed, without_trailing_underscore
+from .._scan import UsageProblem, flag_table, is_switch, split_flag_word
+from .._help import named_aliases, type_wording
+from .._run.program import program_word
+
+
+__all__ = [
+    "usage_problem_line",
+    "word_problem",
+    ]
+
+
+def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
+    """
+    A usage problem worded (`--lod is not a flag of greet.py`), with its fix as a whole command line: the line typed,
+    its word replaced (a value typed after `=` kept); a placeholder where the value is the user's to choose
+    (`<name>`). None where which one was meant is the user's to say (`given_twice`), and none that would not read
+    clean.
+    """
+    text, fix = word_problem(problem, ctx)
+    if fix.whole_line is not None:
+        words: list[str] | None = list(fix.whole_line)
+    else:
+        words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
+    if words is None or not reads_clean(ctx, words):
+        return ErrorLine(text)
+    return ErrorLine(text, shell_line(ctx, words), shell_line(ctx, list(ctx.argv)))
+
+
+def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
+    """A usage problem's sentence, by its kind, and its fix."""
+    spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
+    command = _command_name(ctx, spec)
+    form = split_flag_word(word)[0] if word.startswith("-") else word
+    shown = _typed_form(word) if word.startswith("-") else word      # a sentence's: `--_version`, never `---version`
+    match problem.kind:
+        case "unknown_flag":
+            text = f"{shown} is not a flag of {command}"
+            if not fix:
+                return text, Fix()
+            #* No "did you mean": the fix line names the flag, and it is the line that is copied.
+            return text, replace_word(problem, ctx, _keep_value(spec, word, _first_spelling(fix)))
+        case "negated_switch":
+            #* --no-verbose for the switch --verbose: the word is left out, never turned into its opposite.
+            return f"{fix} is a switch, off unless typed: leave it out", replace_word(problem, ctx)
+        case "dash_count":
+            spelling = _first_spelling(fix)
+            one_letter = not spelling.startswith("--")
+            rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
+            return f"{shown} {rule}", replace_word(problem, ctx, spelling)
+        case "bundled_value":
+            #* -qn 3: the switches are words of their own, and the value flag keeps the value after it.
+            text = f"{word}: -{word[-1]} takes a value, so it is a word of its own"
+            return text, replace_word(problem, ctx, *fix.split())
+        case "glued_value":
+            #* The value as typed, one word, even with spaces in it: never split again.
+            flag_word, _, value = fix.partition(" ")
+            replacement = (flag_word, value) if value else (flag_word,)
+            return f"{word}: a flag's value is a word of its own", replace_word(problem, ctx, *replacement)
+        case "switch_value":
+            return (
+                f"{shown} is a switch: typing it sets it, so it takes no value",
+                replace_word(problem, ctx, _first_spelling(fix)),
+                )
+        case "help_value":
+            return f"{shown} takes no value", replace_word(problem, ctx, form)
+        case "missing_value":
+            entry = flag_table(spec).get(form)
+            aliases = named_aliases(spec)
+            kind = type_wording(entry.annotation, short = True, aliases = aliases) if entry else "value"
+            return f"{shown} needs a value", replace_word(problem, ctx, word, Placeholder(f"<{kind}>"))
+        case "count_too_high":
+            #* -lvvvv: the run of one letter is cut to three; the rest of the word stays.
+            return f"{word}: -{problem.value} counts to three at most", replace_word(problem, ctx, fix)
+        case "given_twice":
+            entry = flag_table(spec).get(form)
+            if isinstance(entry, Flag) and entry.kind == "count" and entry.short:
+                return f"{shown} is given twice: type it once, as -{entry.short * 2} to count two", Fix()
+            return f"{shown} is given twice: type it once", Fix()
+        case "pair_no_equals":
+            return (
+                f'{shown} needs KEY=VALUE: "{problem.value}" has no =',
+                replace_value(problem, ctx, f"{problem.value}=VALUE"),
+                )
+        case "pair_no_key":
+            return (
+                f'{shown} needs a key before the =: "{problem.value}"',
+                replace_value(problem, ctx, f"KEY{problem.value}"),
+                )
+        case "pair_key_twice":
+            return f"{shown} gives {problem.value} twice: type it once", Fix()
+        case "too_few":
+            missing = fix.split()
+            return f"{command} needs {listed(missing)}", Fix((Edit(len(ctx.argv), 0, tuple(map(Placeholder, missing))),))
+        case "too_many":
+            fixed_positionals = [p for p in spec.positionals if not p.variadic]
+            if not fixed_positionals:
+                return f"{command} takes no positional arguments: {word} is one too many", Fix()
+            names = ", ".join(f"<{without_trailing_underscore(p.name)}>" for p in fixed_positionals)
+            plural = "argument" if len(fixed_positionals) == 1 else "arguments"
+            takes = f"takes at most {len(fixed_positionals)} positional {plural} ({names})"
+            return f"{command} {takes}: {word} is one too many", Fix()
+        case "positional_as_flag":
+            #* As the scanner found it: the name typed, with either number of dashes, is a positional's.
+            assert isinstance(spec, CommandSpec)
+            typed_name = form.lstrip("-")
+            positional = next(p for p in spec.positionals if flag_form(p.name).lstrip("-") == typed_name)
+            return (
+                f"{without_trailing_underscore(positional.name)} is typed by place, never by name",
+                Fix(whole_line = tuple(positional_in_place(
+                    ctx = ctx,
+                    spec = spec,
+                    word = word,
+                    positional = positional,
+                    start = start,
+                    ))),
+                )
+        case "flag_too_early":
+            #* The flag (and its value) moved after the command, before any `--`: two edits, so it can be made with
+            #* others; a problem made by hand has only the scanner's line.
+            if problem.moved <= 0:
+                return f"{shown} must come after the command", Fix(whole_line = problem.line)
+            at = problem.at
+            end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
+            moved = tuple(ctx.argv[at:at + problem.moved])
+            edits = (Edit(at, problem.moved), Edit(end, 0, moved, last = True))
+            return f"{shown} must come after the command", Fix(edits)
+        case "foreign_flag":
+            #* Which command was meant is the user's to say: no fix line.
+            owners = listed([_command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
+            return f"{shown} is a flag of {owners}, not of {command}", Fix()
+        case "unknown_command":
+            text = f'"{word}" is not a command of {command}'
+            return text, (Fix((Edit(problem.at, 1, (fix,)),)) if fix else Fix())
+        case "broken_plugin":
+            #* Disabled, so nothing to type instead: the sentence (the scanner's) ends with what to fix.
+            return fix, Fix()
+        case "missing_command":
+            #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
+            names = ", ".join(spec.commands) if isinstance(spec, AppSpec | GroupSpec) else ""
+            if not names:
+                #* An app made only of plugins, every one disabled: nothing to choose from, and the help says why.
+                return f"{command} has no command to run: every plugin is broken and disabled. See {command} --help", Fix()
+            return f"{command} needs a command: {names}", Fix((Edit(problem.at, 0, (Placeholder(fix),)),))
+        case "private_command":
+            return f'"{word}" is a private method of {command}: it can\'t be run from the command line', Fix()
+
+
+def _typed_form(word: str) -> str:
+    """
+    A flag word as a sentence shows it: its form (`--dry_rnu` is `--dry-rnu`, a value after `=` left out); a name
+    that starts with `_` as typed (`--_version`), since its form would add a dash (`---version`).
+    """
+    dashes = "--" if word.startswith("--") else "-"
+    if word[len(dashes):].startswith("_"):
+        return word.partition("=")[0]
+    return split_flag_word(word)[0]
+
+
+def _command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
+    """
+    The command as a sentence names it: the program's file name alone (`greet.py` for `python3 examples/greet.py`);
+    for a group or a command of a class app, with its path, quoted (`"mycli deploy run"`).
+
+    Args:
+        ctx (RunContext): The run.
+        spec (Node | None): What the line reached (its path).
+        path (tuple[str, ...] | None): A path given instead of `spec`.
+    """
+    name = program_word(ctx.program)
+    words = path if path is not None else (spec.command_sequence if spec is not None else ())
+    return f'"{name} {" ".join(words)}"' if words else name
+
+
+def _first_spelling(fix: str) -> str:
+    """The first of a fix's spellings (`--dry-run` of `--dry-run or --dry_run`): the one a fix line writes."""
+    return fix.split(" or ")[0]
+
+
+def _keep_value(spec: Node, word: str, spelling: str) -> str:
+    """A flag's spelling with the value typed after `=` kept (`--regoin=eu` is `--region=eu`), unless it is a switch."""
+    _, equals, value = word.partition("=")
+    entry = flag_table(spec).get(spelling)
+    if not equals or entry is None or is_switch(entry):
+        return spelling
+    return f"{spelling}={value}"

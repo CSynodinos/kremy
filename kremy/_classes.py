@@ -3,7 +3,7 @@ The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup[ParentT]`
 
 A class derived from one of them is a standard dataclass (the app's and a group's annotated attributes are their
 flags, all keyword-only; a `Command` takes its inputs in `__call__`), on an `enforced.Enforced` base, so that what Python hands it (built directly, assigned in a command) is checked as
-well. The command line is not read here: `Main` describes the classes (`_app.py`), and the binder checks what was
+well. The command line is not read here: `Main` describes the classes (`_app`), and the binder checks what was
 typed. `Enforced`'s options are fixed once on kremy's base and are not kremy's API: a class keyword of enforced's on
 an app is refused.
 
@@ -11,7 +11,7 @@ At run time kremy hands each object it makes one thing, under the one name it re
 is the app, for the app itself as for a group or a command class.
 """
 from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
-from ._verbosity import verbosity_level
+from ._main_flags.verbosity import verbosity_level
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, field
 from typing import Any, Final, Never, Self, dataclass_transform, overload

@@ -7,8 +7,8 @@ command itself afterwards, so an `InvalidDataError` raised inside the app's own 
 command line. Every value problem is reported at once, in terms of what the user typed. A default its annotation
 refuses is the developer's mistake: a `KremyDefinitionError`.
 """
-from ._scan import FlagText, ScannedCommand
-from ._spec import (
+from .._scan import FlagText, ScannedCommand
+from .._spec import (
     UNANNOTATED,
     LayerSpec,
     CommandSpec,
@@ -280,7 +280,7 @@ def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) 
         has_self (bool): The target takes `self` first: a stand-in (`None`) is given for it, and not checked.
     """
     #* A list flag's texts are a list: enforced converts it to the list, set or tuple the flag is annotated as. Only
-    #* the command's own: a class's flags are checked for its object (`_validate_layer`).
+    #* the command's own: a class's flags are checked for its object (`_validation_layer`).
     own = {flag.name for flag in _own_flags(spec)}
     kwargs: dict[str, object] = {
         name: _copied(text) for name, text in scanned.flags.items() if name in own

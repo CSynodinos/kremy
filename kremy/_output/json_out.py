@@ -5,7 +5,7 @@ The only way a command prints a `dict` (or a dataclass, or anything else whose t
 returned as it is stays refused, its fix naming `JsonOut`. The text is made when the `JsonOut` is, so a value JSON
 can't hold fails at the app's own line (`return JsonOut(data)`, a generator's `yield`), refused as the app's bug.
 """
-from ._spec import KremyDefinitionError
+from .._spec import KremyDefinitionError
 from enforced import validate, to_json
 from pathlib import Path
 from typing import Final

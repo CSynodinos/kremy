@@ -5,15 +5,10 @@ and what a command returns, printed.
 What a command returns is printed by one rule: nothing for `None`, a `str` as it is, a value kremy words (a number,
 a path, an `Enum`, a duration, a date) worded so, a list, tuple, set or generator one item per line (a generator's
 as they come), anything else by its own `__str__`. A value whose text would be its repr is refused, with the fix,
-when it is returned (`_returns` refuses it when `Main` builds, where the return annotation says so).
+when it is returned (`returns` refuses it when `Main` builds, where the return annotation says so).
 """
-from ._returns import NO_LINE, REPR, WORDED
-from ._spec import (
-    REQUIRED,
-    KremyDefinitionError,
-    describe_object,
-    function_label,
-    )
+from .returns import NO_LINE, REPR, WORDED
+from .._spec import REQUIRED, KremyDefinitionError, describe_object, function_label
 from collections.abc import Callable, Iterable, Iterator
 from datetime import date, datetime, timedelta
 from enum import Enum

@@ -14,8 +14,8 @@ from kremy.testing import Runner
 from kremy._app import Plugin, build_app_spec
 from kremy._help import get_help_display
 from kremy._spec import GroupSpec
-import kremy._plugins as plugins_module
-from kremy._plugins import load_plugins
+import kremy._app.plugins as plugins_module
+from kremy._app.plugins import load_plugins
 
 
 class App(BaseApp):

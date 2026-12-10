@@ -1,8 +1,9 @@
 """
-`kremy._entrypoint`: `Main` builds a function app and runs one command line.
+`kremy._run.main`: `Main` builds a function app and runs one command line.
 
 End to end through `cli([...])`, stdout and stderr captured. For a wrong command line, only its exit code and that
-something was written are checked here; what is written is `test_errors.py`'s.
+something was written are checked here; what is written is `test_errors.py`'s and
+`test_errors_values.py`'s.
 """
 import functools
 from typing import Any
@@ -15,7 +16,8 @@ from enforced import InvalidDataError
 
 import kremy
 from kremy import Main
-from kremy._entrypoint import EXIT_DEFINITION, EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE, program_name
+from kremy._run.main import EXIT_DEFINITION, EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE
+from kremy._run.program import program_name
 from kremy._spec import KremyDefinitionError
 
 

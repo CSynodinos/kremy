@@ -13,7 +13,7 @@ numbers and text (`PositiveInt`, `Probability`, `NonEmptyStr`, ...).
     >>> from kremy.models import DataSize, Dir, ExistingFile
     >>> def backup(source: ExistingFile, *, to: Dir, limit: DataSize | None = None) -> str: ...
 """
-from ._text_transform import TextTransform, Worded, Words
+from ._values.text_transform import TextTransform, Worded, Words
 from decimal import Decimal
 from enforced import TypeModel, data_types as _enforced
 from pathlib import Path, PurePath
@@ -434,6 +434,7 @@ class SecretStr(_enforced.SecretStr):
     words = ("secret", "secret text")
 
 
+# Wrapped enforced data types with words for documentation
 Number = Annotated[_enforced.Number, Words("number", "a number (not nan, not infinite)")]
 PositiveInt = Annotated[_enforced.PositiveInt, Words("int", "a positive int (1 or more)")]
 NegativeInt = Annotated[_enforced.NegativeInt, Words("int", "a negative int (-1 or less)")]

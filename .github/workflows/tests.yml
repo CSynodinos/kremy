@@ -8,6 +8,8 @@
 #   - pyright on kremy, tests and tools, and the build and its twine check (as publish.sh does before an upload), on
 #     Linux only: neither differs on Windows.
 # Windows blocks a merge like Linux does.
+# free-threaded: 3.14t with the GIL off (0.4.1; enforced 0.3.2 supports it), on Linux and Windows: the suite. A step
+# fails the job when the GIL is on: it would then test nothing new.
 # Left out for now: the examples (examples/ isn't in the repository; python examples/run_examples.py is run by hand)
 # and the start-up times (tests/import_time.py measures, and a shared runner's figures say nothing).
 name: tests
@@ -63,3 +65,26 @@ jobs:
         run: |
           python -m build
           python -m twine check --strict dist/*
+
+  free-threaded:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHON_GIL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14t"
+      - run: pip install -e . pytest
+
+      - name: The GIL is off, and stays off once kremy is imported
+        run: >-
+          python -c "import kremy, rich.console, sys; assert not sys._is_gil_enabled(), 'the GIL is on, so this job would test nothing new'"
+
+      - name: Suite
+        run: python -m pytest -q tests

@@ -5,7 +5,31 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
-## [0.4.0] - Unreleased
+## [0.4.1] - 2026-12-11
+
+### Added
+
+- **Free-threaded Python (3.14t) is supported**, with the GIL off: the suite passes on it, and the CI runs it on Linux
+  and Windows. The level of a run (`verbosity_level()`) is now per thread, where it was one number for the process, so apps run
+  in threads at the same time no longer see each other's `-v`. It needs `enforced>=0.3.2`, which supports free threading.
+
+### Changed
+
+- Internal: the code is reorganised, with no change in behaviour, messages or public names. The five largest
+  modules are packages, one module per job: the scanner (`_scan/`), the error displays (`_errors/`), the spec
+  (`_spec/`), putting a class app together (`_app/`, plugin loading included), and the help (`_help/`). The rest are
+  grouped by what they do: running a line (`_run/`), the values (`_values/`), the output (`_output/`), and the flags
+  kremy adds to every app (`_main_flags/`: `--version`, `-v`). An app that imports only from `kremy`,
+  `kremy.models` and `kremy.testing` is unaffected; one that imported kremy's private modules must follow them.
+- What kremy reads of `typing` goes through public names (`typing.is_protocol` on 3.13 and later,
+  `types.get_original_bases`).
+
+### Fixed
+
+- `CommandGroup[Protocol]` (`typing.Protocol` itself as the parent) is refused as a parent the app isn't, with the
+  fix, on every Python: 3.13 and later raised Python's `TypeError`, 3.12 accepted it.
+
+## [0.4.0] - 2026-12-10
 
 ### Added
 

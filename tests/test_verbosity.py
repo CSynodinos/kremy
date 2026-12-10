@@ -8,7 +8,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy import verbosity_level
-from kremy._verbosity import restore, set_level
+from kremy._main_flags.verbosity import restore, set_level
 from kremy.testing import Runner
 
 
@@ -202,3 +202,27 @@ def test_a_flag_typed_again_and_again_is_one_mistake() -> None:
     result = function_app.invoke("-v -v -v -v")
     errors = [line for line in result.stderr.splitlines() if line.startswith("error:")]
     assert (result.exit_code, errors) == (2, ["error: -v is given twice: type it once, as -vv to count two"])
+
+
+def test_runs_in_threads_each_have_their_own_level() -> None:
+    import threading
+
+    seen: dict[str, int] = {}
+    gate = threading.Barrier(2)
+
+    def show(*, name: str = "") -> None:
+        gate.wait(timeout = 10)                     # both runs have set their level before either reads it
+        seen[name] = verbosity_level()
+
+    def run_one(argv: list[str], name: str) -> None:
+        Main(show, verbosity = True)([*argv, "--name", name])
+
+    threads = [
+        threading.Thread(target = run_one, args = (["-vvv"], "loud")),
+        threading.Thread(target = run_one, args = ([], "quiet")),
+        ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert seen == {"loud": 3, "quiet": 0}

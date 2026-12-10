@@ -183,8 +183,8 @@ def test_kremy_debug_through_env() -> None:
 
     quiet = Runner(Main(crash)).invoke([], env = {"KREMY_DEBUG": None}).stderr
     debug = Runner(Main(crash)).invoke([], env = {"KREMY_DEBUG": "1"}).stderr
-    assert f"kremy{os.sep}_entrypoint.py" not in quiet
-    assert f"kremy{os.sep}_entrypoint.py" in debug                  # kremy's frames, which a run hides
+    assert f"kremy{os.sep}_run{os.sep}main.py" not in quiet
+    assert f"kremy{os.sep}_run{os.sep}main.py" in debug                  # kremy's frames, which a run hides
 
 
 def test_the_width_is_columns_for_the_run() -> None:

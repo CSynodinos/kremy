@@ -1,0 +1,345 @@
+"""
+The help as it is shown (`HelpDisplay`, its rows and sections, every part already worded) and how a display is
+drawn: a console into a buffer, a line of what can be typed styled, the usage line, an example's prompts. rich is
+imported only when something is drawn.
+"""
+from typing import TYPE_CHECKING, Any, Final
+from dataclasses import dataclass, field
+import re
+
+if TYPE_CHECKING:
+    from io import StringIO
+    from rich.console import Console, RenderableType
+    from rich.table import Table
+    from rich.text import Text                          # for the annotations only: rich is imported when drawing
+
+
+__all__ = [
+    "drawing_console",
+    "drawn_text",
+    "HelpDisplay",
+    "HelpRow",
+    "HelpSection",
+    "KEPT_SPACE",
+    "ONION",
+    "style_line",
+    "usage_grid",
+    ]
+
+
+@dataclass(frozen = True, slots = True)
+class HelpRow:
+    """
+    One positional, flag or command of the help, worded as the user meets it.
+
+    Args:
+        name (str): As it is typed: `<name>, --name`, `<name>` (`<extra>...` for `*args`), `--times`, `deploy`.
+        wording (str): Its type as the user meets it (`int`, `a port (1-65535)`, `repeatable int`); empty for a
+            switch or a command.
+        default (str): Its default as it would be typed (`1`, `5m`); empty when there is nothing to show.
+        required (bool): It must be typed.
+        doc (str): Its doc, or empty.
+        plugin (str): For a command or group that is a plugin, its distribution (such a row is in `Plugins`); empty
+            otherwise.
+        broken (str): For a plugin that is disabled, why (its row says `broken:`, in red on a terminal); empty
+            otherwise.
+    """
+    name: str
+    wording: str
+    default: str
+    required: bool
+    doc: str
+    plugin: str = ""
+    broken: str = ""
+
+
+@dataclass(frozen = True, slots = True)
+class HelpSection:
+    """
+    A section of the docstring other than `Args:` (whose entries are the rows' docs), shown under its heading.
+
+    Args:
+        title (str): The heading, without its `:` (`Examples`); empty for text at the margin after a section.
+        text (str): Its text, its own indent removed.
+        verbatim (bool): Shown exactly as written, never rewrapped: an example, so a command line in it stays copyable.
+    """
+    title: str
+    text: str
+    verbatim: bool
+
+
+@dataclass(frozen = True, slots = True)
+class HelpDisplay:
+    """
+    The help of a command, a group or the app, shown on `--help` or `-h` anywhere before `--`, to stdout, exit 0.
+
+    Every field is text already worded: nothing Python can leak into the help (a `repr`, a class path, a file name).
+
+    Args:
+        usage (str): The usage line after `usage: `, every flag in it: `mycli <name: text> [<times: int>] [--loud]`.
+        usage_short (str): The same with the optional flags as `[flags]`, for a terminal too narrow for `usage`.
+        summary (str): The docstring's first paragraph, or empty.
+        description (str): The docstring's other paragraphs before its first section, or empty.
+        positionals (tuple[HelpRow, ...]): In the order they are typed.
+        flags (tuple[HelpRow, ...]): The command's own flags (or a group's), in the order declared.
+        sections (tuple[HelpSection, ...]): Every other part of the docstring, in its order.
+        commands (tuple[HelpRow, ...]): For the app or a group, each command and group (`Commands`), the plugins' left
+            out.
+        plugins (tuple[HelpRow, ...]): For the app, the commands and groups its plugins add (`Plugins`).
+        flag_groups (tuple[tuple[str, tuple[HelpRow, ...]], ...]): For a class app, the flags of the classes along
+            the path after the command's own, the innermost first, each under its heading (`deploy flags`,
+            `Global flags`).
+        exit_code (int): 0, the run asked for help and got it.
+    """
+    usage: str
+    usage_short: str
+    summary: str
+    description: str
+    positionals: tuple[HelpRow, ...]
+    flags: tuple[HelpRow, ...]
+    sections: tuple[HelpSection, ...] = ()
+    commands: tuple[HelpRow, ...] = ()
+    plugins: tuple[HelpRow, ...] = ()
+    flag_groups: tuple[tuple[str, tuple[HelpRow, ...]], ...] = ()
+    exit_code: int = field(default = 0, init = False)
+
+    def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
+        """
+        The help as text to print, laid out by rich: the usage line, the summary and description, a table each of
+        the positionals, commands, plugins and flags (boxed on a terminal, under a plain heading anywhere else),
+        then the sections. rich is imported here.
+
+        Args:
+            width (int | None): The width to lay out at; `None` for stdout's (`drawing_console`).
+            colour (bool | None): `None` for rich's choice for stdout; `False` for plain text (the tests); `True` to
+                force it. The boxes go with it.
+
+        Returns:
+            str: The help, ending in a newline, ready for `print(..., end = "")`.
+        """
+        from rich.text import Text
+
+        console, terminal, buffer = drawing_console(width, colour, stderr = False)
+        #* The width decides: every flag on the line while it fits, else [flags].
+        usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
+        console.print(usage_grid(usage, terminal = terminal))
+        for paragraph in (self.summary, self.description):
+            if paragraph:
+                console.print()
+                console.print(Text(paragraph))
+        tables = (
+            ("Arguments", self.positionals, False),
+            ("Commands", self.commands, True),
+            ("Plugins", self.plugins, True),
+            ("Flags", self.flags, False),
+            *((heading, entries, False) for heading, entries in self.flag_groups),
+            )
+        for heading, entries, commands in tables:
+            if entries:
+                console.print()
+                console.print(_framed(heading, _rows_table(entries, commands = commands), terminal = terminal))
+        for section in self.sections:
+            console.print()
+            _print_section(console, section)
+        return drawn_text(buffer)
+
+
+def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool) -> "Table":
+    """A table of rows: the name, the wording, then the doc with the default or `(required)` after it."""
+    from rich.table import Table
+    from rich.text import Text
+
+    table = Table.grid(padding = (0, 2))
+    table.add_column(no_wrap = True)
+    table.add_column(no_wrap = True)
+    table.add_column(ratio = 1)
+    for row in entries:
+        about = Text(f"broken: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
+        if row.required:
+            about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
+        elif row.default:
+            about.append((" " if row.doc else "") + f"(default:{KEPT_SPACE}{row.default})", style = _STYLE_NOTE)
+        #* A command's name bold; a flag's or an argument's as typed.
+        command_style = _STYLE_BROKEN if row.broken else _STYLE_COMMAND
+        name = Text(row.name, style = command_style) if commands else style_line(row.name)
+        table.add_row(name, Text(row.wording, style = _STYLE_WORDING), about)
+    return table
+
+
+def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":
+    """
+    A table under its heading: in a box on a terminal; in a log, a pipe or a pasted help, where a box's characters
+    are noise (and colour is off), under a plain heading.
+    """
+    from rich.box import ROUNDED
+    from rich.console import Group
+    from rich.padding import Padding
+    from rich.panel import Panel
+    from rich.text import Text
+
+    if terminal:
+        return Panel(
+            renderable = table,
+            title = Text(heading, style = _STYLE_HEADING),
+            title_align = "left",
+            box = ROUNDED,
+            border_style = _STYLE_BORDER,
+            padding = (0, 1),
+            )
+    return Group(Text(heading, style = _STYLE_HEADING), Padding(table, (0, 0, 0, 2)))
+
+
+def _print_section(console: "Console", section: HelpSection) -> None:
+    """A docstring section under its heading; an example never wrapped nor cut, so it stays copyable."""
+    from rich.padding import Padding
+    from rich.text import Text
+
+    if section.title:
+        console.print(Text(section.title, style = _STYLE_SECTION))
+    indent = "  " if section.title else ""
+    if section.verbatim:
+        for text_line in _example_lines(section.text, coloured = console.color_system is not None):
+            console.print(Text(indent) + text_line, soft_wrap = True)
+    else:
+        console.print(Padding(Text(section.text), (0, 0, 0, len(indent))))
+
+
+def drawing_console(width: int | None, colour: bool | None, *, stderr: bool) -> "tuple[Console, bool, StringIO]":
+    """
+    A rich console drawing into a buffer, as the stream a display is written to would show it: its colour (rich's
+    reading: a terminal or not, `NO_COLOR`, `FORCE_COLOR`) and its width (the terminal's when it is one, else
+    `COLUMNS` if set, else 80, so a log is the same whatever window it was started from).
+
+    Args:
+        width (int | None): The width; `None` for the stream's.
+        colour (bool | None): `None` for the stream's; `False` plain; `True` forced.
+        stderr (bool): The display is written to stderr, not stdout.
+
+    Returns:
+        tuple[Console, bool, StringIO]: The console, whether it draws for a terminal (the boxes go with it), and the
+            buffer it writes into (`drawn_text` reads it).
+    """
+    from io import StringIO
+    import os
+    from rich.console import Console
+
+    #* legacy_windows off, as the console drawn on: rich takes a column off a legacy Windows console's width, which
+    #* would make every box one column narrower than COLUMNS says.
+    probe = Console(stderr = stderr, legacy_windows = False) if width is None or colour is None else None
+    system: Any                                         # rich's names: "standard", "truecolor", ... or None
+    if colour is None and probe is not None:
+        terminal, system, no_colour = probe.is_terminal, probe.color_system, probe.no_color
+    else:
+        terminal, system, no_colour = bool(colour), "standard" if colour else None, not colour
+    if width is None and probe is not None:
+        columns = os.environ.get("COLUMNS", "")
+        width = probe.width if probe.is_terminal else int(columns) if columns.isdigit() and int(columns) > 0 else 80
+    buffer = StringIO()
+    console = Console(
+        file = buffer,
+        width = width if width is not None else 80,
+        force_terminal = terminal,
+        color_system = system,
+        no_color = no_colour,
+        highlight = False,
+        markup = False,
+        emoji = False,
+        soft_wrap = False,
+        legacy_windows = False,
+        )
+    return console, terminal, buffer
+
+
+def style_line(text: str) -> "Text":
+    """
+    A line of what can be typed, styled: a flag (typed as shown) in one style, a value to put in its place (`<...>`)
+    in another. A `<...>` is never split by a wrap.
+
+    Args:
+        text (str): A usage line, a row's name, a fix line.
+    """
+    from rich.text import Text
+
+    result = Text(re.sub(r"<[^>]*>", lambda match: match.group().replace(" ", KEPT_SPACE), text))
+    result.highlight_regex(r"<[^>]*>", _STYLE_VALUE)
+    result.highlight_regex(r"(?<![\w<-])--?[A-Za-z][\w-]*", _STYLE_TYPED)
+    return result
+
+
+def usage_grid(usage: str, *, terminal: bool) -> "Table":
+    """
+    `usage:` and the line, in two columns: a line too long for the width wraps under itself, not under `usage:`. On a
+    terminal, kremy's onion before it; never in a log or a pipe, where an emoji may be drawn as `?`.
+    """
+    from rich.table import Table
+    from rich.text import Text
+    line = Table.grid(padding = (0, 1))
+    line.add_column(no_wrap = True)
+    line.add_column(ratio = 1)
+    heading = Text.assemble(ONION if terminal else "", ("usage:", _STYLE_HEADING))
+    line.add_row(heading, style_line(usage))
+    return line
+
+
+ONION: Final = "\N{ONION} "     # Emoji for kremy's mark (an onion)
+
+
+def drawn_text(buffer: "StringIO") -> str:
+    """
+    What a display drew, as text to print: no line ends in spaces (a table pads its cells), the kept spaces are
+    spaces again, a newline at the end of each line.
+    """
+    return "".join(line.rstrip(" ").replace(KEPT_SPACE, " ") + "\n" for line in buffer.getvalue().splitlines())
+
+
+#* A space rich never wraps at, made a space again once a display is drawn: one cell, not whitespace (rich wraps at a
+#* no-break space too), from Unicode's private use, never in a display's own text.
+KEPT_SPACE: Final = ""
+_STYLE_HEADING: Final = "bold magenta"
+#* A docstring section's title (`Returns`, `Examples`): bold, quieter than the boxes' magenta titles.
+_STYLE_SECTION: Final = "bold"
+_STYLE_TYPED: Final = "bold cyan"
+_STYLE_VALUE: Final = "green"
+_STYLE_WORDING: Final = "yellow"
+_STYLE_NOTE: Final = "dim"
+_STYLE_BORDER: Final = "bold"
+_STYLE_COMMAND: Final = "bold"
+_STYLE_BROKEN: Final = "bold red"
+#* A doctest's prompt: dim, quieter than what follows it (magenta is the headings').
+_STYLE_PROMPT: Final = "dim"
+#* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).
+_PROMPT: Final = re.compile(r"(\s*)(>>>|\.\.\.)(?: (.*))?")
+
+
+def _example_lines(text: str, *, coloured: bool) -> "list[Text]":     # quoted: 3.13 reads it at once, and rich waits
+    """
+    An example's lines, as written, Python's prompts dim and the code after them highlighted as Python; only the
+    colour changes, so it stays copyable. `...` is a prompt only after a prompt: in a doctest's output it stands for
+    "anything".
+
+    Args:
+        text (str): The example section's text.
+        coloured (bool): Colour is on; off, nothing is highlighted (nor is pygments imported).
+    """
+    from rich.text import Text
+
+    if not coloured:
+        return [Text(line) for line in text.splitlines()]
+    from rich.syntax import Syntax
+    python = Syntax("", "python", theme = "ansi_dark")
+    lines: list[Text] = []
+    prompted = False
+    for line in text.splitlines():
+        match = _PROMPT.fullmatch(line)
+        if match is None or (match.group(2) == "..." and not prompted):
+            lines.append(Text(line))
+            prompted = False
+            continue
+        margin, prompt, code = match.groups()
+        highlighted = python.highlight(code or "")
+        highlighted.style = ""                                  # no background of its own
+        highlighted.rstrip()
+        space = Text(" " if code is not None else "")
+        lines.append(Text(margin) + Text(prompt, style = _STYLE_PROMPT) + space + highlighted)
+        prompted = True
+    return lines

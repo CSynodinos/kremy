@@ -1,8 +1,8 @@
 """
-`kremy._bind`: from what was typed, as text, to the arguments a command is called with.
+`kremy._values.bind`: from what was typed, as text, to the arguments a command is called with.
 
 The valid side: each kind of annotation converted from text. The other side: which `ValueProblem`s each wrong line
-gives, by their parts (their wording is `test_errors.py`'s). enforced is used as installed.
+gives, by their parts (their wording is `test_errors_values.py`'s). enforced is used as installed.
 """
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -15,7 +15,7 @@ import pytest
 from enforced import InvalidDataError, Transform
 from enforced.data_types import Port, SecretStr
 
-from kremy._bind import BoundCall, ValueProblem, ValueProblems, bind_parameters
+from kremy._values.bind import BoundCall, ValueProblem, ValueProblems, bind_parameters
 from kremy._scan import scan_commandspec
 from kremy._spec import CommandSpec, KremyDefinitionError, get_function_spec, get_method_spec
 
@@ -334,7 +334,7 @@ def test_secret_text_is_never_kept() -> None:
         bind_parameters(spec, scan_commandspec(spec, ["-n", "x"]))
     assert [(p.typed_as, p.text) for p in caught.value.problems] == [("-n", "x")]
 
-    from kremy._bind import is_secret
+    from kremy._values.bind import is_secret
     assert is_secret(SecretStr)
     assert is_secret(SecretStr | None)
     assert is_secret(Optional[Annotated[SecretStr, "a note"]])
@@ -383,7 +383,7 @@ def test_bad_default_wins_over_the_values_typed() -> None:
 
 def test_a_problem_about_the_call_itself_is_not_a_value_problem(monkeypatch: pytest.MonkeyPatch) -> None:
     #* A problem with no parameter in its loc can't come from a value typed: it is kremy's bug, raised whole.
-    import kremy._bind as bind_module
+    import kremy._values.bind as bind_module
 
     def broken(record_spec: dict[str, Any]) -> tuple[tuple[object, ...], dict[str, object]]:
         error = InvalidDataError("something about the call")

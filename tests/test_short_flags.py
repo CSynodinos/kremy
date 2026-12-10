@@ -3,11 +3,16 @@ Short switches bundled: `-lq` is `-l -q`, in a function app and everywhere a cla
 command, after it, a group's). Only short switches bundle; a value flag ends a bundle with a refusal that says how to
 write it, and a flag typed twice is still refused, a letter of a bundle included.
 """
+from dataclasses import replace
 from typing import Annotated
 
 import pytest
 
 from kremy import BaseApp, CommandGroup, Main, flag
+from kremy._errors import ErrorLine, RunContext, usage_problem_line
+from kremy._scan import UsageProblem, scan_app, scan_commandspec
+from kremy._app import build_app_spec
+from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, get_function_spec
 from kremy.testing import Runner
 
 
@@ -106,3 +111,90 @@ def test_a_bundle_of_the_app_s_switches_typed_too_early_is_moved_whole() -> None
 
 def test_a_bundle_with_a_letter_nobody_declares_is_still_unknown_before_the_command() -> None:
     assert _first_lines(class_app, "-lx ping") == ["error: -lx is not a flag of app", "write: app --loud ping"]
+
+
+# ── counted flags: -v, -vv, -vvv ──────────────────────────────────────────────────────────────
+
+def level(*, loud: Annotated[bool, flag(short = "l")] = False, verbose: bool = False) -> None: ...
+
+
+def _counting() -> CommandSpec:
+    """`level`'s spec with `verbose` made a counted flag, as the app's verbosity flag is."""
+    spec = get_function_spec(level)
+    counted = tuple(
+        replace(flag, kind = "count", short = "v", form = "--verbose") if flag.name == "verbose" else flag
+        for flag in spec.flags
+        )
+    return replace(spec, flags = counted)
+
+
+def _read(*argv: str) -> dict[str, object]:
+    return dict(scan_commandspec(_counting(), list(argv)).flags)
+
+
+def _counted_problem(*argv: str) -> ErrorLine:
+    spec = _counting()
+    with pytest.raises(UsageProblem) as caught:
+        scan_commandspec(spec, list(argv))
+    ctx = RunContext(argv = argv, program = "app", target = level, spec = spec)
+    return usage_problem_line(caught.value, ctx)
+
+
+@pytest.mark.parametrize(("argv", "flags"), [
+    (["-v"], {"verbose": 1}),
+    (["-vv"], {"verbose": 2}),
+    (["-vvv"], {"verbose": 3}),
+    (["--verbose"], {"verbose": 1}),
+    (["-vvl"], {"verbose": 2, "loud": True}),           # a counted flag among the switches of a bundle
+    (["-lvv"], {"verbose": 2, "loud": True}),
+    ([], {}),
+    ])
+def test_a_counted_flag_counts_its_letters(argv: list[str], flags: dict[str, object]) -> None:
+    assert _read(*argv) == flags
+
+
+@pytest.mark.parametrize(("argv", "text"), [
+    (["-v", "-v"], "-v is given twice: type it once, as -vv to count two"),
+    (["-v", "--verbose"], "--verbose is given twice: type it once, as -vv to count two"),
+    (["--verbose", "--verbose"], "--verbose is given twice: type it once, as -vv to count two"),
+    (["-vv", "-v"], "-v is given twice: type it once, as -vv to count two"),
+    (["-vlv"], "-v is given twice: type it once, as -vv to count two"),    # apart: not a count
+    ])
+def test_a_counted_flag_is_never_typed_twice(argv: list[str], text: str) -> None:
+    assert _counted_problem(*argv).text == text
+
+
+def test_a_counted_flag_counts_to_three_at_most() -> None:
+    assert _counted_problem("-vvvv") == ErrorLine("-vvvv: -v counts to three at most", "app -vvv")
+    assert _counted_problem("-lvvvv").fix == "app -lvvv"
+
+
+def test_a_counted_flag_takes_no_value() -> None:
+    assert _counted_problem("--verbose=2") == ErrorLine(
+        "--verbose is a switch: typing it sets it, so it takes no value",
+        "app --verbose",
+        )
+
+
+def _counted(flags: tuple[Flag, ...]) -> tuple[Flag, ...]:
+    return tuple(replace(f, kind = "count", short = "v", form = "--verbose") if f.name == "quiet" else f for f in flags)
+
+
+def _counting_app() -> AppSpec:
+    """The class app with its `quiet` made a counted flag, wherever the spec holds it."""
+    app = build_app_spec(App, [Deploy])
+    commands: dict[str, CommandSpec | GroupSpec] = {}
+    for name, node in app.commands.items():
+        if isinstance(node, GroupSpec):
+            node = replace(node, commands = {
+                key: replace(command, flags = _counted(command.flags)) for key, command in node.commands.items()
+                })
+        else:
+            node = replace(node, flags = _counted(node.flags))
+        commands[name] = node
+    return replace(app, flags = _counted(app.flags), commands = commands)
+
+
+@pytest.mark.parametrize("argv", [["-vv", "ping"], ["ping", "-vv"], ["-vv", "deploy", "run"], ["deploy", "run", "-vv"]])
+def test_a_counted_flag_of_a_class_app_counts_before_the_command_too_and_after(argv: list[str]) -> None:
+    assert scan_app(_counting_app(), argv).flags["quiet"] == 2

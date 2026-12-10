@@ -18,7 +18,9 @@ from ._spec import (
 from dataclasses import replace
 from typing import Final
 
-__all__ = ["MOST_VERBOSE", "verbosity_level", "restore", "set_level", "with_verbosity_flag", "check_verbosity_free"]
+__all__ = ["MOST_VERBOSE", "verbosity_level", "restore", "set_level", "with_verbosity_flag",
+    "check_verbosity_free", "check_node_verbosity_free",
+    "check_flags_verbosity_free"]
 
 
 #* How far verbosity goes: -vvv.
@@ -35,6 +37,9 @@ def verbosity_level() -> int:
 
     For what `echo` doesn't do, such as writing more to a file of your own at `-vv`:
     `if verbosity_level() >= 2: report.write(...)`.
+
+    It is one number for the process, set for the run in progress: runs in threads at the same time share it, and a
+    run inside a run gives it back as it found it.
 
     Returns:
         int: The level the user typed: `-v` 1, `-vv` 2, `-vvv` 3, `--verbose` 1.
@@ -116,27 +121,47 @@ def check_verbosity_free(spec: CommandSpec | AppSpec) -> None:
     if isinstance(spec, CommandSpec):
         _check_entries(spec.flags, spec.positionals, function_label(spec.target))
         return
-    _check_entries(spec.flags, (), spec.target.__name__)
+    check_flags_verbosity_free(spec.flags, spec.target.__name__)
     for name, node in spec.commands.items():
-        if name == "verbose":
-            raise KremyDefinitionError(
-                f"{_where(spec, name)}: a command named verbose clashes with --verbose, which kremy keeps for "
-                "verbosity (Main(..., verbosity = True)). Rename it, or leave verbosity off"
-                )
-        for command in (node.commands.values() if isinstance(node, GroupSpec) else (node,)):
-            if command.command_sequence[-1:] == ("verbose",):
-                raise KremyDefinitionError(
-                    f"{_where(spec, command.command_sequence[0])}: a command named verbose clashes with --verbose, "
-                    "which kremy keeps for verbosity (Main(..., verbosity = True)). Rename it, or leave verbosity off"
-                    )
-            _check_entries(command.flags, command.positionals, f"{spec.target.__name__}.{command.target.__name__}")
+        if name not in spec.plugins:                    # a plugin's were checked when it was added
+            check_node_verbosity_free(name, node)
     return
 
 
-def _where(app: AppSpec, name: str) -> str:
-    """Where a command is: the app, with the distribution it came from when it is a plugin."""
-    source = app.plugins.get(name)
-    return f"{app.target.__name__} (the plugin {name}, from {source})" if source else app.target.__name__
+def check_flags_verbosity_free(flags: tuple[Flag, ...], owner: str) -> None:
+    """
+    `check_verbosity_free` for one class's flags (the app's, checked before any plugin is added).
+
+    Raises:
+        KremyDefinitionError: Naming it, with the fix.
+    """
+    _check_entries(flags, (), owner)
+    return
+
+
+def check_node_verbosity_free(name: str, node: CommandSpec | GroupSpec) -> None:
+    """
+    `check_verbosity_free` for one command or group of a class app, by its name: what a plugin must pass on its own.
+
+    Raises:
+        KremyDefinitionError: Naming it, with the fix.
+    """
+    if name == "verbose":
+        kind = "group" if isinstance(node, GroupSpec) else "command"
+        raise KremyDefinitionError(
+            f"{node.layers[-1].cls.__name__}: a {kind} named verbose clashes with --verbose, which kremy keeps for "
+            "verbosity (Main(..., verbosity = True)). Rename it, or leave verbosity off"
+            )
+    for command in (node.commands.values() if isinstance(node, GroupSpec) else (node,)):
+        #* Named by the class that declares it: a group's command by the group, a Command class by itself.
+        owner = command.layers[-1].cls.__name__
+        if command.command_sequence[-1:] == ("verbose",):
+            raise KremyDefinitionError(
+                f"{owner}: a command named verbose clashes with --verbose, which kremy keeps for verbosity "
+                "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
+                )
+        _check_entries(command.flags, command.positionals, f"{owner}.{command.target.__name__}")
+    return
 
 
 def _check_entries(flags: tuple[Flag, ...], positionals: tuple[Positional, ...], owner: str) -> None:

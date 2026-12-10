@@ -199,3 +199,132 @@ def test_a_list_typed_before_and_after_the_path_keeps_each_form() -> None:
         'error: --tags (the second): "x" is not an int',
         'error: -t (the third): "y" is not an int',
         ]
+
+
+# ── a short name clashes across levels: the app's, a group's, a command's, a plugin's ─────────
+
+class Global(BaseApp):
+    quiet: bool = flag(default = False, short = "q")
+
+    def ping(self) -> None: ...
+
+
+class OneLetterGlobal(BaseApp):
+    q: bool = False
+
+    def ping(self, *, quiet: Annotated[bool, flag(short = "q")] = False) -> None: ...
+
+
+def test_a_command_s_short_name_clashes_with_the_apps_one_letter_flag() -> None:
+    assert refused(lambda: Main(OneLetterGlobal)) == (
+        "-q is declared by OneLetterGlobal and by OneLetterGlobal.ping. Rename one of them"
+        )
+
+
+def test_a_group_s_short_name_clashes_with_the_apps() -> None:
+    class Queue(CommandGroup[Global]):
+        queue: bool = flag(default = False, short = "q")
+
+        def run(self) -> None: ...
+
+    assert refused(lambda: Main(Global, [Queue])) == "-q is declared by Global and by Queue. Rename one of them"
+
+
+def test_a_command_s_short_name_clashes_with_its_groups_one_letter_flag() -> None:
+    class Tidy(CommandGroup[Global]):
+        z: bool = False
+
+        def run(self, *, zero: Annotated[bool, flag(short = "z")] = False) -> None: ...
+
+    assert refused(lambda: Main(Global, [Tidy])) == "-z is declared by Tidy and by Tidy.run. Rename one of them"
+
+
+def test_a_command_class_s_short_name_clashes_with_the_apps() -> None:
+    from kremy import Command
+
+    class Build(Command[Global]):
+        def __call__(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
+
+    assert refused(lambda: Main(Global, [Build])) == (
+        "-q is declared by Global and by Build.__call__. Rename one of them"
+        )
+
+
+def test_a_plugin_s_short_name_clashes_with_the_apps() -> None:
+    from kremy import Command
+    from kremy._app import Plugin, build_app_spec
+
+    class Build(Command[Global]):
+        def __call__(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        build_app_spec(Global, plugins = [Plugin(name = "build", distribution = "mycli_build", loaded = Build)])
+    assert str(caught.value) == "-q is declared by Global and by Build.__call__. Rename one of them"
+
+
+def test_the_same_short_name_in_branches_that_never_meet_is_fine() -> None:
+    class Left(CommandGroup[Global]):
+        def go(self, *, extra: Annotated[bool, flag(short = "x")] = False) -> str:
+            return f"left {extra}"
+
+    class Right(CommandGroup[Global]):
+        def go(self, *, exact: Annotated[bool, flag(short = "x")] = False) -> str:
+            return f"right {exact}"
+
+    cli = Main(Global, [Left, Right])
+    assert run(cli, ["left", "go", "-x"]) == (0, "left True\n", "")
+    assert run(cli, ["right", "go", "-x"]) == (0, "right True\n", "")
+
+
+# ── every clash is reported, with every name that shares the form ─────────────────────────────
+
+def test_three_names_sharing_a_short_name_are_all_named() -> None:
+    def three(
+        *,
+        quiet: Annotated[bool, flag(short = "q")] = False,
+        queue: Annotated[bool, flag(short = "q")] = False,
+        quest: Annotated[bool, flag(short = "q")] = False,
+        ) -> None: ...
+
+    assert refused(lambda: Main(three)) == (
+        "three: quiet, queue and quest would all be typed -q. Rename them, so each form is typed once"
+        )
+
+
+def test_every_form_that_clashes_is_reported_at_once() -> None:
+    def two(
+        *,
+        quiet: Annotated[bool, flag(short = "q")] = False,
+        queue: Annotated[bool, flag(short = "q")] = False,
+        n: int = 1,
+        number: Annotated[int, flag(short = "n")] = 2,
+        ) -> None: ...
+
+    assert refused(lambda: Main(two)) == (
+        "two: quiet and queue would both be typed -q; n and number would both be typed -n. "
+        "Rename them, so each form is typed once"
+        )
+
+
+def test_the_flags_of_a_class_are_reported_the_same_way() -> None:
+    class Many(BaseApp):
+        quiet: bool = flag(default = False, short = "q")
+        queue: bool = flag(default = False, short = "q")
+        quest: bool = flag(default = False, short = "q")
+
+        def ping(self) -> None: ...
+
+    assert refused(lambda: Main(Many)) == (
+        "Many: quiet, queue and quest would all be typed -q. Rename them, so each form is typed once"
+        )
+
+
+def test_three_levels_sharing_a_short_name_are_all_named() -> None:
+    class Mid(CommandGroup[Global]):
+        queue: bool = flag(default = False, short = "q")
+
+        def run(self, *, quest: Annotated[bool, flag(short = "q")] = False) -> None: ...
+
+    assert refused(lambda: Main(Global, [Mid])) == (
+        "-q is declared by Global, by Mid and by Mid.run. Rename them, so each form is typed once"
+        )

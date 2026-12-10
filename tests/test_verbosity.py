@@ -1,0 +1,185 @@
+"""
+`Main(..., verbosity = True)`: `-v`, `-vv`, `-vvv` and `--verbose` are kremy's, the level is set for a run and put back
+after it, and what would clash with them is refused when the app is built.
+"""
+from typing import Annotated
+
+import pytest
+
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy._verbosity import level, restore, set_level
+from kremy.testing import Runner
+
+
+def greet(name: str = "world", *, loud: Annotated[bool, flag(short = "l")] = False) -> str:
+    return f"{name} {loud} {level()}"
+
+
+class App(BaseApp):
+    loud: bool = flag(default = False, short = "l")
+
+    def ping(self) -> str:
+        return f"{self.kremy.verbose} {level()}"
+
+
+class Deploy(CommandGroup[App]):
+    def run(self) -> str:
+        return f"run {self.kremy.verbose}"
+
+
+function_app = Runner(Main(greet, verbosity = True), program = "app")
+class_app = Runner(Main(App, [Deploy], verbosity = True), program = "app")
+
+
+def _out(runner: Runner, argv: str) -> str:
+    result = runner.invoke(argv)
+    assert (result.exit_code, result.stderr) == (0, "")
+    return result.stdout
+
+
+@pytest.mark.parametrize(("argv", "printed"), [
+    ("", "world False 0\n"),
+    ("-v", "world False 1\n"),
+    ("--verbose", "world False 1\n"),
+    ("-vv", "world False 2\n"),
+    ("Ana -vvv", "Ana False 3\n"),
+    ("-lvv", "world True 2\n"),
+    ])
+def test_a_function_app_reads_the_level(argv: str, printed: str) -> None:
+    assert _out(function_app, argv) == printed
+
+
+@pytest.mark.parametrize(("argv", "printed"), [
+    ("ping", "0 0\n"),
+    ("-vv ping", "2 2\n"),                              # before the command
+    ("ping -vvv", "3 3\n"),                             # after it
+    ("-lv ping", "1 1\n"),
+    ("deploy run --verbose", "run 1\n"),                # under a group
+    ])
+def test_a_class_app_reads_the_level(argv: str, printed: str) -> None:
+    assert _out(class_app, argv) == printed
+
+
+def test_the_level_is_put_back_when_the_run_ends() -> None:
+    assert level() == 0
+    _out(function_app, "-vvv")
+    assert level() == 0
+    assert function_app.invoke("-vvv --nope").exit_code == 2
+    assert level() == 0
+
+
+def test_the_level_is_put_back_when_the_command_raises() -> None:
+    def boom() -> None:
+        raise RuntimeError("no")
+
+    assert Runner(Main(boom, verbosity = True), program = "app").invoke("-vv").exit_code == 1
+    assert level() == 0
+
+
+def test_a_run_gives_back_the_level_it_found() -> None:
+    previous = set_level(2)
+    try:
+        _out(function_app, "-vvv")
+        assert level() == 2
+    finally:
+        restore(previous)
+
+
+def test_without_verbosity_the_flags_are_not_kremy_s() -> None:
+    result = Runner(Main(greet), program = "app").invoke("-v")
+    assert result.exit_code == 2
+    assert result.stderr.splitlines()[0] == "error: -v is not a flag of app"
+
+
+def test_the_help_lists_the_flag_when_verbosity_is_on_only() -> None:
+    row = "-v, --verbose    Print more: -v, -vv, -vvv or --verbose, each one more."
+    for runner in (function_app, class_app):
+        assert row in runner.invoke("--help").stdout
+    assert "--verbose" not in Runner(Main(greet), program = "app").invoke("--help").stdout
+
+
+def test_a_command_is_never_given_the_flag() -> None:
+    def takes(*, loud: bool = False) -> str:
+        return "ok"
+
+    assert _out(Runner(Main(takes, verbosity = True), program = "app"), "-vv --loud") == "ok\n"
+
+
+def test_a_counted_flag_typed_twice_is_refused() -> None:
+    result = function_app.invoke("-v -v")
+    assert result.exit_code == 2
+    assert result.stderr.splitlines()[0] == "error: -v is given twice: type it once, as -vv to count two"
+
+
+# ── what clashes ──────────────────────────────────────────────────────────────────────────────
+
+def _refused(app: object, commands: list[object] | None = None) -> str:
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(app, commands, verbosity = True)  # type: ignore[arg-type]
+    return str(caught.value)
+
+
+def test_a_flag_named_verbose_is_refused() -> None:
+    def tool(*, verbose: bool = False) -> None: ...
+
+    assert _refused(tool) == (
+        "tool: verbose would be typed --verbose or -v, which kremy keeps for verbosity "
+        "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
+        )
+
+
+def test_a_short_name_v_is_refused() -> None:
+    def tool(*, value: Annotated[int, flag(short = "v")] = 1) -> None: ...
+
+    assert _refused(tool) == (
+        "tool: value takes the short name -v, which kremy keeps for verbosity "
+        "(Main(..., verbosity = True)). Give it another short name, or leave verbosity off"
+        )
+
+
+def test_a_positional_named_v_is_refused() -> None:
+    def tool(v: int) -> None: ...
+
+    assert "v would be typed --verbose or -v" in _refused(tool)
+
+
+def test_the_apps_own_verbose_flag_is_refused() -> None:
+    class Loud(BaseApp):
+        verbose: bool = flag(default = False)
+
+        def ping(self) -> None: ...
+
+    assert "verbose would be typed --verbose or -v" in _refused(Loud)
+
+
+def test_a_group_s_flag_named_verbose_is_refused() -> None:
+    class Tidy(CommandGroup[App]):
+        verbose: bool = flag(default = False)
+
+        def run(self) -> None: ...
+
+    assert "verbose would be typed --verbose or -v" in _refused(App, [Tidy])
+
+
+def test_a_command_named_verbose_is_refused() -> None:
+    class Chatty(BaseApp):
+        def verbose(self) -> None: ...
+
+    assert _refused(Chatty) == (
+        "Chatty: a command named verbose clashes with --verbose, which kremy keeps for verbosity "
+        "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
+        )
+
+
+def test_a_group_named_verbose_is_refused() -> None:
+    class Verbose(CommandGroup[App]):
+        def run(self) -> None: ...
+
+    assert "a command named verbose clashes" in _refused(App, [Verbose])
+
+
+def test_with_verbosity_off_nothing_is_reserved() -> None:
+    def tool(*, verbose: bool = False) -> str:
+        return str(verbose)
+
+    assert Runner(Main(tool), program = "app").invoke("--verbose").stdout == "True\n"

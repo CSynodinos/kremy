@@ -612,9 +612,15 @@ def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
         case "unknown_command":
             text = f'"{word}" is not a command of {command}'
             return text, (_Fix((_Edit(problem.at, 1, (fix,)),)) if fix else _Fix())
+        case "broken_plugin":
+            #* Disabled, so nothing to type instead: the sentence (the scanner's) ends with what to fix.
+            return fix, _Fix()
         case "missing_command":
             #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
             names = ", ".join(spec.commands) if isinstance(spec, AppSpec | GroupSpec) else ""
+            if not names:
+                #* An app made only of plugins, every one disabled: nothing to choose from, and the help says why.
+                return f"{command} has no command to run: every plugin is broken and disabled. See {command} --help", _Fix()
             return f"{command} needs a command: {names}", _Fix((_Edit(problem.at, 0, (Placeholder(fix),)),))
         case "private_command":
             return f'"{word}" is a private method of {command}: it can\'t be run from the command line', _Fix()

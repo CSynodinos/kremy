@@ -36,6 +36,7 @@ from ._spec import (
     every_command,
     flag_form,
     flag_kind,
+    check_typed_once,
     forms_of,
     function_label,
     get_method_spec,
@@ -610,10 +611,6 @@ def _class_layer(cls: type) -> LayerSpec:
         check_parameter(label, parameter, annotation)
         form = flag_form(name)
         short = found.short
-        mine = (form, f"-{short}") if short else (form,)
-        clash = next(((flag.name, typed) for flag in flags for typed in forms_of(flag) if typed in mine), None)
-        if clash is not None:
-            raise KremyDefinitionError(f"{label}: {clash[0]} and {name} would both be typed {clash[1]}. Rename one of them")
         flags.append(
             Flag(
                 name = name,
@@ -627,6 +624,7 @@ def _class_layer(cls: type) -> LayerSpec:
                 short = short,
                 )
             )
+    check_typed_once(label, flags)
     return LayerSpec(cls = cls, flags = tuple(flags), check = _flags_signature(cls, tuple(flags)))
 
 
@@ -887,6 +885,13 @@ def _protocol_members(protocol: type) -> frozenset[str]:
 
 # ── 3. unique along every path ───────────────────────────────────────────────────────────────
 
+def _by(owners: list[str]) -> str:
+    """Owners as a message lists them: `A and by B`, `A, by B and by C`."""
+    if len(owners) == 2:
+        return f"{owners[0]} and by {owners[1]}"
+    return f"{owners[0]}, " + ", ".join(f"by {owner}" for owner in owners[1:-1]) + f" and by {owners[-1]}"
+
+
 def _check_unique_along_path(spec: CommandSpec, *, plugin_labels: dict[type, str]) -> None:
     """
     Every name typed after a command means one thing: the app's flags, the group's, the command's own flags and its
@@ -914,9 +919,14 @@ def _check_unique_along_path(spec: CommandSpec, *, plugin_labels: dict[type, str
 
     #* Each entry is one flag or positional, and a class's own two of one form are refused before: any form seen twice
     #* is a clash, whatever the owners are called (two classes may share a name).
-    seen: dict[str, str] = {}
+    declared: dict[str, list[str]] = {}
     for form, owner in entries:
-        if form in seen:
-            raise KremyDefinitionError(f"{form} is declared by {seen[form]} and by {owner}. Rename one of them")
-        seen[form] = owner
+        declared.setdefault(form, []).append(owner)
+    clashes = [(form, owners) for form, owners in declared.items() if len(owners) > 1]
+    if clashes:
+        said = [f"{form} is declared by {_by(owners)}" for form, owners in clashes]
+        pair = len(clashes) == 1 and len(clashes[0][1]) == 2
+        fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
+        raise KremyDefinitionError(f"{'; '.join(said)}. {fix}")
+
     return

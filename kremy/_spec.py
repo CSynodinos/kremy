@@ -287,6 +287,37 @@ def forms_of(entry: "Flag | Positional") -> tuple[str, ...]:
     return (entry.form, f"-{entry.short}") if entry.short else (entry.form,)
 
 
+def listed(names: list[str]) -> str:
+    """Names read as a list: `a and b`, `a, b and c`."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def check_typed_once(label: str, entries: "Iterable[Flag | Positional]") -> None:
+    """
+    Refuse names that would be typed the same: every form (`--type`, `-n`) shared by two or more, all of them at once.
+
+    Args:
+        label (str): What the message starts with (a function's or a class's name).
+        entries (Iterable[Flag | Positional]): What is typed by name.
+
+    Raises:
+        KremyDefinitionError: Every clash, each with all the names that share its form, and the fix.
+    """
+    owners: dict[str, list[str]] = {}
+    for entry in entries:
+        for typed in forms_of(entry):
+            owners.setdefault(typed, []).append(entry.name)
+    clashes = [(typed, names) for typed, names in owners.items() if len(names) > 1]
+    if not clashes:
+        return
+    said = [
+        f"{listed(names)} would {'both' if len(names) == 2 else 'all'} be typed {typed}" for typed, names in clashes
+        ]
+    pair = len(clashes) == 1 and len(clashes[0][1]) == 2
+    fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
+    raise KremyDefinitionError(f"{label}: {'; '.join(said)}. {fix}")
+
+
 def flag_form(name: str) -> str:
     """
     How a flag's name is typed: one dash for one letter, two for a word, `_` as `-`, one trailing `_` dropped.
@@ -425,11 +456,7 @@ def _build_command_spec(
                 )
         form = flag_form(name) if named else ""
         #* Dropping a trailing _ can make two names one (type and type_), positionals share the flags' names, and a
-        #* short name may be another's one-letter name.
-        mine = (form, f"-{short}") if short else (form,)
-        clash = next(((p.name, typed) for p in (*positionals, *flags) for typed in forms_of(p) if typed in mine), None)
-        if named and clash is not None:
-            raise KremyDefinitionError(f"{label}: {clash[0]} and {name} would both be typed {clash[1]}. Rename one of them")
+        #* short name may be another's one-letter name: checked once all are read, so every clash is reported.
         if parameter.kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation):
             flags.append(
                 Flag(
@@ -457,6 +484,7 @@ def _build_command_spec(
                     )
                 )
 
+    check_typed_once(label, (*positionals, *flags))
     return CommandSpec(
         command_sequence = command_sequence,
         target = fn,

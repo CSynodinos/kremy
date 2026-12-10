@@ -33,6 +33,7 @@ __all__ = [
     "flag_table",
     "is_switch",
     "looks_like_flag",
+    "plugin_on_path",
     "scan_app",
     "scan_commandspec",
     "split_flag_word",
@@ -64,6 +65,7 @@ type ProblemKind = Literal[
     "flag_too_early",           # path: a flag that isn't the app's, before or inside the path
     "foreign_flag",             # path: a flag of another branch (--region is a flag of "deploy", not of "status")
     "unknown_command",          # path: a word that names no command or group
+    "broken_plugin",            # path: the name of a plugin that is disabled (its reason is the fix)
     "missing_command",          # path: the line stops at a group, or at the app
     "private_command",          # path: "_notify" is a private method of "deploy"
     ]
@@ -80,6 +82,8 @@ class ScannedCommand:
         flags (dict[str, FlagText]): The flags typed, by Python name: `True` for a switch, the text for a value, the
             texts in order for a list, the pairs in order for a dict.
         help (bool): `--help` or `-h` was typed: nothing else is read, and the other fields hold only the path so far.
+        version (str): `--version` was typed on a plugin's path: what it prints (`mycli-cache 0.4.1`); nothing else is
+            read. Empty otherwise.
         named_positionals (dict[str, str]): The positionals typed by name (`--name Ana`), in the order typed.
         placed_positionals (dict[str, str]): Which positional each word typed by place filled, in the signature's
             order (`*args` left out): kept as the scanner fills them, so the binder and the messages never work it
@@ -91,6 +95,7 @@ class ScannedCommand:
     positionals: tuple[str, ...] = ()
     flags: dict[str, FlagText] = field(default_factory = dict[str, FlagText])
     help: bool = False
+    version: str = ""
     named_positionals: dict[str, str] = field(default_factory = dict[str, str])
     placed_positionals: dict[str, str] = field(default_factory = dict[str, str], compare = False)
     flag_forms: dict[str, list[str]] = field(default_factory = dict[str, list[str]], compare = False)
@@ -335,10 +340,12 @@ def _read_named(
             value = typed_value,
             )
 
+    #* Typed a third time or more, it is still one mistake: reported once, at the second.
+    again = len(flag_forms[entry.name]) == 2
     if is_switch(entry):
         if value is not None:
             problems.append(problem("switch_value", spellings))
-        elif entry.name in flags:
+        elif entry.name in flags and again:
             problems.append(problem("given_twice", spellings))
         flags[entry.name] = 1 if isinstance(entry, Flag) and entry.kind == "count" else True
         return index
@@ -350,7 +357,7 @@ def _read_named(
         value = words[index]
         index += 1
     if isinstance(entry, Positional):
-        if entry.name in named_positionals:
+        if entry.name in named_positionals and again:
             problems.append(problem("given_twice", spellings))
         named_positionals[entry.name] = value
     elif entry.kind == "list":
@@ -371,7 +378,8 @@ def _read_named(
         else:
             pairs[key] = text
     elif entry.name in flags:
-        problems.append(problem("given_twice", spellings))
+        if again:
+            problems.append(problem("given_twice", spellings))
     else:
         flags[entry.name] = value
     return index
@@ -445,6 +453,7 @@ _MOST_COUNTED: Final = 3
 _ONE_WORD: Final = frozenset({"glued_value", "negated_switch"})
 
 _HELP: Final = ("--help", "-h")
+_VERSION: Final = "--version"
 #* A dash then a digit (or a dot and a digit) is a value, never a flag: a flag's name can't start with a digit. So
 #* -5, -.5, -1e3, and -1_000, -0x1F and -5abc too: enforced says whether the value is a number.
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
@@ -716,6 +725,8 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
     """
     words = list(argv)
     end = words.index("--") if "--" in words else len(words)
+    if (version := _plugin_version_asked(app, words[:end])) is not None:
+        return version
     if any(word in _HELP for word in words[:end]):
         return ScannedCommand(command_sequence = _help_path(app, words[:end]), help = True)
 
@@ -764,6 +775,40 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
         for name in (*before_flag_forms, *scanned.flag_forms)
         }
     return replace(scanned, flags = flags, flag_forms = flag_forms)
+
+
+def plugin_on_path(app: AppSpec, words: list[str]) -> str:
+    """
+    The plugin a line is about: the first command or group on its path when it is a plugin, a disabled one included,
+    else empty. Words that name nothing are no plugin's (the line is refused when it is scanned).
+    """
+    try:
+        path = _help_path(app, words[: words.index("--") if "--" in words else len(words)])
+    except UsageProblem as problem:
+        return problem.word if problem.kind == "broken_plugin" else ""
+    return path[0] if path and path[0] in app.plugins else ""
+
+
+def _plugin_version_asked(app: AppSpec, words: list[str]) -> ScannedCommand | None:
+    """
+    `--version` on a plugin's path, ahead of any help word (the first of them wins): what it prints, nothing else read.
+    `None` when it isn't typed, the line is not about a plugin, or the plugin has no version (then `--version` is read
+    as any word, and refused as no flag).
+
+    Raises:
+        UsageProblem: `--version=x`: it takes no value, as `--help` takes none.
+    """
+    if not app.plugin_versions:
+        return None
+    asked = next((word for word in words if word in _HELP or word == _VERSION or word.startswith(f"{_VERSION}=")), None)
+    if asked is None or asked in _HELP:
+        return None
+    plugin = plugin_on_path(app, words)
+    if plugin not in app.plugin_versions:
+        return None
+    if asked != _VERSION:
+        raise UsageProblem("help_value", asked, app, fix = _VERSION, at = words.index(asked))
+    return ScannedCommand(command_sequence = _help_path(app, words), version = app.plugin_versions[plugin])
 
 
 def _read_flags_before_path(
@@ -881,6 +926,9 @@ def _read_path(
             if word in node.private:
                 problems.append(UsageProblem("private_command", word, node, at = index))
                 raise _first_with_rest(problems)
+            if (broken := _broken_plugin(node, word)) is not None:
+                problems.append(UsageProblem("broken_plugin", word, node, fix = broken, at = index))
+                raise _first_with_rest(problems)
             close = _closest_name(command_key(word), node.commands)
             problems.append(UsageProblem(
                 kind = "unknown_command",
@@ -896,6 +944,22 @@ def _read_path(
         if isinstance(found, CommandSpec):
             return found, index
         node = found
+
+
+def _broken_plugin(node: AppSpec | GroupSpec, word: str) -> str | None:
+    """
+    The sentence for a word that names a disabled plugin (its label, and why), or `None` when it names none: only the
+    app has plugins, and a name is matched as a command's is (`my-cache` is `my_cache`).
+    """
+    if not isinstance(node, AppSpec):
+        return None
+    key = command_key(word)
+    found = next((plugin for plugin in node.broken if command_key(plugin.name) == key), None)
+    if found is None:
+        return None
+    #* The reason's fix is the plugin author's; the user of the app can update or remove the plugin.
+    user = f". If it is not yours, update or uninstall {found.distribution}" if found.distribution else ""
+    return f"{found.label} is disabled: {found.reason}" + ("" if "uninstall" in found.reason else user)
 
 
 def _read_command_words(
@@ -1176,8 +1240,8 @@ def _help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
         index += 1
         if looks_like_flag(word):
             form, value = split_flag_word(word)
-            if form in _HELP:
-                continue                                    # the help asked for: no flag to read past
+            if form in _HELP or form == _VERSION:
+                continue                                    # the help or the version asked for: no flag to read past
             entry = entries.get(form) or (entries.get(close) if (close := _closest_name(form, entries)) else None)
             follows = value is None and index < len(words) and not looks_like_flag(words[index])
             if follows and (entry is None or (form not in entries and is_switch(entry))):
@@ -1193,6 +1257,8 @@ def _help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
         if found is None:
             if word in node.private:
                 raise UsageProblem("private_command", word, node, at = index - 1)
+            if (broken := _broken_plugin(node, word)) is not None:
+                raise UsageProblem("broken_plugin", word, node, fix = broken, at = index - 1)
             raise UsageProblem(
                 kind = "unknown_command",
                 word = word,

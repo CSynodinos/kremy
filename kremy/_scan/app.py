@@ -38,7 +38,7 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
     """
     words = list(argv)
     end = words.index("--") if "--" in words else len(words)
-    if (version := _plugin_version_asked(app, words[:end])) is not None:
+    if (version := _ask_plugin_version(app, words[:end])) is not None:
         return version
     if any(word in HELP for word in words[:end]):
         return ScannedCommand(command_sequence = help_path(app, words[:end]), help = True)
@@ -62,7 +62,7 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
         entries = entries,
         problems = problems,
         )
-    scanned = _read_command_words(
+    scanned_words = _read_command_words(
         app = app,
         command = command,
         words = words,
@@ -77,24 +77,23 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
         index = index,
         end = end,
         before = before,
-        after = scanned.flags,
+        after = scanned_words.flags,
         problems = problems,
         )
     if problems:
         raise first_with_rest(problems)
     #* In the order typed: before the path, then after the command (a list's items are gathered so).
     flag_forms = {
-        name: [*before_flag_forms.get(name, []), *scanned.flag_forms.get(name, [])]
-        for name in (*before_flag_forms, *scanned.flag_forms)
+        name: [*before_flag_forms.get(name, []), *scanned_words.flag_forms.get(name, [])]
+        for name in (*before_flag_forms, *scanned_words.flag_forms)
         }
-    return replace(scanned, flags = flags, flag_forms = flag_forms)
+    return replace(scanned_words, flags = flags, flag_forms = flag_forms)
 
 
-def _plugin_version_asked(app: AppSpec, words: list[str]) -> ScannedCommand | None:
+def _ask_plugin_version(app: AppSpec, words: list[str]) -> ScannedCommand | None:
     """
-    `--version` on a plugin's path, ahead of any help word (the first of them wins): what it prints, nothing else read.
-    `None` when it isn't typed, the line is not about a plugin, or the plugin has no version (then `--version` is read
-    as any word, and refused as no flag).
+    Retrieves the plugin version if `--version` is asked for a plugin's path.
+    Returns `None` if not asked for or the plugin has no version.
 
     Raises:
         UsageProblem: `--version=x`: it takes no value, as `--help` takes none.

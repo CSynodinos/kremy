@@ -42,6 +42,7 @@ __all__ = [
     "REQUIRED",
     "UNANNOTATED",
     "AppSpec",
+    "BrokenPlugin",
     "LayerSpec",
     "CommandSpec",
     "GroupSpec",
@@ -226,6 +227,23 @@ class GroupSpec:
 
 
 @dataclass(frozen = True, slots = True)
+class BrokenPlugin:
+    """
+    A plugin the app can't use: disabled whole, with why.
+
+    Args:
+        name (str): The entry point's name (`cache`), what the user would type.
+        label (str): How a message names it (`plugin "cache" (mycli_cache 0.3.1)`).
+        distribution (str): The distribution it comes from, or empty when unknown.
+        reason (str): What is wrong with it, ending with the fix.
+    """
+    name: str
+    label: str
+    distribution: str
+    reason: str
+
+
+@dataclass(frozen = True, slots = True)
 class AppSpec:
     """
     A class app as `Main` put it together: its global flags, and every command and group under it, by name.
@@ -238,6 +256,9 @@ class AppSpec:
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): Its own layer.
         plugins (dict[str, str]): The distribution of each command or group that is a plugin, by name.
+        plugin_versions (dict[str, str]): What `--version` prints on a plugin's path (`mycli-cache 0.4.1`), by its
+            command's name; only for a plugin whose distribution has a version.
+        broken (tuple[BrokenPlugin, ...]): The plugins that were disabled, each with its reason.
         command_sequence (tuple[str, ...]): Empty: no word reaches the app.
         positionals (tuple[Positional, ...]): None.
     """
@@ -248,6 +269,8 @@ class AppSpec:
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
     plugins: dict[str, str] = field(default_factory = dict[str, str])
+    plugin_versions: dict[str, str] = field(default_factory = dict[str, str])
+    broken: tuple[BrokenPlugin, ...] = ()
     command_sequence: tuple[str, ...] = ()
     positionals: tuple[Positional, ...] = ()
 
@@ -284,7 +307,8 @@ def forms_of(entry: "Flag | Positional") -> tuple[str, ...]:
     """Every way a flag, or a positional typed by name, is typed: its form, then its short one (`--verbose`, `-v`)."""
     if not entry.form:
         return ()
-    return (entry.form, f"-{entry.short}") if entry.short else (entry.form,)
+    #* A one-letter name given its own letter as its short name (`n` with short "n") is typed one way, not two.
+    return (entry.form, f"-{entry.short}") if entry.short and f"-{entry.short}" != entry.form else (entry.form,)
 
 
 def listed(names: list[str]) -> str:

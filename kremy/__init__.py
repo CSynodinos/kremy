@@ -15,7 +15,7 @@ from ._verbosity import verbosity_level
 from ._spec import KremyDefinitionError
 
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 __all__: list[str] = [
     "BaseApp",
     "Command",

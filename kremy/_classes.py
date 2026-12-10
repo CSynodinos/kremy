@@ -11,7 +11,7 @@ At run time kremy hands each object it makes one thing, under the one name it re
 is the app, for the app itself as for a group or a command class.
 """
 from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
-from ._verbosity import level
+from ._verbosity import verbosity_level
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, field
 from typing import Any, Final, Never, Self, dataclass_transform, overload
@@ -216,7 +216,7 @@ class KremyContext[RootT]:
         Attributes:
             verbose: The level.
         """
-        return level()
+        return verbosity_level()
 
 
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))

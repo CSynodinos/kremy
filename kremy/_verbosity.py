@@ -18,7 +18,7 @@ from ._spec import (
 from dataclasses import replace
 from typing import Final
 
-__all__ = ["MOST_VERBOSE", "level", "restore", "set_level", "with_verbosity_flag", "check_verbosity_free"]
+__all__ = ["MOST_VERBOSE", "verbosity_level", "restore", "set_level", "with_verbosity_flag", "check_verbosity_free"]
 
 
 #* How far verbosity goes: -vvv.
@@ -29,8 +29,16 @@ _FLAG_DOC: Final = "Print more: -v, -vv, -vvv or --verbose, each one more."
 _level: int = 0
 
 
-def level() -> int:
-    """The verbosity of the run in progress: 0 (none, or none asked for) to 3."""
+def verbosity_level() -> int:
+    """
+    How verbose the run in progress is: 0 (not asked for, no verbosity, or no run) to 3 (`-vvv`).
+
+    For what `echo` doesn't do, such as writing more to a file of your own at `-vv`:
+    `if verbosity_level() >= 2: report.write(...)`.
+
+    Returns:
+        int: The level the user typed: `-v` 1, `-vv` 2, `-vvv` 3, `--verbose` 1.
+    """
     return _level
 
 

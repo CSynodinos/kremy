@@ -5,6 +5,21 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.4.0] - Unreleased
+
+### Added
+
+- **Short switches bundle:** `-lq` is `-l -q`, in any order, before the command or after it, in a function app and a
+  class app. A value flag ends a bundle with a refusal that writes it apart (`-qn 3`: `write: app -q -n 3`), and a
+  switch typed twice is refused, a letter of a bundle included.
+- **Counted flags** (the scanner and the help; the verbosity flag is the one that will use them): `-v` is 1, `-vv` 2,
+  `-vvv` 3 and `--verbose` 1. `-v -v`, `-v --verbose` and `--verbose --verbose` are refused as the flag typed twice
+  (`-vv` counts two), `-vvvv` as more than three, and `--verbose=2` as a switch given a value.
+
+### Changed
+
+- `-vq` (two switches bundled) is no longer refused.
+
 ## [0.3.2] - 2026-12-09
 
 ### Changed

@@ -8,9 +8,20 @@ from ._bind import BoundCall, ValueProblems, bind_parameters, check_layer_defaul
 from ._classes import BaseApp, Command, CommandGroup, attach
 from ._failures import Fail, UsageError
 from ._returns import check_return
-from ._scan import ScannedCommand, UsageProblem, scan_app, scan_commandspec
+from ._scan import ScannedCommand, UsageProblem, plugin_on_path, scan_app, scan_commandspec
+from ._verbosity import (
+    check_flags_verbosity_free,
+    check_node_verbosity_free,
+    check_verbosity_free,
+    restore,
+    set_level,
+    with_verbosity_flag,
+    )
 from ._spec import (
     AppSpec,
+    GroupSpec,
+    LayerSpec,
+    Positional,
     CommandSpec,
     Flag,
     KremyDefinitionError,
@@ -89,10 +100,14 @@ class Main:
         version (str | FromDistribution | None): The app's version (`"1.4.0"`, or `from_distribution("mycli")`):
             `--version` typed anywhere before `--` prints `mycli 1.4.0` and exits 0, and no flag may be typed
             `--version`. `None`: no `--version`.
+        verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, kremy's: the level of the run, 0 to 3,
+            is read by `echo` and on `self.kremy.verbose`. Then no flag or positional may be typed `--verbose` or
+            `-v` or be named `v` or `verbose`, and no command or group may be named `verbose`. `False`: none of it.
 
     Raises:
         KremyDefinitionError: The app is refused, a list is given with a function, a default doesn't fit its
-            annotation, the version is neither text nor `from_distribution`, or a flag would be typed `--version`.
+            annotation, the version is neither text nor `from_distribution`, a flag would be typed `--version`, or
+            with verbosity a name clashes with `--verbose` or `-v`.
         InvalidDataError: `commands` isn't a list (enforced checks it, as it checks `cli(argv)`'s list of text).
     """
 
@@ -102,24 +117,34 @@ class Main:
         commands: list[object] | None = None,
         *,
         version: str | FromDistribution | None = None,
+        verbosity: bool = False,
         ) -> None:
-        self._check_commands(commands)
+        self._check_commands(commands, verbosity)
+        self._verbosity: bool = verbosity
         self._app: AppSpec | None = None
+        self._plain_app: AppSpec | None = None
         self._version: str | FromDistribution | None = _checked_version(version)
         if isinstance(app, type) and issubclass(app, BaseApp):
             from ._app import build_app_spec            # only for a class app: a function app never loads it
-            self._app = build_app_spec(app, commands)
-            checked: set[type] = set()
-            for command in every_command(self._app.commands):
-                #* Each class's defaults once, then each command's own: not every class again for every command.
-                for layer in command.layers:
-                    if layer.cls not in checked:
-                        checked.add(layer.cls)
-                        check_layer_defaults(layer)
-                _check_defaults(replace(command, layers = (), flags = tuple(f for f in command.flags if f.of_class is None)))
-                if self._version is not None:
-                    _check_version_free(command)
-                check_return(command.target)
+            #* The app's own class is checked before any plugin, so its fault is never blamed on a plugin; a plugin must
+            #* pass everything the app does, on its own: one that doesn't is disabled, never the app.
+            self._app = build_app_spec(
+                app,
+                commands,
+                check_app = self._app_checker(verbosity),
+                check = self._checker(verbosity),
+                )
+            checked: set[type] = {app}
+            for name, node in self._app.commands.items():
+                if name not in self._app.plugins:       # a plugin's were checked when it was added
+                    for command in every_command({name: node}):
+                        self._check_command(command, checked)
+            self._plain_app = self._app
+            if verbosity:
+                check_verbosity_free(self._app)
+                scanning = with_verbosity_flag(self._app)
+                assert isinstance(scanning, AppSpec)
+                self._app = scanning
             return
         if isinstance(app, type) and issubclass(app, (CommandGroup, Command)):
             kind = "group" if issubclass(app, CommandGroup) else "Command class"
@@ -138,13 +163,57 @@ class Main:
         check_return(self._spec.target)
         if self._version is not None:
             _check_version_free(self._spec)
+        self._plain_spec: CommandSpec = self._spec
+        if verbosity:
+            check_verbosity_free(self._spec)
+            scanning = with_verbosity_flag(self._spec)
+            assert isinstance(scanning, CommandSpec)
+            self._spec = scanning
 
         return
 
+    def _check_command(self, command: CommandSpec, checked: set[type]) -> None:
+        """What every command must pass: its defaults and its classes', its names free of kremy's, its return."""
+        #* Each class's defaults once, then each command's own: not every class again for every command.
+        for layer in command.layers:
+            if layer.cls not in checked:
+                checked.add(layer.cls)
+                check_layer_defaults(layer)
+        _check_defaults(replace(command, layers = (), flags = tuple(f for f in command.flags if f.of_class is None)))
+        if self._version is not None:
+            _check_version_free(command)
+        check_return(command.target)
+        return
+
+    def _app_checker(self, verbosity: bool) -> Callable[[LayerSpec], None]:
+        """What the app's own class must pass (its flags' defaults, `--version`, verbosity), before any plugin."""
+        def check_app(layer: LayerSpec) -> None:
+            check_layer_defaults(layer)
+            if self._version is not None:
+                _ensure_no_version_entries(layer.flags, layer.cls.__name__)
+            if verbosity:
+                check_flags_verbosity_free(layer.flags, layer.cls.__name__)
+        return check_app
+
+    def _checker(self, verbosity: bool) -> Callable[[str, CommandSpec | GroupSpec], None]:
+        """Everything `_check_command` and verbosity check, for a plugin's command or group by its name."""
+        def check(name: str, node: CommandSpec | GroupSpec) -> None:
+            #* `--version` is kept on a plugin's path whatever its metadata says: a plugin that works without a version
+            #* must not break the day it is installed with one.
+            for command in every_command({name: node}):
+                own = (*(f for f in command.flags if f.of_class is not command.layers[0].cls), *command.positionals)
+                _ensure_no_version_entries(own, function_label(command.target), "a plugin's version")
+            checked: set[type] = {node.layers[0].cls}     # the app's class: checked before any plugin
+            for command in every_command({name: node}):
+                self._check_command(command, checked)
+            if verbosity:
+                check_node_verbosity_free(name, node)
+        return check
+
     @staticmethod
     @validate
-    def _check_commands(commands: list[object] | None) -> None:
-        """`Main`'s list, checked by enforced: a list, or none (the classes in it are checked by `Main` itself)."""
+    def _check_commands(commands: list[object] | None, verbosity: bool) -> None:
+        """`Main`'s list and verbosity, checked by enforced (the classes in the list are checked by `Main` itself)."""
         return
 
     @validate(deep = True)
@@ -161,12 +230,15 @@ class Main:
                 exception (its traceback on stderr), 130 for Ctrl-C. `sys.exit` in the app exits as anywhere.
         """
         words = sys.argv[1:] if argv is None else list(argv)
+        previous = set_level(0)
         try:
             code = self._run(words)
         except KeyboardInterrupt:
             #* Ctrl-C: no traceback, the shell's code.
             sys.stderr.write("\n")
             code = EXIT_INTERRUPTED
+        finally:
+            restore(previous)
         if argv is None:
             sys.exit(code)
         return code
@@ -177,10 +249,12 @@ class Main:
         scanned: ScannedCommand | None = None
         spec: CommandSpec | None = None if self._app is not None else self._spec
         program = program_name() or self._fallback_name()
-        if self._version is not None and _asks_for_version(argv):
+        #* `--version` on a plugin's path is the plugin's (the scanner reads it), never the app's.
+        on_plugin = self._app is not None and plugin_on_path(self._app, argv) != ""
+        if self._version is not None and _asks_for_version(argv) and not on_plugin:
             return self._show_version(argv, program)
         try:
-            if self._version is not None:
+            if self._version is not None and not on_plugin:
                 _refuse_version_value(argv, self._app if self._app is not None else self._spec)
             if self._app is not None:
                 scanned = scan_app(self._app, argv)
@@ -189,13 +263,29 @@ class Main:
                 assert spec is not None
                 scanned = scan_commandspec(spec, argv)
                 node = spec
+            if scanned.version:
+                print(scanned.version)
+                return EXIT_OK
             if scanned.help:
                 from ._help import get_help_display     # only for the help: a command that runs never loads it
-                display = get_help_display(node, program = program, version = self._version is not None)
+                #* On a plugin's path `--version` is the plugin's: the app's is not listed there, it isn't valid there.
+                plugin_version = self._plugin_has_version(scanned.command_sequence)
+                display = get_help_display(
+                    node,
+                    program = program,
+                    version = self._version is not None and not plugin_version,
+                    plugin_version = plugin_version,
+                    )
                 print(display.render(), end = "")
                 return display.exit_code
             assert isinstance(node, CommandSpec), "a scan that isn't for help ends at a command"
             spec = node
+            #* The verbosity flag is kremy's: its level is set for the run, and the command is bound without it.
+            set_level(cast(int, scanned.flags.pop("verbose", 0)) if self._verbosity else 0)
+            if self._plain_app is not None:
+                spec = cast(CommandSpec, self._plain_app.node(scanned.command_sequence))
+            else:
+                spec = self._plain_spec
             bound = bind_parameters(spec, scanned)
         except (UsageProblem, ValueProblems, KremyDefinitionError) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
@@ -277,6 +367,10 @@ class Main:
         print(f"{program_word(program)} {text}")
         return EXIT_OK
 
+    def _plugin_has_version(self, path: tuple[str, ...]) -> bool:
+        """Whether a path is a plugin's, whose distribution has a version: its help lists `--version`."""
+        return self._app is not None and bool(path) and path[0] in self._app.plugin_versions
+
     def _target(self) -> Callable[..., object]:
         """What the app is: its function, or its class (a refusal's place)."""
         return self._app.target if self._app is not None else self._spec.target
@@ -293,6 +387,7 @@ def run(
     commands: list[object] | None = None,
     *,
     version: str | FromDistribution | None = None,
+    verbosity: bool = False,
     ) -> NoReturn:
     """
     Build the app and run it on `sys.argv` at once, then exit with the code: the way for a script.
@@ -304,13 +399,14 @@ def run(
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
         commands (list | None): Groups and command classes, for a class app only.
         version (str | FromDistribution | None): The app's version, as for `Main`.
+        verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, as for `Main`.
 
     Raises:
         SystemExit: Always: with the exit code of the run, or 1 when the app is refused (the refusal and where the
             definition is shown on stderr, its traceback only with `KREMY_DEBUG`).
     """
     try:
-        cli = Main(app, commands, version = version)
+        cli = Main(app, commands, version = version, verbosity = verbosity)
     except KremyDefinitionError as error:
         from ._errors import RunContext, error_renderer
         from ._kremy_env import KremyEnv, env_flag
@@ -380,12 +476,21 @@ def _check_version_free(spec: CommandSpec) -> None:
     Raises:
         KremyDefinitionError: Naming it, with the fix.
     """
-    for entry in (*spec.flags, *spec.positionals):
+    _ensure_no_version_entries((*spec.flags, *spec.positionals), function_label(spec.target))
+    return
+
+
+def _ensure_no_version_entries(
+    entries: tuple[Flag | Positional, ...],
+    label: str,
+    kept_for: str = "the app's version (Main(..., version = ...))",
+    ) -> None:
+    """`_check_version_free` for flags and positionals; `label` names a positional's owner."""
+    for entry in entries:
         if entry.form == _VERSION:
-            owner = entry.owner if isinstance(entry, Flag) else function_label(spec.target)
+            owner = entry.owner if isinstance(entry, Flag) else label
             raise KremyDefinitionError(
-                f"{owner}: {entry.name} would be typed --version, which kremy keeps for the app's version "
-                "(Main(..., version = ...)). Rename it"
+                f"{owner}: {entry.name} would be typed --version, which kremy keeps for {kept_for}. Rename it"
                 )
     return
 
@@ -442,8 +547,11 @@ def _call(spec: CommandSpec, bound: BoundCall) -> None:
         import asyncio
         asyncio.run(_call_async(spec, bound))
         return
-    from contextlib import ExitStack
 
+    #* The ExitStack holds each synchronous context manager on the path open until the command has run and its result is
+    #* printed, then exits them in reverse order (last entered, first left), even when the command raises. Entering is
+    #* done as each object is made, so a manager that fails to enter stops the layers after it from being made.
+    from contextlib import ExitStack
     with ExitStack() as stack:
         last: object = None
         for made in _layers_made(spec, bound):
@@ -452,13 +560,13 @@ def _call(spec: CommandSpec, bound: BoundCall) -> None:
             last = made
         args, kwargs = _with_fresh_defaults(spec, (last, *bound.args), bound.kwargs)
         _print_result(_awaited(spec.target(*args, **kwargs)), spec.target)
+
     return
 
 
 async def _call_async(spec: CommandSpec, bound: BoundCall) -> None:
     """`_call` for a path with an async context manager on it: one event loop enters, runs, prints and leaves."""
     from contextlib import AsyncExitStack
-
     async with AsyncExitStack() as stack:
         last: object = None
         for made in _layers_made(spec, bound):

@@ -528,9 +528,10 @@ def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
             one_letter = not spelling.startswith("--")
             rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
             return f"{shown} {rule}", _replace_word(problem, ctx, spelling)
-        case "bundled":
-            #* -v -q: the scanner's fix is one-letter switches, each a word of its own.
-            return f"{word}: switches are typed one at a time", _replace_word(problem, ctx, *fix.split())
+        case "bundled_value":
+            #* -qn 3: the switches are words of their own, and the value flag keeps the value after it.
+            text = f"{word}: -{word[-1]} takes a value, so it is a word of its own"
+            return text, _replace_word(problem, ctx, *fix.split())
         case "glued_value":
             #* The value as typed, one word, even with spaces in it: never split again.
             flag_word, _, value = fix.partition(" ")
@@ -548,7 +549,13 @@ def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
             aliases = named_aliases(spec)
             kind = type_wording(entry.annotation, short = True, aliases = aliases) if entry else "value"
             return f"{shown} needs a value", _replace_word(problem, ctx, word, Placeholder(f"<{kind}>"))
+        case "count_too_high":
+            #* -lvvvv: the run of one letter is cut to three; the rest of the word stays.
+            return f"{word}: -{problem.value} counts to three at most", _replace_word(problem, ctx, fix)
         case "given_twice":
+            entry = flag_table(spec).get(form)
+            if isinstance(entry, Flag) and entry.kind == "count" and entry.short:
+                return f"{shown} is given twice: type it once, as -{entry.short * 2} to count two", _Fix()
             return f"{shown} is given twice: type it once", _Fix()
         case "pair_no_equals":
             return (
@@ -605,9 +612,15 @@ def _word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, _Fix]:
         case "unknown_command":
             text = f'"{word}" is not a command of {command}'
             return text, (_Fix((_Edit(problem.at, 1, (fix,)),)) if fix else _Fix())
+        case "broken_plugin":
+            #* Disabled, so nothing to type instead: the sentence (the scanner's) ends with what to fix.
+            return fix, _Fix()
         case "missing_command":
             #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
             names = ", ".join(spec.commands) if isinstance(spec, AppSpec | GroupSpec) else ""
+            if not names:
+                #* An app made only of plugins, every one disabled: nothing to choose from, and the help says why.
+                return f"{command} has no command to run: every plugin is broken and disabled. See {command} --help", _Fix()
             return f"{command} needs a command: {names}", _Fix((_Edit(problem.at, 0, (Placeholder(fix),)),))
         case "private_command":
             return f'"{word}" is a private method of {command}: it can\'t be run from the command line', _Fix()

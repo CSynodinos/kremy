@@ -95,6 +95,9 @@ def worded(fn: Callable[..., object], argv: list[str]) -> ErrorLine:
     return usage_problem_line(problem, ctx)
 
 
+def cluster(src: str, *, q: bool = False, n: int = 1) -> None: ...
+
+
 # ── each kind, worded ─────────────────────────────────────────────────────────────────────────
 
 #* (the function, argv) -> (the kind, the sentence, the fix line)
@@ -116,7 +119,7 @@ USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
      "-region is a word, so it takes two dashes", "python3 app.py --region=us Ana"),
     (greet, ["Ana", "-dry_run"], "dash_count",
      "-dry-run is a word, so it takes two dashes", "python3 app.py Ana --dry-run"),
-    (copy, ["a", "-vq"], "bundled", "-vq: switches are typed one at a time", "python3 app.py a -v -q"),
+    (cluster, ["x", "-qn", "3"], "bundled_value", "-qn: -n takes a value, so it is a word of its own", "python3 app.py x -q -n 3"),
     (greet, ["Ana", "-n5"], "glued_value", "-n5: a flag's value is a word of its own", "python3 app.py Ana -n 5"),
     (greet, ["Ana", "-n-5"], "glued_value", "-n-5: a flag's value is a word of its own", "python3 app.py Ana -n -5"),
     (greet, ["Ana", "--loud=yes"], "switch_value",
@@ -180,7 +183,7 @@ def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
 def test_every_kind_has_a_case() -> None:
     #* The function app's kinds (a dict flag's three included); the five path kinds wait for the class app.
     assert {case[2] for case in USAGE_CASES} == {
-        "unknown_flag", "dash_count", "bundled", "glued_value", "switch_value", "help_value", "missing_value",
+        "unknown_flag", "dash_count", "bundled_value", "glued_value", "switch_value", "help_value", "missing_value",
         "given_twice", "too_few", "too_many", "positional_as_flag", "pair_no_equals", "pair_no_key", "pair_key_twice",
         }
 
@@ -1030,7 +1033,6 @@ RULES: list[tuple[str, str, list[str]]] = [
     ("--v", "dash_count", ["-v"]),
     ("-region=us", "dash_count", ["--region=us"]),
     ("-dry-run", "dash_count", ["--dry-run"]),
-    ("-vq", "bundled", ["-v", "-q"]),
     ("-n5", "glued_value", ["-n", "5"]),
     ("--dry-run=yes", "switch_value", ["--dry-run"]),
     ("-v=1", "switch_value", ["-v"]),

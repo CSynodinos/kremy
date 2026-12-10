@@ -28,13 +28,14 @@ class JsonOut[T]:
     path, a `TypeModel` as its value, a secret as `"**********"`. Anything else (`bytes`, `timedelta`, a value inside
     itself, NaN) is refused here, at the line that makes it: a `KremyDefinitionError`, exit 1.
 
+    A secret is always masked. To print one, call `.get_secret_value()` where you mean to: the reveal is then in your
+    code, on that line, and never a setting of the output.
+
     Args:
         value (T): What to print.
-        reveal_secrets (bool): Write a `SecretStr`'s text instead of masking it.
 
     Raises:
         KremyDefinitionError: A value JSON can't hold, naming where it is (`orders[2].total`), with the fix.
-        InvalidDataError: `reveal_secrets` that isn't a bool (enforced checks it).
 
     Attributes:
         value (T): The value, as given.
@@ -42,9 +43,9 @@ class JsonOut[T]:
     __slots__ = ("_text", "_value")
 
     @validate
-    def __init__(self, value: T, *, reveal_secrets: bool = False) -> None:
+    def __init__(self, value: T) -> None:
         try:
-            text = to_json(value, reveal_secrets = reveal_secrets)
+            text = to_json(value)
         except (TypeError, ValueError) as error:
             raise _refusal(error) from None
         self._value: T = value
@@ -63,7 +64,7 @@ class JsonOut[T]:
         return f"JsonOut({self._text})"
 
     def __eq__(self, other: object) -> bool:
-        """Equal to another `JsonOut` that writes the same text (`reveal_secrets` included), as a test compares two."""
+        """Equal to another `JsonOut` that writes the same text as a test compares two."""
         if not isinstance(other, JsonOut):
             return NotImplemented
         return self._text == other._text                # pyright: ignore[reportUnknownMemberType]

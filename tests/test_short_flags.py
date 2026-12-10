@@ -1,0 +1,200 @@
+"""
+Short switches bundled: `-lq` is `-l -q`, in a function app and everywhere a class app reads flags (before the
+command, after it, a group's). Only short switches bundle; a value flag ends a bundle with a refusal that says how to
+write it, and a flag typed twice is still refused, a letter of a bundle included.
+"""
+from dataclasses import replace
+from typing import Annotated
+
+import pytest
+
+from kremy import BaseApp, CommandGroup, Main, flag
+from kremy._errors import ErrorLine, RunContext, usage_problem_line
+from kremy._scan import UsageProblem, scan_app, scan_commandspec
+from kremy._app import build_app_spec
+from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, get_function_spec
+from kremy.testing import Runner
+
+
+def tool(
+    *,
+    long: Annotated[bool, flag(short = "l")] = False,
+    quiet: Annotated[bool, flag(short = "q")] = False,
+    number: Annotated[int, flag(short = "n")] = 0,
+    ) -> str:
+    return f"{long} {quiet} {number}"
+
+
+class App(BaseApp):
+    loud: bool = flag(default = False, short = "l")
+    quiet: bool = flag(default = False, short = "q")
+
+    def ping(self) -> str:
+        return f"{self.loud} {self.quiet}"
+
+
+class Deploy(CommandGroup[App]):
+    dry: bool = flag(default = False, short = "d")
+
+    def run(self, *, force: bool = False) -> str:
+        return f"{self.kremy.root.loud} {self.dry} {force}"
+
+
+function_app = Runner(Main(tool), program = "app")
+class_app = Runner(Main(App, [Deploy]), program = "app")
+
+
+@pytest.mark.parametrize(("argv", "printed"), [
+    ("-lq", "True True 0\n"),
+    ("-ql", "True True 0\n"),                           # the order typed doesn't matter
+    ("-lq -n 3", "True True 3\n"),
+    ("-l -q", "True True 0\n"),
+    ("-q", "False True 0\n"),
+    ])
+def test_a_function_app_reads_bundled_switches(argv: str, printed: str) -> None:
+    result = function_app.invoke(argv)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+
+
+@pytest.mark.parametrize(("argv", "printed"), [
+    ("ping -lq", "True True\n"),                        # after the command
+    ("-lq ping", "True True\n"),                        # before it: the app's switches
+    ("-ql deploy run", "True False False\n"),
+    ("deploy run -ld", "True True False\n"),            # a group's and the app's, in one word
+    ])
+def test_a_class_app_reads_them_wherever_its_flags_are(argv: str, printed: str) -> None:
+    result = class_app.invoke(argv)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+
+
+def _first_lines(runner: Runner, argv: str, count: int = 2) -> list[str]:
+    result = runner.invoke(argv)
+    assert (result.exit_code, result.stdout) == (2, "")
+    return result.stderr.splitlines()[:count]
+
+
+def test_a_value_flag_ends_a_bundle_and_the_fix_writes_it_apart() -> None:
+    assert _first_lines(function_app, "-qn 3") == [
+        "error: -qn: -n takes a value, so it is a word of its own",
+        "write: app -q -n 3",
+        ]
+    assert _first_lines(function_app, "-lqn 3") == [
+        "error: -lqn: -n takes a value, so it is a word of its own",
+        "write: app -l -q -n 3",
+        ]
+
+
+def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
+    assert _first_lines(function_app, "-n3") == [
+        "error: -n3: a flag's value is a word of its own",
+        "write: app -n 3",
+        ]
+
+
+def test_a_letter_that_is_no_switch_refuses_the_word() -> None:
+    assert _first_lines(function_app, "-lx") == ["error: -lx is not a flag of app", "write: app --long"]
+    assert _first_lines(function_app, "-lq=1")[0] == "error: -lq is not a flag of app"       # no value after =
+
+
+def test_a_switch_typed_twice_is_refused_in_a_bundle_too() -> None:
+    assert _first_lines(function_app, "-qq", 1) == ["error: -q is given twice: type it once"]
+    assert _first_lines(function_app, "-q -lq", 1) == ["error: -q is given twice: type it once"]
+    assert _first_lines(function_app, "-lq --long", 1) == ["error: --long is given twice: type it once"]
+
+
+def test_a_bundle_of_the_app_s_switches_typed_too_early_is_moved_whole() -> None:
+    assert _first_lines(class_app, "deploy -dl run") == [
+        "error: -dl must come after the command",
+        "write: app deploy run -dl",
+        ]
+
+
+def test_a_bundle_with_a_letter_nobody_declares_is_still_unknown_before_the_command() -> None:
+    assert _first_lines(class_app, "-lx ping") == ["error: -lx is not a flag of app", "write: app --loud ping"]
+
+
+# ── counted flags: -v, -vv, -vvv ──────────────────────────────────────────────────────────────
+
+def level(*, loud: Annotated[bool, flag(short = "l")] = False, verbose: bool = False) -> None: ...
+
+
+def _counting() -> CommandSpec:
+    """`level`'s spec with `verbose` made a counted flag, as the app's verbosity flag is."""
+    spec = get_function_spec(level)
+    counted = tuple(
+        replace(flag, kind = "count", short = "v", form = "--verbose") if flag.name == "verbose" else flag
+        for flag in spec.flags
+        )
+    return replace(spec, flags = counted)
+
+
+def _read(*argv: str) -> dict[str, object]:
+    return dict(scan_commandspec(_counting(), list(argv)).flags)
+
+
+def _counted_problem(*argv: str) -> ErrorLine:
+    spec = _counting()
+    with pytest.raises(UsageProblem) as caught:
+        scan_commandspec(spec, list(argv))
+    ctx = RunContext(argv = argv, program = "app", target = level, spec = spec)
+    return usage_problem_line(caught.value, ctx)
+
+
+@pytest.mark.parametrize(("argv", "flags"), [
+    (["-v"], {"verbose": 1}),
+    (["-vv"], {"verbose": 2}),
+    (["-vvv"], {"verbose": 3}),
+    (["--verbose"], {"verbose": 1}),
+    (["-vvl"], {"verbose": 2, "loud": True}),           # a counted flag among the switches of a bundle
+    (["-lvv"], {"verbose": 2, "loud": True}),
+    ([], {}),
+    ])
+def test_a_counted_flag_counts_its_letters(argv: list[str], flags: dict[str, object]) -> None:
+    assert _read(*argv) == flags
+
+
+@pytest.mark.parametrize(("argv", "text"), [
+    (["-v", "-v"], "-v is given twice: type it once, as -vv to count two"),
+    (["-v", "--verbose"], "--verbose is given twice: type it once, as -vv to count two"),
+    (["--verbose", "--verbose"], "--verbose is given twice: type it once, as -vv to count two"),
+    (["-vv", "-v"], "-v is given twice: type it once, as -vv to count two"),
+    (["-vlv"], "-v is given twice: type it once, as -vv to count two"),    # apart: not a count
+    ])
+def test_a_counted_flag_is_never_typed_twice(argv: list[str], text: str) -> None:
+    assert _counted_problem(*argv).text == text
+
+
+def test_a_counted_flag_counts_to_three_at_most() -> None:
+    assert _counted_problem("-vvvv") == ErrorLine("-vvvv: -v counts to three at most", "app -vvv")
+    assert _counted_problem("-lvvvv").fix == "app -lvvv"
+
+
+def test_a_counted_flag_takes_no_value() -> None:
+    assert _counted_problem("--verbose=2") == ErrorLine(
+        "--verbose is a switch: typing it sets it, so it takes no value",
+        "app --verbose",
+        )
+
+
+def _counted(flags: tuple[Flag, ...]) -> tuple[Flag, ...]:
+    return tuple(replace(f, kind = "count", short = "v", form = "--verbose") if f.name == "quiet" else f for f in flags)
+
+
+def _counting_app() -> AppSpec:
+    """The class app with its `quiet` made a counted flag, wherever the spec holds it."""
+    app = build_app_spec(App, [Deploy])
+    commands: dict[str, CommandSpec | GroupSpec] = {}
+    for name, node in app.commands.items():
+        if isinstance(node, GroupSpec):
+            node = replace(node, commands = {
+                key: replace(command, flags = _counted(command.flags)) for key, command in node.commands.items()
+                })
+        else:
+            node = replace(node, flags = _counted(node.flags))
+        commands[name] = node
+    return replace(app, flags = _counted(app.flags), commands = commands)
+
+
+@pytest.mark.parametrize("argv", [["-vv", "ping"], ["ping", "-vv"], ["-vv", "deploy", "run"], ["deploy", "run", "-vv"]])
+def test_a_counted_flag_of_a_class_app_counts_before_the_command_too_and_after(argv: list[str]) -> None:
+    assert scan_app(_counting_app(), argv).flags["quiet"] == 2

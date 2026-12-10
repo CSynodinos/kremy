@@ -81,6 +81,8 @@ class HelpRow:
         doc (str): Its doc, or empty.
         plugin (str): For a command or group that is a plugin, its distribution (such a row is in `Plugins`); empty
             otherwise.
+        broken (str): For a plugin that is disabled, why (its row says `broken:`, in red on a terminal); empty
+            otherwise.
     """
     name: str
     wording: str
@@ -88,6 +90,7 @@ class HelpRow:
     required: bool
     doc: str
     plugin: str = ""
+    broken: str = ""
 
 
 @dataclass(frozen = True, slots = True)
@@ -191,13 +194,14 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool) -> "Table":
     table.add_column(no_wrap = True)
     table.add_column(ratio = 1)
     for row in entries:
-        about = Text(row.doc)
+        about = Text(f"broken: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
         if row.required:
             about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
         elif row.default:
             about.append((" " if row.doc else "") + f"(default:{KEPT_SPACE}{row.default})", style = _STYLE_NOTE)
         #* A command's name bold; a flag's or an argument's as typed.
-        name = Text(row.name, style = _STYLE_COMMAND) if commands else style_line(row.name)
+        command_style = _STYLE_BROKEN if row.broken else _STYLE_COMMAND
+        name = Text(row.name, style = command_style) if commands else style_line(row.name)
         table.add_row(name, Text(row.wording, style = _STYLE_WORDING), about)
     return table
 
@@ -328,7 +332,13 @@ def drawn_text(buffer: "StringIO") -> str:
     return "".join(line.rstrip(" ").replace(KEPT_SPACE, " ") + "\n" for line in buffer.getvalue().splitlines())
 
 
-def get_help_display(spec: Node, *, program: str, version: bool = False) -> HelpDisplay:
+def get_help_display(
+    spec: Node,
+    *,
+    program: str,
+    version: bool = False,
+    plugin_version: bool = False,
+    ) -> HelpDisplay:
     """
     Word the help of what a line reached: a command, or for a class app the app or a group.
 
@@ -339,6 +349,8 @@ def get_help_display(spec: Node, *, program: str, version: bool = False) -> Help
         spec (Node): The command, the group or the app.
         program (str): The program's name as the user types it.
         version (bool): The app has a version: `--version` is listed with the flags typed anywhere.
+        plugin_version (bool): The path is a plugin's, whose distribution has a version: `--version` is listed among
+            its flags, printing the plugin's.
     """
     summary, description, sections = _docstring_parts(spec.doc)
     aliases = named_aliases(spec)
@@ -358,6 +370,8 @@ def get_help_display(spec: Node, *, program: str, version: bool = False) -> Help
                 group_rows[found] = ("Global flags", (*group_rows[found][1], _VERSION_ROW))
         else:
             own_rows = (*own_rows, _VERSION_ROW)
+    if plugin_version:
+        own_rows = (*own_rows, _PLUGIN_VERSION_ROW)
     next_rows = _command_rows(spec)
     return HelpDisplay(
         usage = usage_line(spec, program, every_flag = True, aliases = aliases),
@@ -375,6 +389,16 @@ def get_help_display(spec: Node, *, program: str, version: bool = False) -> Help
 
 #* `--version`, when the app has one: kremy's, typed alone, anywhere.
 _VERSION_ROW: Final = HelpRow(name = "--version", wording = "", default = "", required = False, doc = "Print the version.")
+
+
+#* `--version` on a plugin's path, when its distribution has a version: kremy's, typed alone, anywhere on the path.
+_PLUGIN_VERSION_ROW: Final = HelpRow(
+    name = "--version",
+    wording = "",
+    default = "",
+    required = False,
+    doc = "Print the plugin's version.",
+    )
 
 
 def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple[Flag, ...]]]]:
@@ -416,6 +440,22 @@ def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
             doc = _docstring_parts(entry.doc)[0],
             plugin = plugins.get(name, ""),
             ))
+    if isinstance(spec, AppSpec):
+        #* A disabled plugin is listed too, with why: the user installed it and expects to see it.
+        found.extend(
+            HelpRow(
+                #* With its package, which is what the user acts on (update, uninstall), and what tells it from a command of
+                #* the same name.
+                name = f"{plugin.name} ({plugin.distribution})" if plugin.distribution else plugin.name,
+                wording = "",
+                default = "",
+                required = False,
+                doc = "",
+                plugin = plugin.distribution or plugin.name,    # any non-empty text: the row is in Plugins
+                broken = plugin.reason,
+                )
+            for plugin in spec.broken
+            )
     return tuple(found)
 
 
@@ -486,7 +526,7 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
 
 def _flag_usage(flag: Flag, *, aliases: Aliases = ()) -> str:
     """A flag in the usage line: `[--loud]`, `--token <text>`, `[--times <int>]`, `[--tag <text>]...` for a list."""
-    if flag.kind == "switch":
+    if flag.kind in ("switch", "count"):
         return f"[{flag.form}]"
     typed = f"{flag.form} <{type_wording(flag.annotation, short = True, aliases = aliases)}>"
     repeated = "..." if flag.kind in ("list", "dict") else ""
@@ -544,6 +584,7 @@ _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"
 _STYLE_COMMAND: Final = "bold"
+_STYLE_BROKEN: Final = "bold red"
 #* A doctest's prompt: dim, quieter than what follows it (magenta is the headings').
 _STYLE_PROMPT: Final = "dim"
 #* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).
@@ -626,12 +667,12 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
 
 def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
     """A flag's row: its form (`--dry-run`), its wording (none for a switch, `repeatable ...` for a list)."""
-    wording = "" if flag.kind == "switch" else type_wording(flag.annotation, aliases = aliases)
+    wording = "" if flag.kind in ("switch", "count") else type_wording(flag.annotation, aliases = aliases)
     return HelpRow(
         name = ", ".join(reversed(forms_of(flag))),
         wording = f"repeatable {wording}" if flag.kind in ("list", "dict") else wording,
         #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
-        default = "" if flag.kind == "switch" else default_wording(flag.annotation, flag.default),
+        default = "" if flag.kind in ("switch", "count") else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
         doc = flag.doc,
         )

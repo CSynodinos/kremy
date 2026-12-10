@@ -42,6 +42,7 @@ __all__ = [
     "REQUIRED",
     "UNANNOTATED",
     "AppSpec",
+    "BrokenPlugin",
     "LayerSpec",
     "CommandSpec",
     "GroupSpec",
@@ -80,7 +81,7 @@ UNANNOTATED: Final = _Marker("UNANNOTATED")
 
 #* A switch (exactly `bool`: typed alone, sets True), a value (one word), a list (repeated, gathered in order), a dict
 #* (repeated, one KEY=VALUE each, gathered in order).
-type FlagKind = Literal["switch", "value", "list", "dict"]
+type FlagKind = Literal["switch", "count", "value", "list", "dict"]
 
 
 class KremyDefinitionError(Exception):
@@ -139,7 +140,8 @@ class Flag:
         name (str): The Python name (`dry_run`).
         form (str): How it is typed (`--dry-run`, `-n`).
         annotation (object): Its annotation, or `UNANNOTATED`.
-        kind (FlagKind): `switch`, `value`, `list` or `dict`.
+        kind (FlagKind): `switch`, `count` (a switch typed up to three times in one word, as `-vvv`), `value`, `list`
+            or `dict`.
         default (object): Its default, or `REQUIRED`.
         owner (str): Who declares it, for the messages (`greet`, `Deploy.run`, `App`).
         doc (str): Its doc, or empty.
@@ -225,6 +227,23 @@ class GroupSpec:
 
 
 @dataclass(frozen = True, slots = True)
+class BrokenPlugin:
+    """
+    A plugin the app can't use: disabled whole, with why.
+
+    Args:
+        name (str): The entry point's name (`cache`), what the user would type.
+        label (str): How a message names it (`plugin "cache" (mycli_cache 0.3.1)`).
+        distribution (str): The distribution it comes from, or empty when unknown.
+        reason (str): What is wrong with it, ending with the fix.
+    """
+    name: str
+    label: str
+    distribution: str
+    reason: str
+
+
+@dataclass(frozen = True, slots = True)
 class AppSpec:
     """
     A class app as `Main` put it together: its global flags, and every command and group under it, by name.
@@ -237,6 +256,9 @@ class AppSpec:
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): Its own layer.
         plugins (dict[str, str]): The distribution of each command or group that is a plugin, by name.
+        plugin_versions (dict[str, str]): What `--version` prints on a plugin's path (`mycli-cache 0.4.1`), by its
+            command's name; only for a plugin whose distribution has a version.
+        broken (tuple[BrokenPlugin, ...]): The plugins that were disabled, each with its reason.
         command_sequence (tuple[str, ...]): Empty: no word reaches the app.
         positionals (tuple[Positional, ...]): None.
     """
@@ -247,6 +269,8 @@ class AppSpec:
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
     plugins: dict[str, str] = field(default_factory = dict[str, str])
+    plugin_versions: dict[str, str] = field(default_factory = dict[str, str])
+    broken: tuple[BrokenPlugin, ...] = ()
     command_sequence: tuple[str, ...] = ()
     positionals: tuple[Positional, ...] = ()
 
@@ -283,7 +307,39 @@ def forms_of(entry: "Flag | Positional") -> tuple[str, ...]:
     """Every way a flag, or a positional typed by name, is typed: its form, then its short one (`--verbose`, `-v`)."""
     if not entry.form:
         return ()
-    return (entry.form, f"-{entry.short}") if entry.short else (entry.form,)
+    #* A one-letter name given its own letter as its short name (`n` with short "n") is typed one way, not two.
+    return (entry.form, f"-{entry.short}") if entry.short and f"-{entry.short}" != entry.form else (entry.form,)
+
+
+def listed(names: list[str]) -> str:
+    """Names read as a list: `a and b`, `a, b and c`."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def check_typed_once(label: str, entries: "Iterable[Flag | Positional]") -> None:
+    """
+    Refuse names that would be typed the same: every form (`--type`, `-n`) shared by two or more, all of them at once.
+
+    Args:
+        label (str): What the message starts with (a function's or a class's name).
+        entries (Iterable[Flag | Positional]): What is typed by name.
+
+    Raises:
+        KremyDefinitionError: Every clash, each with all the names that share its form, and the fix.
+    """
+    owners: dict[str, list[str]] = {}
+    for entry in entries:
+        for typed in forms_of(entry):
+            owners.setdefault(typed, []).append(entry.name)
+    clashes = [(typed, names) for typed, names in owners.items() if len(names) > 1]
+    if not clashes:
+        return
+    said = [
+        f"{listed(names)} would {'both' if len(names) == 2 else 'all'} be typed {typed}" for typed, names in clashes
+        ]
+    pair = len(clashes) == 1 and len(clashes[0][1]) == 2
+    fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
+    raise KremyDefinitionError(f"{label}: {'; '.join(said)}. {fix}")
 
 
 def flag_form(name: str) -> str:
@@ -424,11 +480,7 @@ def _build_command_spec(
                 )
         form = flag_form(name) if named else ""
         #* Dropping a trailing _ can make two names one (type and type_), positionals share the flags' names, and a
-        #* short name may be another's one-letter name.
-        mine = (form, f"-{short}") if short else (form,)
-        clash = next(((p.name, typed) for p in (*positionals, *flags) for typed in forms_of(p) if typed in mine), None)
-        if named and clash is not None:
-            raise KremyDefinitionError(f"{label}: {clash[0]} and {name} would both be typed {clash[1]}. Rename one of them")
+        #* short name may be another's one-letter name: checked once all are read, so every clash is reported.
         if parameter.kind is parameter.KEYWORD_ONLY or _is_plain_switch(parameter, annotation):
             flags.append(
                 Flag(
@@ -456,6 +508,7 @@ def _build_command_spec(
                     )
                 )
 
+    check_typed_once(label, (*positionals, *flags))
     return CommandSpec(
         command_sequence = command_sequence,
         target = fn,

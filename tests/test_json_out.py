@@ -11,7 +11,6 @@ import inspect
 import json
 
 import pytest
-from enforced import InvalidDataError
 from enforced.data_types import Port, SecretStr
 
 from kremy import BaseApp, CommandGroup, JsonOut, KremyDefinitionError, Main
@@ -57,10 +56,14 @@ def test_one_line_of_json(value: object, line: str) -> None:
     assert _printed(value) == f"{line}\n"
 
 
-def test_a_secret_is_masked_unless_revealed() -> None:
+def test_a_secret_is_always_masked() -> None:
     login = {"user": "ana", "password": SecretStr("s3cret")}
     assert _printed(login) == '{"user": "ana", "password": "**********"}\n'
-    assert _printed(login, reveal_secrets = True) == '{"user": "ana", "password": "s3cret"}\n'
+
+
+def test_a_secret_is_revealed_only_by_the_app_unwrapping_it() -> None:
+    password = SecretStr("s3cret")
+    assert _printed({"user": "ana", "password": password.get_secret_value()}) == '{"user": "ana", "password": "s3cret"}\n'
 
 
 def test_its_value_text_and_repr() -> None:
@@ -74,7 +77,7 @@ def test_equal_when_it_writes_the_same_text() -> None:
     assert JsonOut({"a": 1, "b": [2]}) == JsonOut({"a": 1, "b": [2]})
     assert JsonOut({"a": 1}) != JsonOut({"a": 2})
     assert JsonOut({"a": 1, "b": 2}) != JsonOut({"b": 2, "a": 1})          # another order is another line printed
-    assert JsonOut(login) != JsonOut(login, reveal_secrets = True)
+    assert JsonOut(login) != JsonOut({"password": "s3cret"})
     assert JsonOut([1]) != [1]                                              # only another JsonOut
     assert len({JsonOut({"a": 1}), JsonOut({"a": 1}), JsonOut({"a": 2})}) == 2
 
@@ -202,10 +205,9 @@ def test_with_debug_the_refusal_s_traceback() -> None:
     assert "return JsonOut(timedelta(1))" in stderr
 
 
-def test_reveal_secrets_is_a_bool() -> None:
-    with pytest.raises(InvalidDataError) as caught:
-        JsonOut({"a": 1}, reveal_secrets = "yes")                   # type: ignore[arg-type]
-    assert "parameter reveal_secrets" in str(caught.value)
+def test_there_is_no_reveal_secrets() -> None:
+    with pytest.raises(TypeError):
+        JsonOut({"a": 1}, reveal_secrets = True)                    # type: ignore[call-arg]
 
 
 # ── a dict returned bare stays refused, its fix naming JsonOut ───────────────

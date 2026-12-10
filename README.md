@@ -526,6 +526,10 @@ The help shows `-v, --verbose`. A mistake's fix keeps the form you typed (`-t` w
 <int>`). Checked when the app is built: one letter, never `h`, and unique along each path, one-letter names
 included.
 
+Short switches bundle: `-lq` is `-l -q`, in any order, before the command or after it. Only switches bundle. A value
+flag ends a bundle with the fix that writes it apart (`-qn 3` gives `write: ... -q -n 3`), and a switch typed twice is
+still refused, a letter of a bundle included.
+
 ## Values
 
 Every value is parsed and checked by [enforced](https://pypi.org/project/enforced/), against the annotation as

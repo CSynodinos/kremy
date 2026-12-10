@@ -9,6 +9,7 @@ from ._classes import BaseApp, Command, CommandGroup, attach
 from ._failures import Fail, UsageError
 from ._returns import check_return
 from ._scan import ScannedCommand, UsageProblem, scan_app, scan_commandspec
+from ._verbosity import check_verbosity_free, restore, set_level, with_verbosity_flag
 from ._spec import (
     AppSpec,
     CommandSpec,
@@ -89,10 +90,14 @@ class Main:
         version (str | FromDistribution | None): The app's version (`"1.4.0"`, or `from_distribution("mycli")`):
             `--version` typed anywhere before `--` prints `mycli 1.4.0` and exits 0, and no flag may be typed
             `--version`. `None`: no `--version`.
+        verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, kremy's: the level of the run, 0 to 3,
+            is read by `echo` and on `self.kremy.verbose`. Then no flag or positional may be typed `--verbose` or
+            `-v` or be named `v` or `verbose`, and no command or group may be named `verbose`. `False`: none of it.
 
     Raises:
         KremyDefinitionError: The app is refused, a list is given with a function, a default doesn't fit its
-            annotation, the version is neither text nor `from_distribution`, or a flag would be typed `--version`.
+            annotation, the version is neither text nor `from_distribution`, a flag would be typed `--version`, or
+            with verbosity a name clashes with `--verbose` or `-v`.
         InvalidDataError: `commands` isn't a list (enforced checks it, as it checks `cli(argv)`'s list of text).
     """
 
@@ -102,9 +107,12 @@ class Main:
         commands: list[object] | None = None,
         *,
         version: str | FromDistribution | None = None,
+        verbosity: bool = False,
         ) -> None:
-        self._check_commands(commands)
+        self._check_commands(commands, verbosity)
+        self._verbosity: bool = verbosity
         self._app: AppSpec | None = None
+        self._plain_app: AppSpec | None = None
         self._version: str | FromDistribution | None = _checked_version(version)
         if isinstance(app, type) and issubclass(app, BaseApp):
             from ._app import build_app_spec            # only for a class app: a function app never loads it
@@ -120,6 +128,12 @@ class Main:
                 if self._version is not None:
                     _check_version_free(command)
                 check_return(command.target)
+            self._plain_app = self._app
+            if verbosity:
+                check_verbosity_free(self._app)
+                scanning = with_verbosity_flag(self._app)
+                assert isinstance(scanning, AppSpec)
+                self._app = scanning
             return
         if isinstance(app, type) and issubclass(app, (CommandGroup, Command)):
             kind = "group" if issubclass(app, CommandGroup) else "Command class"
@@ -138,13 +152,19 @@ class Main:
         check_return(self._spec.target)
         if self._version is not None:
             _check_version_free(self._spec)
+        self._plain_spec: CommandSpec = self._spec
+        if verbosity:
+            check_verbosity_free(self._spec)
+            scanning = with_verbosity_flag(self._spec)
+            assert isinstance(scanning, CommandSpec)
+            self._spec = scanning
 
         return
 
     @staticmethod
     @validate
-    def _check_commands(commands: list[object] | None) -> None:
-        """`Main`'s list, checked by enforced: a list, or none (the classes in it are checked by `Main` itself)."""
+    def _check_commands(commands: list[object] | None, verbosity: bool) -> None:
+        """`Main`'s list and verbosity, checked by enforced (the classes in the list are checked by `Main` itself)."""
         return
 
     @validate(deep = True)
@@ -161,12 +181,15 @@ class Main:
                 exception (its traceback on stderr), 130 for Ctrl-C. `sys.exit` in the app exits as anywhere.
         """
         words = sys.argv[1:] if argv is None else list(argv)
+        previous = set_level(0)
         try:
             code = self._run(words)
         except KeyboardInterrupt:
             #* Ctrl-C: no traceback, the shell's code.
             sys.stderr.write("\n")
             code = EXIT_INTERRUPTED
+        finally:
+            restore(previous)
         if argv is None:
             sys.exit(code)
         return code
@@ -196,6 +219,12 @@ class Main:
                 return display.exit_code
             assert isinstance(node, CommandSpec), "a scan that isn't for help ends at a command"
             spec = node
+            #* The verbosity flag is kremy's: its level is set for the run, and the command is bound without it.
+            set_level(cast(int, scanned.flags.pop("verbose", 0)) if self._verbosity else 0)
+            if self._plain_app is not None:
+                spec = cast(CommandSpec, self._plain_app.node(scanned.command_sequence))
+            else:
+                spec = self._plain_spec
             bound = bind_parameters(spec, scanned)
         except (UsageProblem, ValueProblems, KremyDefinitionError) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
@@ -293,6 +322,7 @@ def run(
     commands: list[object] | None = None,
     *,
     version: str | FromDistribution | None = None,
+    verbosity: bool = False,
     ) -> NoReturn:
     """
     Build the app and run it on `sys.argv` at once, then exit with the code: the way for a script.
@@ -304,13 +334,14 @@ def run(
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
         commands (list | None): Groups and command classes, for a class app only.
         version (str | FromDistribution | None): The app's version, as for `Main`.
+        verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, as for `Main`.
 
     Raises:
         SystemExit: Always: with the exit code of the run, or 1 when the app is refused (the refusal and where the
             definition is shown on stderr, its traceback only with `KREMY_DEBUG`).
     """
     try:
-        cli = Main(app, commands, version = version)
+        cli = Main(app, commands, version = version, verbosity = verbosity)
     except KremyDefinitionError as error:
         from ._errors import RunContext, error_renderer
         from ._kremy_env import KremyEnv, env_flag
@@ -442,8 +473,11 @@ def _call(spec: CommandSpec, bound: BoundCall) -> None:
         import asyncio
         asyncio.run(_call_async(spec, bound))
         return
-    from contextlib import ExitStack
 
+    #* The ExitStack holds each synchronous context manager on the path open until the command has run and its result is
+    #* printed, then exits them in reverse order (last entered, first left), even when the command raises. Entering is
+    #* done as each object is made, so a manager that fails to enter stops the layers after it from being made.
+    from contextlib import ExitStack
     with ExitStack() as stack:
         last: object = None
         for made in _layers_made(spec, bound):
@@ -452,13 +486,13 @@ def _call(spec: CommandSpec, bound: BoundCall) -> None:
             last = made
         args, kwargs = _with_fresh_defaults(spec, (last, *bound.args), bound.kwargs)
         _print_result(_awaited(spec.target(*args, **kwargs)), spec.target)
+
     return
 
 
 async def _call_async(spec: CommandSpec, bound: BoundCall) -> None:
     """`_call` for a path with an async context manager on it: one event loop enters, runs, prints and leaves."""
     from contextlib import AsyncExitStack
-
     async with AsyncExitStack() as stack:
         last: object = None
         for made in _layers_made(spec, bound):

@@ -20,7 +20,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   (`_spec/`), putting a class app together (`_app/`, plugin loading included), and the help (`_help/`). The rest are
   grouped by what they do: running a line (`_run/`), the values (`_values/`), the output (`_output/`), and the flags
   kremy adds to every app (`_main_flags/`: `--version`, `-v`). An app that imports only from `kremy`,
-  `kremy.models` and `kremy.testing` is unaffected; one that imported kremy's private modules must follow them.
+  `kremy.models` and `kremy.testing` is unaffected; one that imported kremy's private modules must follow them. `Fail` and `UsageError` now live in the errors package (`_errors/failures.py`), imported from `kremy` as before.
 - What kremy reads of `typing` goes through public names (`typing.is_protocol` on 3.13 and later,
   `types.get_original_bases`).
 

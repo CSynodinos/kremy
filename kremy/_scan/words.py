@@ -15,6 +15,7 @@ __all__ = [
     "looks_like_flag",
     "split_flag_word",
     "switch_bundle",
+    "typed_at",
     "value_word_count",
     "VERSION",
     ]
@@ -76,6 +77,44 @@ def switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple[
             return None
         bundle.append((letter, entry))
     return bundle
+
+
+def typed_at(entry: Flag, spec: Node, words: list[str], start: int, end: int) -> int:
+    """
+    The place of the first word in `words[start:end]` that types a flag: the flag itself, or a bundle of short
+    switches holding its letter (`-lq` types `-q`).
+
+    Args:
+        entry (Flag): The flag looked for.
+        spec (Node): What the line is read against (its flags tell which letters are switches).
+        words (list[str]): The line.
+        start (int): Where to start looking.
+        end (int): Where to stop: `--`, or the line's end.
+
+    Returns:
+        int: The place in `words` of the word that types it.
+
+    Examples:
+        With `quiet` (`-q`) and `loud` (`-l`) switches:
+
+        - `typed_at(quiet, spec, ["ping", "-lq"], 0, 2)` is `1`: the bundle holds `-q`.
+        - `typed_at(quiet, spec, ["--quiet", "-l"], 0, 2)` is `0`: the flag's own word.
+        - `typed_at(quiet, spec, ["ping", "-l"], 0, 2)` raises `ValueError`: nothing types it.
+
+    Raises:
+        ValueError: No word of the range types it.
+    """
+    table = flag_table(spec)
+    for position in range(start, end):
+        if not looks_like_flag(words[position]):
+            continue
+        form, value = split_flag_word(words[position])
+        if form in forms_of(entry):
+            return position
+        bundle = switch_bundle(form, table) if value is None else None
+        if bundle is not None and any(switch is entry for _, switch in bundle):
+            return position
+    raise ValueError(f"no word types {entry.name}")
 
 
 def is_switch(entry: Flag | Positional) -> bool:

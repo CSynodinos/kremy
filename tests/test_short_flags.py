@@ -102,6 +102,29 @@ def test_a_switch_typed_twice_is_refused_in_a_bundle_too() -> None:
     assert _first_lines(function_app, "-lq --long", 1) == ["error: --long is given twice: type it once"]
 
 
+@pytest.mark.parametrize(("argv", "flags"), [
+    ("-q ping -lq", ["-q"]),                            # a switch before the path, bundled again after the command
+    ("-ql ping -ql", ["-q", "-l"]),
+    ("-ql ping -lq", ["-q", "-l"]),
+    ("-l ping -ql", ["-l"]),
+    ("--quiet ping -lq", ["-q"]),                       # typed by its word before, by its letter after
+    ])
+def test_an_app_switch_typed_before_the_path_and_bundled_after_the_command_is_given_twice(
+    argv: str,
+    flags: list[str],
+    ) -> None:
+    result = class_app.invoke(argv)
+    lines = [line for line in result.stderr.splitlines() if line.startswith("error: ")]
+    assert (result.exit_code, result.stdout, lines) == (2, "", [f"error: {name} is given twice: type it once" for name in flags])
+
+
+def test_a_counted_flag_typed_before_the_path_and_bundled_after_the_command_is_given_twice() -> None:
+    app = Runner(Main(App, verbosity = True), program = "app")
+    result = app.invoke("-v ping -lv")
+    lines = [line for line in result.stderr.splitlines() if line.startswith("error: ")]
+    assert (result.exit_code, result.stdout, lines) == (2, "", ["error: -v is given twice: type it once, as -vv to count two"])
+
+
 def test_a_bundle_of_the_app_s_switches_typed_too_early_is_moved_whole() -> None:
     assert _first_lines(class_app, "deploy -dl run") == [
         "error: -dl must come after the command",

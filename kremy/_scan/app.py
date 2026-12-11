@@ -3,7 +3,7 @@ A class app's line: the app's flags before the path, the path to a command (a mi
 name read on as the closest), then the command's own words, and the flags typed before the path joined with them.
 """
 from .problems import FlagText, ScannedCommand, UsageProblem, first_with_rest
-from .words import HELP, VERSION, flag_spellings, flag_table, looks_like_flag, split_flag_word
+from .words import HELP, VERSION, flag_spellings, flag_table, looks_like_flag, split_flag_word, typed_at
 from .meant import closest_name
 from .command import read_known, scan_commandspec
 from .misplaced import read_past_misplaced
@@ -268,6 +268,28 @@ def _read_command_words(
         raise first_with_rest(problems)
 
 
+def _flag_word(flag: Flag, word: str) -> str:
+    """
+    The word as the flag's own: the word itself, or the flag's letter when the word is a bundle holding it.
+
+    Args:
+        flag (Flag): The flag the word types.
+        word (str): The word as typed.
+
+    Returns:
+        str: What a message calls the flag.
+
+    Examples:
+        With `quiet`, whose letter is `-q`:
+
+        - `_flag_word(quiet, "--quiet")` is `"--quiet"`.
+        - `_flag_word(quiet, "-lq")` is `"-q"`.
+    """
+    if split_flag_word(word)[0] in forms_of(flag):
+        return word
+    return next(form for form in forms_of(flag) if len(form) == 2 and form[1] in word)
+
+
 def _with_flags_before_path(
     app: AppSpec,
     command: CommandSpec,
@@ -304,13 +326,10 @@ def _with_flags_before_path(
             flags[name] = {**text, **typed_after}
             if twice is not None:
                 flag = next(entry for entry in app.flags if entry.name == name)
-                again = next(
-                    position for position in range(index, end)
-                    if looks_like_flag(words[position]) and split_flag_word(words[position])[0] in forms_of(flag)
-                    )
+                again = typed_at(flag, command, words, index, end)
                 problems.append(UsageProblem(
                     kind = "pair_key_twice",
-                    word = words[again],
+                    word = _flag_word(flag, words[again]),
                     spec = command,
                     at = again,
                     start = index,
@@ -318,13 +337,10 @@ def _with_flags_before_path(
                     ))
         else:
             flag = next(entry for entry in app.flags if entry.name == name)
-            again = next(
-                position for position in range(index, end)
-                if looks_like_flag(words[position]) and split_flag_word(words[position])[0] in forms_of(flag)
-                )
+            again = typed_at(flag, command, words, index, end)
             problems.append(UsageProblem(
                 kind = "given_twice",
-                word = words[again],
+                word = _flag_word(flag, words[again]),
                 spec = command,
                 fix = flag_spellings(flag),
                 at = again,

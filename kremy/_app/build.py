@@ -99,7 +99,7 @@ def build_app_spec(
             fault is never raised).
     """
     try:
-        return _build(app, items, plugins, check_app, check)
+        return _build(app = app, items = items, plugins = plugins, check_app = check_app, check = check)
     except KremyDefinitionError as error:
         if error.about is None:
             error.about = app
@@ -175,7 +175,7 @@ def _build(
     versions: dict[str, str] = {}
     for plugin in plugins:
         try:
-            added = _add_plugin(app, plugin, app_layer, owners, check)
+            added = _add_plugin(app = app, plugin = plugin, app_layer = app_layer, owners = owners, check = check)
         except KremyDefinitionError as error:
             broken.append(BrokenPlugin(
                 name = plugin.name,

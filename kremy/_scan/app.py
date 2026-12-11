@@ -7,8 +7,17 @@ from .words import HELP, VERSION, flag_spellings, flag_table, looks_like_flag, s
 from .meant import closest_name
 from .command import read_known, scan_commandspec
 from .misplaced import read_past_misplaced
-from .tree import broken_plugin, every_entry, help_path, owners_of, plugin_on_path
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, command_key, forms_of, get_displayed_entries
+from .tree import broken_plugin, every_entry, glued_anywhere, help_path, owners_of, plugin_on_path
+from .._spec import (
+    AppSpec,
+    CommandSpec,
+    Flag,
+    GroupSpec,
+    Positional,
+    command_key,
+    forms_of,
+    get_displayed_entries,
+    )
 from dataclasses import replace
 
 
@@ -254,9 +263,11 @@ def _read_command_words(
     except UsageProblem as first:
         for problem in (first, *first.also):
             if problem.kind == "unknown_flag" and (owners := owners_of(app, command, problem.word)):
+                #* -j3 is named by its flag, -j: the 3 is its value.
+                glued = glued_anywhere(app, problem.word) is not None
                 problem = UsageProblem(
                     kind = "foreign_flag",
-                    word = problem.word,
+                    word = problem.word[:2] if glued else problem.word,
                     spec = command,
                     owners = owners,
                     at = problem.at,
@@ -326,7 +337,13 @@ def _with_flags_before_path(
             flags[name] = {**text, **typed_after}
             if twice is not None:
                 flag = next(entry for entry in app.flags if entry.name == name)
-                again = typed_at(flag, command, words, index, end)
+                again = typed_at(
+                    entry = flag,
+                    spec = command,
+                    words = words,
+                    start = index,
+                    end = end,
+                    )
                 problems.append(UsageProblem(
                     kind = "pair_key_twice",
                     word = _flag_word(flag, words[again]),
@@ -337,7 +354,13 @@ def _with_flags_before_path(
                     ))
         else:
             flag = next(entry for entry in app.flags if entry.name == name)
-            again = typed_at(flag, command, words, index, end)
+            again = typed_at(
+                entry = flag,
+                spec = command,
+                words = words,
+                start = index,
+                end = end,
+                )
             problems.append(UsageProblem(
                 kind = "given_twice",
                 word = _flag_word(flag, words[again]),

@@ -109,7 +109,6 @@ def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribut
     methods, private = collect_cls_members(cls, "group")
     if not methods:
         raise KremyDefinitionError(f"{cls.__name__} has no commands: a group holds at least one (a public method)")
-    hide_and_hide_flags_conflict_check(cls, cls.__name__)
     layers = (app_layer, layer)
     commands: dict[str, CommandSpec] = {}
     owners: dict[str, str] = {}
@@ -118,9 +117,11 @@ def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribut
         add_command_once(cls, owners, key, f"{cls.__name__}.{method_name}")
         commands[key] = method_command(method, (name, key), layers)
     if all(command.hidden for command in commands.values()):
+        #* Even a hidden group lists its commands in the help the user asks of it.
+        hide_group = "" if is_hidden(cls) else f", or hide the group (@hide on class {cls.__name__})"
         raise KremyDefinitionError(
             f"Every command of {cls.__name__} is hidden, so the group would list none: remove @hide from one of "
-            f"them, or hide the group (@hide on class {cls.__name__})"
+            f"them{hide_group}"
             )
     return GroupSpec(
         command_sequence = (name,),
@@ -162,7 +163,7 @@ def command_class(cls: CommandClass, name: str, app_layer: LayerSpec) -> Command
             f"{cls.__name__}.__call__ is marked @hide, and a Command is hidden as a whole: put @hide on class "
             f"{cls.__name__}"
             )
-    hide_and_hide_flags_conflict_check(cls, cls.__name__)
+    hide_and_hide_flags_conflict_check(cls, cls.__name__, flags_of = call)
     spec = get_method_spec(call, command_sequence = (name,))
     doc = own_doc(cls)
     docs = arg_docs_from_docstring(doc)

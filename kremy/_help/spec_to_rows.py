@@ -149,6 +149,7 @@ def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
             doc = docstring_parts(entry.doc)[0],
             plugin = plugins.get(name, ""),
             hidden = not word_is_displayed(entry),
+            group = isinstance(entry, GroupSpec),
             ))
     if isinstance(spec, AppSpec):
         #* A disabled plugin is listed too, with why: the user installed it and expects to see it.

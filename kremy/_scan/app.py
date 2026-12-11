@@ -3,7 +3,18 @@ A class app's line: the app's flags before the path, the path to a command (a mi
 name read on as the closest), then the command's own words, and the flags typed before the path joined with them.
 """
 from .problems import FlagText, ScannedCommand, UsageProblem, first_with_rest
-from .words import HELP, HELP_ALL, VERSION, flag_spellings, flag_table, looks_like_flag, split_flag_word, typed_at
+from .words import (
+    HELP,
+    HELP_ALL,
+    VERSION,
+    find_glued_int_flag,
+    flag_spellings,
+    flag_table,
+    looks_like_flag,
+    split_flag_word,
+    switch_bundle,
+    typed_at,
+    )
 from .meant import closest_name
 from .command import read_known, scan_commandspec
 from .misplaced import read_past_misplaced
@@ -75,6 +86,7 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
         entries = entries,
         problems = problems,
         )
+    _name_foreign_early_flags(app, command, problems)
     scanned_words = _read_command_words(
         app = app,
         command = command,
@@ -245,6 +257,30 @@ def _read_path(
         if isinstance(found, CommandSpec):
             return found, index
         node = found
+
+
+def _name_foreign_early_flags(app: AppSpec, command: CommandSpec, problems: list[UsageProblem]) -> None:
+    """
+    A flag typed before the command that the command's path doesn't have is another branch's, and moving it after
+    the command wouldn't help: it is worded as after the command (`foreign_flag`), not as too early.
+    """
+    table = flag_table(command)
+    for place, problem in enumerate(problems):
+        if problem.kind != "flag_too_early":
+            continue
+        form = split_flag_word(problem.word)[0]
+        if form in table or find_glued_int_flag(problem.word, table) is not None or switch_bundle(form, table):
+            continue
+        if owners := owners_of(app, command, problem.word):
+            glued = glued_anywhere(app, problem.word) is not None
+            problems[place] = UsageProblem(
+                kind = "foreign_flag",
+                word = problem.word[:2] if glued else problem.word,
+                spec = command,
+                owners = owners,
+                at = problem.at,
+                )
+    return
 
 
 def _read_command_words(

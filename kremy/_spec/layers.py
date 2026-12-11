@@ -12,6 +12,7 @@ __all__ = [
     "AppSpec",
     "BrokenPlugin",
     "CommandSpec",
+    "DEEPEST",
     "every_command",
     "Flag",
     "FLAG_DOC",
@@ -45,6 +46,9 @@ FLAG_SHORT: Final = "kremy.short"
 REQUIRED: Final = _Marker("REQUIRED")
 #* No annotation: the text as typed, never checked or converted.
 UNANNOTATED: Final = _Marker("UNANNOTATED")
+
+#* The most command words a class app's command is reached by: `Main(..., depth = ...)` goes up to it.
+DEEPEST: Final = 8
 
 #* A switch (exactly `bool`: typed alone, sets True), a value (one word), a list (repeated, gathered in order), a dict
 #* (repeated, one KEY=VALUE each, gathered in order).
@@ -176,13 +180,15 @@ class GroupSpec:
     A group of a class app (`mycli deploy`): its flags and its commands. A line that stops here needs a command.
 
     Args:
-        command_sequence (tuple[str, ...]): Its name, as typed (`("deploy",)`).
+        command_sequence (tuple[str, ...]): The words that reach it, as typed (`("deploy",)`, `("deploy", "canary")`).
         target (type): The group's class.
-        flags (tuple[Flag, ...]): Its own flags, then the app's.
-        commands (dict[str, CommandSpec]): Its commands by name, in the order declared.
+        flags (tuple[Flag, ...]): Its own flags, then those of each group above it, the innermost first, then the
+            app's.
+        commands (dict[str, CommandSpec | GroupSpec]): Its commands and the groups in it, by name: its methods, then
+            its `commands = [...]`, in the order declared.
         private (frozenset[str]): Its private methods' names, refused by name when typed.
         doc (str): The class's own docstring, cleaned, or empty.
-        layers (tuple[LayerSpec, ...]): The app's layer, then its own.
+        layers (tuple[LayerSpec, ...]): The app's layer, each group's above it, then its own.
         plugin (str): The distribution it came from, for a plugin; empty otherwise.
         positionals (tuple[Positional, ...]): None: a group takes none.
         hidden (bool): Typed as any group, but never listed or suggested, nor its commands (`hide`).
@@ -190,7 +196,7 @@ class GroupSpec:
     command_sequence: tuple[str, ...]
     target: type
     flags: tuple[Flag, ...]
-    commands: dict[str, CommandSpec]
+    commands: dict[str, "CommandSpec | GroupSpec"]
     private: frozenset[str] = frozenset()
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
@@ -261,8 +267,11 @@ type Node = CommandSpec | GroupSpec | AppSpec
 
 
 def every_command(commands: dict[str, CommandSpec | GroupSpec]) -> list[CommandSpec]:
-    """Every command of a class app, in the order declared: the app's own and its command classes, each group's."""
+    """
+    Every command of a class app, at any depth, in the order declared: the app's own and its command classes, each
+    group's in its place.
+    """
     found: list[CommandSpec] = []
     for entry in commands.values():
-        found.extend(entry.commands.values() if isinstance(entry, GroupSpec) else (entry,))
+        found.extend(every_command(entry.commands) if isinstance(entry, GroupSpec) else (entry,))
     return found

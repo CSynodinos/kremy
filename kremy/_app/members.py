@@ -4,7 +4,7 @@ ones' names are kept, and anything else public that is no flag is refused, with 
 """
 from .flag_fields import field_default
 from .._classes import BaseApp, Command, CommandContainer, CommandGroup, KremyBase
-from .._spec import REQUIRED, KremyDefinitionError, annotation_name
+from .._spec import REQUIRED, KremyDefinitionError, annotation_name, hidden_flag_names, is_hidden
 from collections.abc import Callable
 from dataclasses import Field, fields
 from types import FunctionType
@@ -123,6 +123,11 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
         if name.startswith("_"):
             if isinstance(value, (FunctionType, staticmethod, classmethod)):
                 private.add(name)
+                if isinstance(value, FunctionType) and (is_hidden(value) or hidden_flag_names(value)):
+                    raise KremyDefinitionError(
+                        f"{label}.{name} is private (it starts with _), so it is not on the command line, and hiding "
+                        "it says nothing: remove @hide or @hide_flags"
+                        )
             continue
         if "__" in name:
             raise KremyDefinitionError(f"{label}.{name} has a double underscore. Use one: {re.sub(r'_{2,}', '_', name)}")

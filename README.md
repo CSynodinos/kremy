@@ -299,6 +299,8 @@ The rules, each checked when the app is built:
   `def list` would make `list[str]` in the class's annotations mean the method.
 - **Every path ends at a method.** A group is never run itself (`__call__` on it is refused): its flags are state
   shared by every command under it, a method's parameters the inputs of one call.
+  A `staticmethod` is a command too, called without the object (its group is still made, its flags checked); a
+  `classmethod` is refused, since a command runs on the objects kremy makes.
 - A name starting with `_` is never on the command line: keep the app's own state and helpers there.
 - `async def` commands are run, too.
 

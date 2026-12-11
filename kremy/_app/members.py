@@ -19,6 +19,7 @@ __all__ = [
     "check_shadowed_builtins",
     "ClassKind",
     "collect_cls_members",
+    "Method",
     "refuse_command_attributes",
     ]
 
@@ -89,14 +90,18 @@ def _shadowing_in(owner: type | Callable[..., object], shadowing: list[str]) -> 
 _KREMY_BASES: Final = frozenset({*KremyBase.__mro__, BaseApp, CommandGroup, PluginGroup, PluginCommand})
 
 
-def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, FunctionType]], frozenset[str]]:
+#* A command of a class: its name, its function, and whether it is a staticmethod's (called without the object).
+type Method = tuple[str, FunctionType, bool]
+
+
+def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[Method], frozenset[str]]:
     """
-    A class's public methods (its commands, in the order declared, its bases' first) and its private methods'
-    names, every other member checked against the rules of its kind.
+    A class's public methods and staticmethods (its commands, in the order declared, its bases' first) and its private
+    methods' names, every other member checked against the rules of its kind.
 
     Raises:
         KremyDefinitionError: `kremy` used as a name; `__call__` on an app or a group, or none on a plugin command; a
-            public method on a plugin command; a public staticmethod, classmethod or property; an app or a group inside
+            public method on a plugin command; a public classmethod or property; an app or a group inside
             a class; a public class attribute without an annotation; a name with `__`.
     """
     members: dict[str, object] = {}
@@ -106,7 +111,7 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
 
     annotated = set(getattr(cls, "__dataclass_fields__", {}))      # flags, and ClassVar names
     label = cls.__name__
-    methods: list[tuple[str, FunctionType]] = []
+    methods: list[Method] = []
     private: set[str] = set()
     for name, value in members.items():
         if name == "kremy":
@@ -124,7 +129,8 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
         if name.startswith("_"):
             if isinstance(value, (FunctionType, staticmethod, classmethod)):
                 private.add(name)
-                if isinstance(value, FunctionType) and (is_hidden(value) or hidden_flag_names(value)):
+                inner = _function_of(cast(object, value))
+                if inner is not None and (is_hidden(inner) or hidden_flag_names(inner)):
                     raise KremyDefinitionError(
                         f"{label}.{name} is private (it starts with _), so it is not on the command line, and hiding "
                         "it says nothing: remove @hide or @hide_flags"
@@ -132,8 +138,10 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
             continue
         if "__" in name:
             raise KremyDefinitionError(f"{label}.{name} has a double underscore. Use one: {re.sub(r'_{2,}', '_', name)}")
-        if isinstance(value, FunctionType) and kind != "command":
-            methods.append((name, value))
+        function = _function_of(value)
+        if kind != "command" and function is not None:
+            #* A staticmethod is a command too, with no self: called without the object.
+            methods.append((name, function, function is not value))
             continue
         _refuse_member(cls, name, value, kind = kind)
 
@@ -142,6 +150,12 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
     _check_context_pairs(label, members)
 
     return methods, frozenset(private)
+
+
+def _function_of(value: object) -> FunctionType | None:
+    """The function a member is: a plain method itself, a staticmethod's own; `None` for anything else."""
+    function = getattr(cast(object, value), "__func__", None) if isinstance(value, staticmethod) else value
+    return function if isinstance(function, FunctionType) else None
 
 
 #* A context manager's two halves, each with how the missing one is written.
@@ -173,21 +187,21 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
     A public member that is neither a flag nor a command: refused, with the fix; a plain class inside is let be.
 
     Raises:
-        KremyDefinitionError: A public method on a plugin command; a staticmethod, classmethod or property; an app or a
+        KremyDefinitionError: A public method on a plugin command; a classmethod or property; an app or a
             group inside a class; a flag of a mixin that isn't a dataclass; an attribute with no annotation.
     """
     label = cls.__name__
     match value:
-        case FunctionType():
+        case FunctionType() | staticmethod():
             raise KremyDefinitionError(
                 f"{label}.{name} is a public method, and a PluginCommand is one command, its __call__. Make it private "
                 f"(_{name}), or make {label} a PluginGroup"
                 )
-        case staticmethod() | classmethod():
-            decorator = "staticmethod" if isinstance(value, staticmethod) else "classmethod"
+        case classmethod():
+            #* A command runs on the objects kremy made, with their flags: a class method would bypass them.
             raise KremyDefinitionError(
-                f"{label}.{name} is a {decorator}, and a command takes self first: def {name}(self, ...). Or make "
-                f"it private (_{name})"
+                f"{label}.{name} is a classmethod, and a command runs on the objects kremy makes, with their flags: "
+                f"def {name}(self, ...), a staticmethod, or private (_{name})"
                 )
         case property():
             raise KremyDefinitionError(

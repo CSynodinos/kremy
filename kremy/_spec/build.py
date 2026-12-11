@@ -12,7 +12,7 @@ from typing import Annotated, Any, NamedTuple, cast, get_args, get_origin, get_t
 from types import BuiltinFunctionType, FunctionType, MethodType
 from functools import partial
 from collections.abc import Callable
-from dataclasses import Field, MISSING
+from dataclasses import Field, MISSING, replace
 import inspect
 
 
@@ -50,15 +50,23 @@ def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
     return _build_command_spec(fn, all_parameters, command_sequence = ())
 
 
-def get_method_spec(method: Callable[..., object], *, command_sequence: tuple[str, ...]) -> CommandSpec:
+def get_method_spec(
+    method: Callable[..., object],
+    *,
+    command_sequence: tuple[str, ...],
+    static: bool = False,
+    ) -> CommandSpec:
     """
-    The `CommandSpec` of a method that is a command (`Deploy.run`), its `self` left out.
+    The `CommandSpec` of a method that is a command (`Deploy.run`), its `self` left out; of a `staticmethod`'s function,
+    every parameter read (it has no `self`), and the spec marked static.
 
     The method is read as it is stored in its class, unbound: the object is made only when a command runs.
 
     Args:
-        method (Callable[..., object]): The function in the class (`Deploy.run`, not `Deploy().run`).
+        method (Callable[..., object]): The function in the class (`Deploy.run`, not `Deploy().run`), a
+            `staticmethod`'s own function for a static one.
         command_sequence (tuple[str, ...]): The words that reach it (`("deploy", "run")`).
+        static (bool): It is a `staticmethod`'s function: no `self`.
 
     Raises:
         KremyDefinitionError: A bound method or anything else than a function, one with no `self`, or a parameter
@@ -80,6 +88,8 @@ def get_method_spec(method: Callable[..., object], *, command_sequence: tuple[st
             f"get_method_spec takes a function stored in a class, got {_describe_refused_callable(method).kind}"
             )
     parameters = list(inspect.signature(method).parameters.values())
+    if static:
+        return replace(_build_command_spec(method, parameters, command_sequence = command_sequence), static = True)
     #* self comes first and by position; anything else there would be a real parameter lost.
     if not parameters or parameters[0].kind not in (parameters[0].POSITIONAL_ONLY, parameters[0].POSITIONAL_OR_KEYWORD):
         raise KremyDefinitionError(

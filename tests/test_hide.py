@@ -503,11 +503,12 @@ def test_a_set_of_flags_marked_above_its_flags_decorator_is_refused_where_it_is_
         )
 
 
-@pytest.mark.parametrize("kind", [staticmethod, classmethod, property])
-def test_a_decorator_above_a_staticmethod_classmethod_or_property_says_it_is_no_command(kind: type) -> None:
+@pytest.mark.parametrize("kind", [classmethod, property])
+def test_a_decorator_above_a_classmethod_or_property_says_it_is_no_command(kind: type) -> None:
     def body(self: object) -> str:
         return ""
 
     assert _refusal(lambda: hide(kind(body))) == (
-        f"@hide is above a {kind.__name__}, which is no command: a command is a plain method, def name(self, ...)"
+        f"@hide is above a {kind.__name__}, which is no command: a command is a method, def name(self, ...), or a "
+        "staticmethod"
         )

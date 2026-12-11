@@ -59,10 +59,9 @@ def test_no_commands() -> None:
      "G.kremy: kremy is the library's (self.kremy.root is the app); rename it"),
     (lambda: _group_with(region = "eu"),
      "G.region has no annotation, and a flag must say its type: region: str = 'eu' (or _region, if it is no flag)"),
-    (lambda: _group_with(make = staticmethod(lambda: None)),
-     "G.make is a staticmethod, and a command takes self first: def make(self, ...). Or make it private (_make)"),
     (lambda: _group_with(make = classmethod(lambda cls: None)),
-     "G.make is a classmethod, and a command takes self first: def make(self, ...). Or make it private (_make)"),
+     "G.make is a classmethod, and a command runs on the objects kremy makes, with their flags: def make(self, ...), "
+     "a staticmethod, or private (_make)"),
     (lambda: _group_with(url = property(lambda self: "x")),
      "G.url is a property, which the command line can neither run nor type. Make it private (_url), or a method"),
     (lambda: _app_with(Inner = Deploy),
@@ -73,7 +72,7 @@ def test_no_commands() -> None:
     (lambda: _app_with(deploy__all = lambda self: None),
      "A.deploy__all has a double underscore. Use one: deploy_all"),
     ], ids = [
-    "kremy-method", "kremy-flag", "unannotated", "staticmethod", "classmethod", "property", "nested", "nested-app", "double-under",
+    "kremy-method", "kremy-flag", "unannotated", "classmethod", "property", "nested", "nested-app", "double-under",
     ])
 def test_a_member_refused(make: Callable[[], type], message: str) -> None:
     built = make()

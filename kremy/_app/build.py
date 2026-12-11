@@ -166,9 +166,14 @@ def _build(
     commands: dict[str, CommandSpec | GroupSpec] = {}
     owners: dict[str, str] = {}                         # name -> what holds it, for a clash
     plugin_of: dict[str, str] = {}
-    for method_name, method in app_methods:
+    for method_name, method, static in app_methods:
         add_command_once(app, owners, command_key(method_name), f"{app.__name__}.{method_name}")
-        commands[command_key(method_name)] = method_command(method, (command_key(method_name),), (app_layer,))
+        commands[command_key(method_name)] = method_command(
+            method,
+            (command_key(method_name),),
+            (app_layer,),
+            static = static,
+            )
     placing = _Placing(app = app, seen = {}, distribution = "", depth = depth)
     commands.update(_build_nested(
         placing = placing,

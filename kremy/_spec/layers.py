@@ -164,6 +164,8 @@ class CommandSpec:
         layers (tuple[LayerSpec, ...]): For a class app, the classes along the path, the app first; the last one's
             object is `target`'s `self`. Empty for a function app.
         hidden (bool): Typed as any command, but never listed or suggested (`hide`).
+        static (bool): A `staticmethod` of the app or a group: called without the object (the objects along its
+            path are still made and entered).
     """
     command_sequence: tuple[str, ...]
     target: Callable[..., object]
@@ -172,6 +174,7 @@ class CommandSpec:
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
     hidden: bool = False
+    static: bool = False
 
 
 @dataclass(frozen = True, slots = True)

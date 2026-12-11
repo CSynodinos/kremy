@@ -32,15 +32,22 @@ def _check_target(decorator: str, target: object) -> None:
     Raises:
         KremyDefinitionError: Anything else, with how to write it.
     """
-    if isinstance(target, staticmethod | classmethod | property):
+    if isinstance(target, classmethod | property):
         kind = type(cast(object, target)).__name__
         raise KremyDefinitionError(
-            f"@{decorator} is above a {kind}, which is no command: a command is a plain method, "
-            "def name(self, ...)"
+            f"@{decorator} is above a {kind}, which is no command: a command is a method, def name(self, ...), or a "
+            "staticmethod"
             )
+    if isinstance(target, staticmethod):
+        return
     if not isinstance(target, type | FunctionType):
         raise KremyDefinitionError(f"@{decorator} decorates {_TARGETS[decorator]}, got {describe_object(target)}")
     return
+
+
+def _marked(target: object) -> object:
+    """What carries a mark: the target, or a staticmethod's own function (read the same, whichever decorator is outer)."""
+    return target.__func__ if isinstance(target, staticmethod) else target
 
 
 def hide(target: T) -> T:
@@ -78,7 +85,8 @@ def hide(target: T) -> T:
             f'@hide_flags("{target}")'
             )
     _check_target("hide", target)
-    return mark_hidden(target)
+    mark_hidden(_marked(target))
+    return target
 
 
 def hide_flags(*names: str) -> Callable[[T], T]:
@@ -110,6 +118,7 @@ def hide_flags(*names: str) -> Callable[[T], T]:
 
     def decorate(target: T) -> T:
         _check_target("hide_flags", target)
-        return mark_hidden_flags(target, names)
+        mark_hidden_flags(_marked(target), names)
+        return target
 
     return decorate

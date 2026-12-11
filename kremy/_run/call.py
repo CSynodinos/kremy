@@ -41,7 +41,7 @@ def call(spec: CommandSpec, bound: BoundCall) -> None:
             if _is_context(type(made)):
                 stack.enter_context(cast(AbstractContextManager[object], made))
             last = made
-        args, kwargs = _with_fresh_defaults(spec, (last, *bound.args), bound.kwargs)
+        args, kwargs = _with_fresh_defaults(spec, _call_args(spec, last, bound.args), bound.kwargs)
         print_result(_awaited(spec.target(*args, **kwargs)), spec.target)
 
     return
@@ -58,12 +58,17 @@ async def _call_async(spec: CommandSpec, bound: BoundCall) -> None:
             elif _is_context(type(made)):
                 stack.enter_context(cast(AbstractContextManager[object], made))
             last = made
-        args, kwargs = _with_fresh_defaults(spec, (last, *bound.args), bound.kwargs)
+        args, kwargs = _with_fresh_defaults(spec, _call_args(spec, last, bound.args), bound.kwargs)
         result = spec.target(*args, **kwargs)
         if inspect.iscoroutine(result):
             result = await result
         print_result(result, spec.target)
     return
+
+
+def _call_args(spec: CommandSpec, last: object, given: tuple[object, ...]) -> tuple[object, ...]:
+    """What the command is called with by place: the object it is a method of first, but for a static command."""
+    return given if spec.static else (last, *given)
 
 
 def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:

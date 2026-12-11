@@ -142,9 +142,15 @@ def _not_wanted(made: object, label: str | None, place: str, *, wanted: str) -> 
         )
 
 
-def method_command(method: FunctionType, path: tuple[str, ...], layers: tuple[LayerSpec, ...]) -> CommandSpec:
-    """A method's command: its own spec, then the flags of every class along its path."""
-    return _along_path(get_method_spec(method, command_sequence = path), layers)
+def method_command(
+    method: FunctionType,
+    path: tuple[str, ...],
+    layers: tuple[LayerSpec, ...],
+    *,
+    static: bool = False,
+    ) -> CommandSpec:
+    """A method's command (a staticmethod's, called without the object): its own spec, then the flags along its path."""
+    return _along_path(get_method_spec(method, command_sequence = path, static = static), layers)
 
 
 def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...]) -> CommandSpec:
@@ -180,10 +186,10 @@ def build_group_spec(
     layers = (*above, layer)
     commands: dict[str, CommandSpec | GroupSpec] = {}
     owners: dict[str, str] = {}
-    for method_name, method in methods:
+    for method_name, method, static in methods:
         key = command_key(method_name)
         add_command_once(cls, owners, key, f"{cls.__name__}.{method_name}")
-        commands[key] = method_command(method, (*path, key), layers)
+        commands[key] = method_command(method, (*path, key), layers, static = static)
     commands.update(nested(layers, owners))
     if not commands:
         raise KremyDefinitionError(

@@ -2,7 +2,7 @@
 A class's flags: its public annotated attributes, read from the dataclass it is (`flag_fields`), every flag rule
 applied as for a keyword-only parameter (`class_layer`), and the stand-in their values are checked against.
 """
-from .._classes import FLAG_DOC, FLAG_SHORT, is_command_class, own_doc
+from .._classes import FLAG_DOC, FLAG_SHORT, KremyBase, is_command_class, own_doc
 from .._spec import (
     REQUIRED,
     UNANNOTATED,
@@ -110,11 +110,7 @@ def check_flags_class(cls: type) -> None:
     """
     from .._values.bind import check_layer_defaults
 
-    if is_hidden(cls):
-        raise KremyDefinitionError(
-            f"{cls.__name__} is a set of flags, and a set of flags can't be hidden whole: remove @hide. @hide_flags "
-            "hides flags (on the class that takes them, or on this one)"
-            )
+    _refuse_hidden_flag_set(cls)
     try:
         get_type_hints(cls, include_extras = True)
     except NameError:
@@ -124,6 +120,23 @@ def check_flags_class(cls: type) -> None:
     except KremyDefinitionError as refusal:
         refusal.about = cls
         raise
+
+
+def _refuse_hidden_flag_set(cls: type) -> None:
+    """
+    Refuse a set of flags marked `hide`, which would hide nothing: only a group or a command is hidden whole.
+
+    Raises:
+        KremyDefinitionError: About the set, with the fix.
+    """
+    if is_hidden(cls):
+        refusal = KremyDefinitionError(
+            f"{cls.__name__} is a set of flags, and a set of flags can't be hidden whole: remove @hide. @hide_flags "
+            "hides flags (on the class that takes them, or on this one)"
+            )
+        refusal.about = cls
+        raise refusal
+    return
 
 
 def class_layer(cls: type) -> LayerSpec:
@@ -136,6 +149,10 @@ def class_layer(cls: type) -> LayerSpec:
             method of one name, two flags typed the same.
     """
     label = cls.__name__
+    for base in cls.__mro__[1:]:
+        #* A mixin marked above its @flags, where @flags can't see the mark.
+        if KremyBase not in base.__mro__:
+            _refuse_hidden_flag_set(base)
     try:
         hints: dict[str, Any] = get_type_hints(cls, include_extras = True)
     except NameError as error:

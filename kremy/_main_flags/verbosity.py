@@ -5,7 +5,17 @@ The level is a context variable (so each thread, and each asyncio task, has its 
 anything printing a verbose message (`echo`) reads it without knowing the app. The flag is kremy's: added to the specs
 the scanner and the help read, never to those a command is bound with, so no command takes it as a parameter.
 """
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, KremyDefinitionError, LayerSpec, Positional, function_label
+from .._spec import (
+    AppSpec,
+    CommandSpec,
+    Flag,
+    GroupSpec,
+    KremyDefinitionError,
+    LayerSpec,
+    Positional,
+    every_command,
+    function_label,
+    )
 from contextvars import ContextVar
 from dataclasses import replace
 from typing import Final
@@ -75,21 +85,17 @@ def with_verbosity_flag(spec: CommandSpec | AppSpec) -> CommandSpec | AppSpec:
     app_class = spec.target
     flag = _verbose_flag(app_class)
 
-    def command(found: CommandSpec) -> CommandSpec:
-        return replace(found, flags = (*found.flags, flag), layers = _in_app_layer(found.layers, flag))
-
-    commands: dict[str, CommandSpec | GroupSpec] = {}
-    for name, node in spec.commands.items():
+    def with_flag(node: CommandSpec | GroupSpec) -> CommandSpec | GroupSpec:
         if isinstance(node, GroupSpec):
-            node = replace(
+            return replace(
                 node,
                 flags = (*node.flags, flag),
-                commands = {key: command(found) for key, found in node.commands.items()},
+                commands = {key: with_flag(found) for key, found in node.commands.items()},
                 layers = _in_app_layer(node.layers, flag),
                 )
-        else:
-            node = command(node)
-        commands[name] = node
+        return replace(node, flags = (*node.flags, flag), layers = _in_app_layer(node.layers, flag))
+
+    commands = {name: with_flag(node) for name, node in spec.commands.items()}
     return replace(spec, flags = (*spec.flags, flag), commands = commands, layers = _in_app_layer(spec.layers, flag))
 
 
@@ -137,13 +143,8 @@ def check_node_verbosity_free(name: str, node: CommandSpec | GroupSpec) -> None:
     Raises:
         KremyDefinitionError: Naming it, with the fix.
     """
-    if name == "verbose":
-        kind = "group" if isinstance(node, GroupSpec) else "command"
-        raise KremyDefinitionError(
-            f"{node.layers[-1].cls.__name__}: a {kind} named verbose clashes with --verbose, which kremy keeps for "
-            "verbosity (Main(..., verbosity = True)). Rename it, or leave verbosity off"
-            )
-    for command in (node.commands.values() if isinstance(node, GroupSpec) else (node,)):
+    _check_group_names(name, node)
+    for command in (every_command(node.commands) if isinstance(node, GroupSpec) else (node,)):
         #* Named by the class that declares it: a group's command by the group, a Command class by itself.
         owner = command.layers[-1].cls.__name__
         if command.command_sequence[-1:] == ("verbose",):
@@ -152,6 +153,25 @@ def check_node_verbosity_free(name: str, node: CommandSpec | GroupSpec) -> None:
                 "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
                 )
         _check_entries(command.flags, command.positionals, f"{owner}.{command.target.__name__}")
+    return
+
+
+def _check_group_names(name: str, node: CommandSpec | GroupSpec) -> None:
+    """
+    Refuse a group named `verbose`, at any depth.
+
+    Raises:
+        KremyDefinitionError: Naming it, with the fix.
+    """
+    if not isinstance(node, GroupSpec):
+        return
+    if name == "verbose":
+        raise KremyDefinitionError(
+            f"{node.layers[-1].cls.__name__}: a group named verbose clashes with --verbose, which kremy keeps for "
+            "verbosity (Main(..., verbosity = True)). Rename it, or leave verbosity off"
+            )
+    for key, inner in node.commands.items():
+        _check_group_names(key, inner)
     return
 
 

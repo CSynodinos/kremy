@@ -14,7 +14,7 @@ from .._spec import (
     check_typed_once,
     flag_form,
     flag_kind,
-    check_not_both,
+    hide_and_hide_flags_conflict_check,
     hidden_flag_names,
     is_hidden,
     with_hidden_flags,
@@ -179,7 +179,7 @@ def class_layer(cls: type) -> LayerSpec:
     shown = tuple(flags)
     if not is_command_class(cls):
         #* A Command's hide_flags names __call__'s parameters, read where that spec is made.
-        check_not_both(cls, label)
+        hide_and_hide_flags_conflict_check(cls, label)
         shown = with_hidden_flags(shown, (), hidden_flag_names(cls), label = label)
     return LayerSpec(cls = cls, flags = shown, check = _flags_signature(cls, shown))
 

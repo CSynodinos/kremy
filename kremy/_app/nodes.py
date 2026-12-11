@@ -11,10 +11,14 @@ from .._spec import (
     KremyDefinitionError,
     LayerSpec,
     arg_docs_from_docstring,
+    hide_and_hide_flags_conflict_check,
     command_key,
     describe_object,
     function_label,
     get_method_spec,
+    hidden_flag_names,
+    is_hidden,
+    with_hidden_flags,
     )
 from dataclasses import replace
 from types import FunctionType
@@ -105,6 +109,7 @@ def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribut
     methods, private = collect_cls_members(cls, "group")
     if not methods:
         raise KremyDefinitionError(f"{cls.__name__} has no commands: a group holds at least one (a public method)")
+    hide_and_hide_flags_conflict_check(cls, cls.__name__)
     layers = (app_layer, layer)
     commands: dict[str, CommandSpec] = {}
     owners: dict[str, str] = {}
@@ -112,6 +117,11 @@ def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribut
         key = command_key(method_name)
         add_command_once(cls, owners, key, f"{cls.__name__}.{method_name}")
         commands[key] = method_command(method, (name, key), layers)
+    if all(command.hidden for command in commands.values()):
+        raise KremyDefinitionError(
+            f"Every command of {cls.__name__} is hidden, so the group would list none: remove @hide from one of "
+            f"them, or hide the group (@hide on class {cls.__name__})"
+            )
     return GroupSpec(
         command_sequence = (name,),
         target = cls,
@@ -121,6 +131,7 @@ def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribut
         doc = own_doc(cls),
         layers = layers,
         plugin = distribution,
+        hidden = is_hidden(cls),
         )
 
 
@@ -146,6 +157,12 @@ def command_class(cls: CommandClass, name: str, app_layer: LayerSpec) -> Command
             f"{cls.__name__}.__call__ has a docstring, and a Command's doc is its class's: move it there (its Args: "
             "describe __call__'s parameters)"
             )
+    if is_hidden(call):
+        raise KremyDefinitionError(
+            f"{cls.__name__}.__call__ is marked @hide, and a Command is hidden as a whole: put @hide on class "
+            f"{cls.__name__}"
+            )
+    hide_and_hide_flags_conflict_check(cls, cls.__name__)
     spec = get_method_spec(call, command_sequence = (name,))
     doc = own_doc(cls)
     docs = arg_docs_from_docstring(doc)
@@ -159,8 +176,14 @@ def command_class(cls: CommandClass, name: str, app_layer: LayerSpec) -> Command
     spec = replace(
         spec,
         positionals = tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.positionals),
-        flags = tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.flags),
+        flags = with_hidden_flags(
+            tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.flags),
+            spec.positionals,
+            hidden_flag_names(cls),
+            label = cls.__name__,
+            ),
         doc = doc,
+        hidden = is_hidden(cls),
         )
     return _along_path(spec, (app_layer, layer))
 

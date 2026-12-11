@@ -15,7 +15,7 @@ from .usage import usage_problem_line, word_problem
 from .fixes import apply_edits, reads_clean, shell_line
 from .values import value_problem_line
 from .tracebacks import app_traceback, code_place, definition_place
-from .._failures import Fail, UsageError
+from .failures import Fail, UsageError
 from .._spec import KremyDefinitionError, Node
 from .._scan import UsageProblem
 from .._values.bind import ValueProblems

@@ -290,7 +290,8 @@ Global flags
 
 The rules, each checked when the app is built:
 
-- **Two levels at most:** `shop deploy run`. Nothing is both a group and a command.
+- **Groups nest,** to three command words by default (`shop deploy run`; below, [Groups inside groups](#groups-inside-groups)).
+  Nothing is both a group and a command.
 - **A command's flags go after it, in any order.** The app's global flags may also come before the command.
 - **Every flag is unique along its path**, so `--verbose` always means one thing.
 - **Names are lowercase,** `_` typed as `-`: the method `roll_back` is `roll-back`, the class `Deploy` is `deploy`.
@@ -485,6 +486,98 @@ opening notes.db
 buy onions
 water the basil
 closing notes.db
+```
+
+### Groups inside groups
+
+A group lists the groups under it as the app does, `groups = [...]`, so the classes are written innermost first, the
+app last. Every level's flags are typed after the command, the app's also before it. `self.kremy.find(Deploy)` reaches
+the nearest group above that is that class, typed. Three command words are allowed by default; `Main(Shop, depth = 4)`
+allows more (up to 8).
+
+<!-- file: ship -->
+```python
+from typing import Any
+
+from kremy import BaseApp, CommandGroup, flag, run
+
+
+ShipGroup = CommandGroup["Ship", Any]       # types self.kremy.root; the parent is where the class is listed
+
+
+class Canary(ShipGroup):
+    """Send a release to part of the servers first."""
+
+    percent: int = flag(default = 10, doc = "How much of the traffic.")
+
+    def start(self) -> str:
+        """Start a canary."""
+        return f"canary of {self.percent}% in {self.kremy.find(Deploy).region}"
+
+
+class Deploy(ShipGroup, groups = [Canary]):
+    """Put a release on the servers."""
+
+    region: str = flag(default = "eu", doc = "Where to deploy.")
+
+    def plan(self) -> str:
+        """Show what a deploy would do."""
+        return f"plan for {self.region}"
+
+
+class Ship(BaseApp, groups = [Deploy]):
+    """Ship the shop."""
+
+
+run(Ship)
+```
+
+```console
+$ ship deploy plan --region us
+plan for us
+$ ship deploy canary start --percent 20 --region us
+canary of 20% in us
+```
+
+A larger app keeps each group in a module of its own, and the app in one that imports them; a group names the app as
+text, or as a `Protocol` of what it needs, so no module imports the app's. `examples/project_layout/` in the repository
+is that layout.
+
+### Hidden commands and flags
+
+`@hide` keeps a group or a command out of the help, the usage lines and every "did you mean"; `@hide_flags("trace")`
+does the same for flags of what it decorates. They are typed and checked as any other. `--help-all` lists them too,
+each marked.
+
+<!-- file: tidy -->
+```python
+from kremy import BaseApp, hide, hide_flags, run
+
+
+@hide_flags("trace")
+class Tidy(BaseApp):
+    """Tidy the servers."""
+
+    trace: bool = False
+
+    def status(self) -> str:
+        """Show what is deployed."""
+        return f"all good (trace {self.trace})"
+
+    @hide
+    def reset(self) -> str:
+        """Put the servers back as they were."""
+        return "servers reset"
+
+
+run(Tidy)
+```
+
+```console
+$ tidy reset
+servers reset
+$ tidy --trace status
+all good (trace True)
 ```
 
 ## Flags

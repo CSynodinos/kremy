@@ -154,7 +154,7 @@ RULES: list[tuple[str, str, list[str]]] = [
     ("--v", "dash_count", ["-v"]),
     ("-region=us", "dash_count", ["--region=us"]),
     ("-dry-run", "dash_count", ["--dry-run"]),
-    ("-n5", "glued_value", ["-n", "5"]),
+    ("-n5k", "glued_value", ["-n", "5k"]),
     ("--dry-run=yes", "switch_value", ["--dry-run"]),
     ("-v=1", "switch_value", ["-v"]),
     ("--src", "positional_as_flag", []),

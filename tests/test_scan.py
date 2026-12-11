@@ -136,7 +136,7 @@ def test_only_typed_flags_are_in_scanned() -> None:
         (["v1", "-dry_run=yes"], "dash_count", "-dry_run=yes", "--dry-run or --dry_run"),
         (["v1", "--q=1"], "dash_count", "--q=1", "-q"),
         (["v1", "-qn"], "bundled_value", "-qn", "-q -n"),
-        (["v1", "-n3"], "glued_value", "-n3", "-n 3"),
+        (["v1", "-n3k"], "glued_value", "-n3k", "-n 3k"),
         #* the glued value as typed: its _ kept, = when it starts with a dash
         (["v1", "-nmy_file"], "glued_value", "-nmy_file", "-n my_file"),
         (["v1", "-nfoo_"], "glued_value", "-nfoo_", "-n foo_"),
@@ -308,7 +308,7 @@ def test_random_argv_is_scanned_or_refused(seed: int) -> None:
         assert _outcome(spec, list(argv)) == first, f"seed {seed}: {argv} scanned two ways"
 
 
-@pytest.mark.parametrize("argv", [["v1", "-n3"], ["v1", "-nmy_file"], ["v1", "-nfoo_"], ["v1", "-n-x"], ["v1", "-n-5"]])
+@pytest.mark.parametrize("argv", [["v1", "-n3k"], ["v1", "-nmy_file"], ["v1", "-nfoo_"], ["v1", "-n-x"], ["v1", "-n-5"]])
 def test_glued_value_fix_is_accepted_and_keeps_the_value(argv: list[str]) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(DEPLOY, argv)

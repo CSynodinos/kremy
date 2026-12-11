@@ -79,7 +79,7 @@ def test_the_help_shows_both() -> None:
     (["Ana", "-l=yes"], "error: -l is a switch: typing it sets it, so it takes no value\nwrite: app Ana -l"),
     (["Ana", "--l"], "error: --l has one letter, so it takes one dash\nwrite: app Ana -l"),
     (["Ana", "--t=3"], "error: --t has one letter, so it takes one dash\nwrite: app Ana -t=3"),
-    (["Ana", "-t5"], "error: -t5: a flag's value is a word of its own\nwrite: app Ana -t 5"),
+    (["Ana", "-t5k"], "error: -t5k: a flag's value is a word of its own\nwrite: app Ana -t 5k"),
     (["Ana", "-l", "--loud"], "error: --loud is given twice: type it once"),
     ])
 def test_a_mistake_s_fix_keeps_the_form_typed(argv: list[str], expected: str) -> None:

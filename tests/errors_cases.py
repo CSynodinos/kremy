@@ -62,7 +62,7 @@ USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
     (greet, ["Ana", "-dry_run"], "dash_count",
      "-dry-run is a word, so it takes two dashes", "python3 app.py Ana --dry-run"),
     (cluster, ["x", "-qn", "3"], "bundled_value", "-qn: -n takes a value, so it is a word of its own", "python3 app.py x -q -n 3"),
-    (greet, ["Ana", "-n5"], "glued_value", "-n5: a flag's value is a word of its own", "python3 app.py Ana -n 5"),
+    (greet, ["Ana", "-n5k"], "glued_value", "-n5k: a flag's value is a word of its own", "python3 app.py Ana -n 5k"),
     (greet, ["Ana", "-n-5"], "glued_value", "-n-5: a flag's value is a word of its own", "python3 app.py Ana -n -5"),
     (greet, ["Ana", "--loud=yes"], "switch_value",
      "--loud is a switch: typing it sets it, so it takes no value", "python3 app.py Ana --loud"),

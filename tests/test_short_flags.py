@@ -85,9 +85,9 @@ def test_a_value_flag_ends_a_bundle_and_the_fix_writes_it_apart() -> None:
 
 
 def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
-    assert _first_lines(function_app, "-n3") == [
-        "error: -n3: a flag's value is a word of its own",
-        "write: app -n 3",
+    assert _first_lines(function_app, "-n3k") == [
+        "error: -n3k: a flag's value is a word of its own",
+        "write: app -n 3k",
         ]
 
 

@@ -6,7 +6,6 @@ many words it took, so the line is read on past it.
 from .problems import UsageProblem, first_with_rest
 from .words import (
     flag_table,
-    find_glued_int_flag,
     is_switch,
     looks_like_flag,
     split_flag_word,
@@ -14,6 +13,7 @@ from .words import (
     value_word_count,
     )
 from .meant import ONE_WORD, unknown_flag_problem, would_guess
+from .tree import glued_anywhere
 from .._spec import AppSpec, Flag, GroupSpec, Positional
 from typing import NamedTuple
 
@@ -81,7 +81,7 @@ def _misplaced_flag(
     word = words[index]
     form, value = split_flag_word(word)
     anywhere = entries.get(form)
-    glued = find_glued_int_flag(form, value, entries) if anywhere is None else None
+    glued = glued_anywhere(app, word) if anywhere is None else None
     if anywhere is None and (glued is not None or (value is None and switch_bundle(form, entries) is not None)):
         #* -dl before the command, both switches of the app's, or -d5, a flag and its number: moved whole, as one flag
         #* typed too early is.

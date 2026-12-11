@@ -116,8 +116,11 @@ def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple
         return (), [("Global flags", spec.flags)]
     if not spec.layers:
         return spec.flags, []                           # a function app: every flag is its own
+    from .._classes import is_plugin_command
+
     app_class, inner = spec.layers[0].cls, spec.layers[-1].cls
-    own_class = inner if isinstance(spec, GroupSpec) else None        # a method's own flags are its parameters
+    #* A method's own flags are its parameters; a plugin command's class is its own too (its inputs are __call__'s).
+    own_class = inner if isinstance(spec, GroupSpec) or is_plugin_command(inner) else None
     own = tuple(flag for flag in spec.flags if flag.of_class is None or flag.of_class is own_class)
     groups: list[tuple[str, tuple[Flag, ...]]] = []
     for layer in reversed(spec.layers):

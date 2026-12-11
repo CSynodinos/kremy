@@ -251,8 +251,9 @@ def test_a_group_method_s_short_name_clashes_with_the_apps() -> None:
 
 def test_a_plugin_s_short_name_clashes_with_the_apps() -> None:
     from kremy._app import Plugin, build_app_spec
+    from kremy.plugins import PluginGroup
 
-    class Build(CommandGroup[Global]):
+    class Build(PluginGroup[Global]):
         def site(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
     spec = build_app_spec(Global, plugins = [Plugin(name = "build", distribution = "mycli_build", loaded = Build)])

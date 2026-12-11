@@ -12,6 +12,7 @@ from enforced import InvalidDataError
 
 from kremy import AppParent, BaseApp, CommandGroup, KremyDefinitionError, Main, flag, hide, hide_flags
 from kremy._app import Plugin, build_app_spec
+from kremy.plugins import PluginGroup
 from kremy.testing import Runner
 from app_cases import app_with
 
@@ -463,13 +464,23 @@ def test_a_group_named_verbose_is_refused_at_any_depth() -> None:
 
 # ── plugins stay one class ──────────────────────────────────────────────────────────────────
 
-def test_a_plugin_that_lists_commands_is_disabled() -> None:
+def test_a_plugin_group_that_lists_groups_is_refused_where_it_is_written() -> None:
+    with pytest.raises(KremyDefinitionError) as caught:
+        class Bundle(PluginGroup, groups = [Db]):                    # pyright: ignore
+            def go(self) -> None: ...
+    assert str(caught.value) == (
+        "Bundle is a PluginGroup, which holds no other group: remove groups = [...], and give each group it listed an "
+        "entry point of its own"
+        )
+
+
+def test_a_command_group_from_an_entry_point_is_disabled() -> None:
     found = Plugin(name = "deploy", distribution = "shop_deploy", loaded = Deploy)
     spec = build_app_spec(app_with(Shop, [Db]), plugins = [found])
     assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [(
         "deploy",
-        "Deploy has groups = [...], and a plugin is one group, holding none: remove groups = [...], and give "
-        "each group it listed an entry point of its own",
+        "Deploy is a CommandGroup, and a plugin is a PluginGroup or a PluginCommand: derive it from PluginGroup "
+        "(class Deploy(PluginGroup))",
         )]
 
 
@@ -602,8 +613,8 @@ def test_a_protocol_root_works_through_a_template() -> None:
 
 # ── plugins ─────────────────────────────────────────────────────────────────────────────────
 
-def test_a_plugin_built_on_the_app_s_template_is_added() -> None:
-    class Cache(ShopGroup):
+def test_a_plugin_typed_by_the_app_is_added() -> None:
+    class Cache(PluginGroup[Shop]):
         def clear(self) -> str:
             return f"cleared by {self.kremy.root.user}"
 
@@ -611,23 +622,17 @@ def test_a_plugin_built_on_the_app_s_template_is_added() -> None:
     assert (list(spec.commands), spec.broken) == (["status", "db", "cache"], ())
 
 
-def test_a_plugin_whose_generic_names_a_group_is_disabled() -> None:
-    class Inside(ShopGroup[Deploy]):
+def test_a_plugin_class_listed_in_a_group_is_refused() -> None:
+    class Mig(PluginGroup):
+        def up(self) -> None: ...
+
+    class Odd(CommandGroup, groups = [Mig]):
         def go(self) -> None: ...
 
-    spec = build_app_spec(app_with(Shop, [Db]), plugins = [Plugin(name = "inside", distribution = "shop_in", loaded = Inside)])
-    assert [plugin.reason for plugin in spec.broken] == [
-        "Inside's generic puts it under Deploy, and a plugin goes directly under the app: "
-        "class Inside(CommandGroup[Shop])",
-        ]
-
-
-def test_a_plugin_listed_in_the_app_s_tree_too_is_disabled() -> None:
-    spec = build_app_spec(app_with(Shop, [Db]), plugins = [Plugin(name = "mig", distribution = "shop_mig", loaded = Migrate)])
-    assert [plugin.reason for plugin in spec.broken] == [
-        'Migrate is listed twice: in Db\'s groups and in plugin "mig" (shop_mig). A class is in one place: list it '
-        "once",
-        ]
+    assert _refused(Shop, [Odd]) == (
+        "Odd's groups, item 1: Mig is a PluginGroup, which an app gets from its package's entry point, never from "
+        "groups = [...]: remove it from here, or make it a CommandGroup"
+        )
 
 
 # ── depth through run, and a function app ───────────────────────────────────────────────────
@@ -779,8 +784,3 @@ def test_a_parent_left_to_any_is_placed_where_it_is_listed_without_a_forward_ref
     app = Runner(Main(app_with(Shop, [AnyMid, AnyTop])), program = "shop")
     assert app.invoke("anymid anyleaf go --label x").stdout == "x ana\n"
     assert app.invoke("anytop go").stdout == "NoneType\n"
-
-
-def test_a_plugin_may_leave_its_parent_to_any() -> None:
-    spec = build_app_spec(app_with(Shop, []), plugins = [Plugin(name = "top", distribution = "shop_top", loaded = AnyTop)])
-    assert list(spec.commands) == ["status", "anytop"]

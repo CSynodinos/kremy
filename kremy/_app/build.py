@@ -13,7 +13,9 @@ from .nodes import (
     build_group_spec,
     class_command_name,
     method_command,
+    plugin_command,
     resolve_item_type,
+    resolve_plugin_type,
     )
 from .members import check_shadowed_builtins, collect_cls_members
 from .flag_fields import class_layer
@@ -33,10 +35,10 @@ from .._spec import (
     is_hidden,
     word_is_displayed,
     )
-from .._classes import groups_keyword, own_doc, plugins_keyword
+from .._classes import PluginCommand, groups_keyword, is_plugin_command, own_doc, plugins_keyword
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
-from typing import cast
+from typing import Any, cast
 import re
 
 
@@ -359,7 +361,9 @@ def _check_depth(command: CommandSpec, app: type, depth: int) -> None:
     Raises:
         KremyDefinitionError: Naming the command, its path and the fix.
     """
-    _refuse_too_deep(function_label(command.target), command.command_sequence, app, depth)
+    inner = command.layers[-1].cls
+    label = inner.__name__ if is_plugin_command(inner) else function_label(command.target)
+    _refuse_too_deep(label, command.command_sequence, app, depth)
     return
 
 
@@ -399,9 +403,9 @@ def _add_plugin(
     check: Callable[[str, CommandSpec | GroupSpec], None] | None,
     ) -> tuple[str, CommandSpec | GroupSpec]:
     """
-    One plugin, checked and built on its own: every rule of a class in `Main`'s list, its name free, every flag of
-    each of its commands unique along its path, and whatever `check` adds. Nothing is taken (no name) unless all of it
-    passes.
+    One plugin, checked and built on its own: a `PluginGroup` by every rule of a group, a `PluginCommand` by a plugin
+    command's; its name free, every flag of each of its commands unique along its path, and whatever `check` adds.
+    Nothing is taken (no name) unless all of it passes.
 
     Raises:
         KremyDefinitionError: The first thing wrong with it, the plugin's own fault.
@@ -409,19 +413,20 @@ def _add_plugin(
     if plugin.broken:
         raise KremyDefinitionError(plugin.broken)
     app = placing.app
-    cls = resolve_item_type(plugin.loaded, plugin.label)
-    if groups_keyword(cls) is not None:
-        raise KremyDefinitionError(
-            f"{plugin.label}: {cls.__name__} has groups = [...], and a plugin is one group, holding none: remove "
-            "groups = [...], and give each group it listed an entry point of its own"
-            )
+    cls = resolve_plugin_type(plugin.loaded, plugin.label)
     name = _run_build_step(cls, lambda: class_command_name(cls))
     taken = dict(owners)
-    _run_build_step(cls, lambda: add_command_once(app, taken, name, plugin.label or f"the group {cls.__name__}"))
+    _run_build_step(cls, lambda: add_command_once(app, taken, name, plugin.label or f"the plugin {cls.__name__}"))
     #* Its own tree, which knows where the app's classes are: kept only when the plugin is.
     own = replace(placing, seen = dict(placing.seen), distribution = plugin.distribution, plugin = True)
     _run_build_step(cls, lambda: _note_placed(own, cls, plugin.label))
-    node = _build_node(placing = own, cls = cls, path = (name,), above = (app_layer,), parent = None)
+    node: CommandSpec | GroupSpec
+    if is_plugin_command(cls):
+        _run_build_step(cls, lambda: check_shadowed_builtins(cls))
+        _run_build_step(cls, lambda: check_command_placement(cls, app, None, plugin = True))
+        node = _run_build_step(cls, lambda: plugin_command(cast("type[PluginCommand[Any]]", cls), (name,), (app_layer,)))
+    else:
+        node = _build_node(placing = own, cls = cast("GroupClass", cls), path = (name,), above = (app_layer,), parent = None)
     for command in every_command({name: node}):
         _run_build_step(command.layers[-1].cls, lambda: _check_depth(command, app, placing.depth))
     for command in every_command({name: node}):

@@ -177,3 +177,24 @@ class Anywhere(CommandGroup[App, Any]):                 # the parent said nothin
     def go(self) -> None:
         assert_type(self.kremy.root, App)
         assert_type(self.kremy.parent, Any)
+
+
+# ── kremy.plugins: what another package adds ─────────────────────────────────
+
+from kremy.plugins import PluginCommand, PluginGroup
+
+
+class CacheGroup(PluginGroup[Verbose]):                # its root a Protocol: it never imports the app
+    def clear(self) -> None:
+        assert_type(self.kremy.root, Verbose)
+        assert_type(self.kremy.parent, None)                # a plugin is directly under the app
+
+
+class Notify(PluginCommand[Verbose]):
+    def __call__(self, text: str, /) -> None:
+        assert_type(self.kremy.root.verbose, bool)
+        assert_type(self.kremy.parent, None)
+
+
+class Nested(PluginGroup[App, Deploy]):                 # pyright: ignore   (a plugin names its root only)
+    pass

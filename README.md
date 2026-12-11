@@ -959,30 +959,37 @@ synced docs
 ## Plugins
 
 An app that names its plugins, `class Shop(BaseApp, plugins = "shop")`, takes commands from other installed
-packages: every entry point of the group `shop.plugins`. A plugin is a `CommandGroup`, or a function that returns
-one. It doesn't need to import the app: its parent can be a `Protocol` of what it uses.
+packages: every entry point of the group `shop.plugins`. A plugin is a class from **`kremy.plugins`**: a
+**`PluginGroup`**, a group of commands as any other, or a **`PluginCommand`**, one command run by its `__call__` (its
+inputs `__call__`'s parameters, its doc the class's docstring, whose `Args:` describe them). An entry point names the
+class, or a function with no arguments that returns one. A plugin is never listed in a `groups = [...]`, and it
+doesn't need to import the app: its root can be a `Protocol` of what it uses.
 
 <!-- file: shop_cache.py -->
 ```python
 from typing import Protocol
 
-from kremy import CommandGroup, flag
+from kremy import flag
+from kremy.plugins import PluginGroup
 
 
-class Verbose(Protocol):
-    """What the cache needs of the app it is added to."""
+class AppInterface(Protocol):
+    """What the cache uses of the app it plugs into: kremy checks the app has it."""
 
     verbose: bool
 
+    def status(self) -> str: ...
 
-class Cache(CommandGroup[Verbose]):
+
+class Cache(PluginGroup[AppInterface]):
     """Manage the shop's cache."""
 
     size: int = flag(default = 64, doc = "Its size, in MB.")
 
     def clear(self) -> str:
         """Empty it."""
-        return "cache cleared"
+        loud = " (verbose)" if self.kremy.root.verbose else ""
+        return f"cache cleared{loud} | status: {self.kremy.root.status()}"     # the app's method, typed
 
     def stats(self) -> str:
         """Show how full it is."""
@@ -1031,9 +1038,14 @@ Global flags
   --version    Print the version.
 $ shop cache stats --size 128
 12 of 128 MB used
+$ shop --verbose cache clear
+cache cleared (verbose) | status: web: up, api: up
 ```
 
 </details>
+
+A single job done in steps is a `PluginCommand`: `class Warm(PluginCommand[AppInterface])` with
+`def __call__(self, *, size: int = 64) -> str` and its steps as private methods is `shop warm --size 128`.
 
 A plugin is checked as your own commands are, each on its own, and added to the app's top level only, never into one
 of the app's groups. **A broken plugin never breaks the app:** one that can't be imported, or breaks any rule (a name

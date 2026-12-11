@@ -33,6 +33,8 @@ __all__ = [
     "BaseApp",
     "CommandGroup",
     "KremyContext",
+    "PluginCommand",
+    "PluginGroup",
     "flag",
     "flags",
     ]
@@ -471,6 +473,58 @@ def _context_of(instance: object) -> Any:
 type Nested = type[CommandGroup[Any, Any]] | Callable[[], type[CommandGroup[Any, Any]]]
 
 
+class PluginGroup(CommandGroup[RootT, None]):
+    """
+    A group another package adds to an app, through an entry point: a `CommandGroup` in every other way (its flags,
+    its methods as commands), at the app's top level. It is accepted only from an entry point, never from a
+    `groups = [...]`, and holds no other group. Its root is typed by its generic, often a `Protocol` of what it needs of
+    the app, so it never imports the app: `class Cache(PluginGroup[Verbose])`.
+    """
+    __slots__ = ()
+
+    def __init_subclass__(cls, *, name: str | None = None, groups: object = None, **keywords: Never) -> None:
+        if cls.__module__ != __name__:
+            _refuse_keywords(cls, "PluginGroup", keywords, "it takes name = ...")
+            if groups is not None:
+                refusal = KremyDefinitionError(
+                    f"{cls.__name__} is a PluginGroup, which holds no other group: remove groups = [...], and give each "
+                    "group it listed an entry point of its own"
+                    )
+                refusal.about = cls
+                _show_when_uncaught(refusal)
+                raise refusal
+        super().__init_subclass__(name = name)
+        return
+
+
+class PluginCommand(KremyBase, Generic[RootT]):
+    """
+    One command another package adds to an app, through an entry point, run by its `__call__`: for a single job done in
+    steps (private methods, private state, a context manager), `shop notify "the cache is warm"`. Every input is a
+    parameter of `__call__`, read as a function's; its doc is the class's docstring, whose `Args:` describe
+    `__call__`'s parameters. No flag as an attribute, no other public method, no `groups`. Named after the class in
+    lower case, or `name = ...`. Its root is typed by its generic: `class Notify(PluginCommand[Verbose])`.
+    """
+    __slots__ = ()
+
+    def __init_subclass__(cls, *, name: str | None = None, **keywords: Never) -> None:
+        if cls.__module__ != __name__:
+            _refuse_keywords(cls, "PluginCommand", keywords, "it takes name = ...")
+        super().__init_subclass__()
+        type.__setattr__(cls, _NAME, name)
+        return
+
+    @property
+    def kremy(self) -> KremyContext[RootT, None]:
+        """kremy's run-time state: `self.kremy.root` is the app; a plugin is directly under it, so no parent."""
+        return _context_of(self)
+
+
+def is_plugin_command(cls: type) -> bool:
+    """Whether a class is a `PluginCommand` (one command run by its `__call__`, its inputs that call's)."""
+    return issubclass(cls, PluginCommand)
+
+
 def class_name_keyword(cls: type) -> object:
     """
     The `name = ...` a group gave itself, as given (`Main` checks it); `None` when it gave none (a
@@ -526,9 +580,9 @@ def declared_generic(cls: type) -> tuple[object, object] | None:
         for base in get_original_bases(klass):
             origin = get_origin(base) or base
             arguments = tuple(given.get(argument, argument) for argument in get_args(base))
-            if origin is CommandGroup:
+            if origin in (CommandGroup, PluginCommand):
                 return arguments
-            if isinstance(origin, type) and CommandGroup in origin.__mro__:
+            if isinstance(origin, type) and (CommandGroup in origin.__mro__ or PluginCommand in origin.__mro__):
                 parameters: tuple[object, ...] = getattr(origin, "__parameters__", ())
                 bound = dict(zip(parameters, arguments))
                 found = walk(origin, bound)
@@ -543,4 +597,5 @@ def declared_generic(cls: type) -> tuple[object, object] | None:
     root, parent = (
         default_of(argument) if isinstance(argument, AnyTypeVar) else argument for argument in (root, parent)
         )
-    return (None if root is Any else root), parent
+    #* typing keeps a None given as an argument as NoneType (`PluginGroup` is `CommandGroup[RootT, None]`).
+    return (None if root is Any else root), (None if parent is type(None) else parent)

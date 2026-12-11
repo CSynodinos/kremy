@@ -1,0 +1,280 @@
+"""
+`PluginCommand`: one command another package adds to an app, run by its `__call__`. Its inputs are `__call__`'s
+parameters, its doc the class's docstring (whose `Args:` describe them), its root typed by its generic; it comes from an
+entry point only, never from a `groups = [...]`.
+"""
+from dataclasses import field
+from typing import Any, Protocol
+
+import pytest
+
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags, hide, hide_flags
+from kremy._app import Plugin, build_app_spec
+from kremy.plugins import PluginCommand, PluginGroup
+from kremy.testing import Runner
+import kremy._app.plugins as plugins_module
+
+
+made: list[str] = []
+
+
+class Verbose(Protocol):
+    verbose: bool
+
+
+class Notify(PluginCommand[Verbose]):
+    """
+    Send a message to the team.
+
+    Args:
+        text: The message.
+        channel: Where to send it.
+    """
+
+    _sent: list[str] = field(default_factory = list[str])
+
+    def __enter__(self) -> None:
+        made.append("enter Notify")
+
+    def __exit__(self, *exc: object) -> None:
+        made.append("leave Notify")
+
+    def __call__(self, text: str, /, *, channel: str = "#ops") -> str:
+        self._send(f"{text} to {channel}")
+        return " ".join(self._sent) + (" (verbose)" if self.kremy.root.verbose else "")
+
+    def _send(self, line: str) -> None:                 # a step of its own: private
+        self._sent.append(line)
+
+
+class Deploy(CommandGroup):
+    def run(self) -> str:
+        return "ran"
+
+
+class Shop(BaseApp, groups = [Deploy], plugins = "shop"):
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+
+def _shop(monkeypatch: pytest.MonkeyPatch, *loaded: object) -> Runner:
+    found = [Plugin(name = f"p{index}", distribution = f"shop_p{index}", loaded = item) for index, item in enumerate(loaded)]
+    monkeypatch.setattr(plugins_module, "load_plugins", lambda group: found)
+    return Runner(Main(Shop), program = "shop")
+
+
+def _reason(loaded: object) -> str:
+    """Why the plugin is disabled."""
+    spec = build_app_spec(Shop, plugins = [Plugin(name = "p", distribution = "shop_p", loaded = loaded)])
+    assert len(spec.broken) == 1, spec.broken
+    return spec.broken[0].reason
+
+
+# ── it runs ───────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("argv", "printed"), [
+    ("notify hi", "hi to #ops\n"),
+    ("notify hi --channel dev --verbose", "hi to dev (verbose)\n"),
+    ("--verbose notify hi", "hi to #ops (verbose)\n"),
+    ])
+def test_a_plugin_command_runs_its_call(monkeypatch: pytest.MonkeyPatch, argv: str, printed: str) -> None:
+    result = _shop(monkeypatch, Notify).invoke(argv)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+
+
+def test_it_is_entered_around_its_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    made.clear()
+    assert _shop(monkeypatch, Notify).invoke("notify hi").exit_code == 0
+    assert made == ["enter Notify", "leave Notify"]
+
+
+def test_its_help_is_the_class_s_docstring_with_its_args(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _shop(monkeypatch, Notify).invoke("notify --help").stdout == "\n".join([
+        "usage: shop notify <text: text> [--channel <text>] [--verbose]",
+        "",
+        "Send a message to the team.",
+        "",
+        "Arguments",
+        "  <text>  text  The message. (required)",
+        "",
+        "Flags",
+        "  --channel  text  Where to send it. (default: #ops)",
+        "",
+        "Global flags",
+        "  --verbose    Print every step.",
+        "",
+        ])
+
+
+def test_the_app_s_help_lists_it_under_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    out = _shop(monkeypatch, Notify).invoke("--help").stdout
+    assert "Plugins\n  notify    Send a message to the team.\n" in out
+
+
+def test_a_factory_may_return_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    def make() -> type:
+        return Notify
+
+    assert _shop(monkeypatch, make).invoke("notify hi").stdout == "hi to #ops\n"
+
+
+def test_a_hidden_plugin_command_is_typed_and_never_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    @hide
+    class Peek(PluginCommand[Verbose]):
+        def __call__(self) -> str:
+            return "peeked"
+
+    cli = _shop(monkeypatch, Peek)
+    assert cli.invoke("peek").stdout == "peeked\n"
+    assert "peek" not in cli.invoke("--help").stdout
+
+
+def test_its_flags_may_be_hidden_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    @hide_flags("dump")
+    class Report(PluginCommand[Verbose]):
+        def __call__(self, *, dump: bool = False) -> str:
+            return f"dump {dump}"
+
+    cli = _shop(monkeypatch, Report)
+    assert cli.invoke("report --dump").stdout == "dump True\n"
+    assert "--dump" not in cli.invoke("report --help").stdout
+
+
+# ── refused, with the fix ─────────────────────────────────────────────────────────────────────
+
+def test_a_docstring_on_call_is_refused() -> None:
+    class Odd(PluginCommand[Verbose]):
+        def __call__(self) -> None:
+            """Do it."""
+
+    assert _reason(Odd) == (
+        "Odd.__call__ has a docstring, and a PluginCommand's doc is its class's: move it there (its Args: describe "
+        "__call__'s parameters)"
+        )
+
+
+def test_an_args_entry_that_names_no_parameter_is_refused() -> None:
+    class Odd(PluginCommand[Verbose]):
+        """
+        Do it.
+
+        Args:
+            tga: The tag.
+        """
+
+        def __call__(self, tag: str, /) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd: its docstring's Args: names tga, and __call__ has no such parameter. Fix the name, or remove the entry"
+        )
+
+
+def test_an_attribute_is_refused_with_the_parameter_it_becomes() -> None:
+    class Odd(PluginCommand[Verbose]):
+        jobs: int = 3
+
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.jobs is an attribute, and a PluginCommand takes its inputs in __call__: def __call__(self, ..., *, "
+        "jobs: int = 3). Or make it private (_jobs)"
+        )
+
+
+def test_a_mixin_of_flags_is_refused() -> None:
+    @flags
+    class Retries:
+        retries: int = flag(default = 0)
+
+    class Odd(Retries, PluginCommand[Verbose]):
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.retries is a flag of Retries, and a PluginCommand takes no flags as attributes: its inputs are __call__'s "
+        "parameters (def __call__(self, ..., *, retries: int = 0)). Or make Odd a PluginGroup, which takes them"
+        )
+
+
+def test_a_public_method_is_refused() -> None:
+    class Odd(PluginCommand[Verbose]):
+        def __call__(self) -> None: ...
+
+        def render(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.render is a public method, and a PluginCommand is one command, its __call__. Make it private (_render), "
+        "or make Odd a PluginGroup"
+        )
+
+
+def test_one_without_call_is_refused() -> None:
+    class Odd(PluginCommand[Verbose]):
+        pass
+
+    assert _reason(Odd) == "Odd has no __call__, and a PluginCommand is run by it: def __call__(self, ...)"
+
+
+def test_hide_on_call_is_refused_for_hide_on_the_class() -> None:
+    class Odd(PluginCommand[Verbose]):
+        @hide
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.__call__ is marked @hide, and a PluginCommand is hidden as a whole: put @hide on class Odd"
+        )
+
+
+def test_a_root_the_app_doesn_t_fit_is_refused() -> None:
+    class Needs(Protocol):
+        token: str
+
+    class Odd(PluginCommand[Needs]):
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == "Odd's generic names Needs as its app, which needs token: Shop doesn't have it"
+
+
+def test_a_class_keyword_other_than_name_is_refused() -> None:
+    import types
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        types.new_class("X", (PluginCommand[Any],), {"groups": []})
+    assert str(caught.value) == "X: groups is not a class keyword of PluginCommand; it takes name = ..."
+
+
+@pytest.mark.parametrize("plugin", [PluginCommand, PluginGroup])
+def test_a_plugin_class_in_groups_is_refused(plugin: type) -> None:
+    import types
+
+    def go(self: object) -> None: ...
+
+    def call(self: object) -> None: ...
+
+    member = {"__call__": call} if plugin is PluginCommand else {"go": go}
+    odd = types.new_class("Odd", (plugin,), {}, lambda namespace: namespace.update(member))
+    app = types.new_class("App", (BaseApp,), {"groups": [odd]}, lambda namespace: namespace.update(check = go))
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(app)
+    assert str(caught.value) == (
+        f"App's groups, item 1: Odd is a {plugin.__name__}, which an app gets from its package's entry point, never "
+        "from groups = [...]: remove it from here, or make it a CommandGroup"
+        )
+
+
+def test_a_factory_that_returns_no_plugin_is_refused() -> None:
+    def make() -> str:
+        return "notify"
+
+    assert _reason(make) == (
+        "make() returned an object of type str, which is no PluginGroup or PluginCommand: return a PluginGroup or "
+        "PluginCommand class"
+        )
+
+
+def test_a_class_that_is_no_plugin_is_refused() -> None:
+    class Plain:
+        pass
+
+    assert _reason(Plain) == (
+        "the class Plain is no PluginGroup or PluginCommand: derive it from one (class Plain(PluginGroup)), or remove "
+        "it from here"
+        )

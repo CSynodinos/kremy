@@ -9,6 +9,7 @@ from kremy._app import Plugin, build_app_spec
 from kremy._help import get_help_display
 from kremy.testing import Runner
 from app_cases import app_with
+from kremy.plugins import PluginGroup
 
 
 @hide_flags("trace")
@@ -248,14 +249,14 @@ def test_a_hidden_thing_is_in_no_display_it_was_not_typed_in() -> None:
 # ── plugins ──────────────────────────────────────────────────────────────────────────────────
 
 @hide
-class Quiet(CommandGroup[App]):
+class Quiet(PluginGroup[App]):
     """Run it quietly."""
 
     def go(self) -> str:
         return "quiet"
 
 
-class Loud(CommandGroup[App]):
+class Loud(PluginGroup[App]):
     """Run it loudly."""
 
     def go(self) -> str:

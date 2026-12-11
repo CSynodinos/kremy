@@ -2,7 +2,7 @@
 A class's flags: its public annotated attributes, read from the dataclass it is (`flag_fields`), every flag rule
 applied as for a keyword-only parameter (`class_layer`), and the stand-in their values are checked against.
 """
-from .._classes import FLAG_DOC, FLAG_SHORT, KremyBase, own_doc
+from .._classes import FLAG_DOC, FLAG_SHORT, KremyBase, is_plugin_command, own_doc
 from .._spec import (
     REQUIRED,
     UNANNOTATED,
@@ -28,6 +28,7 @@ import inspect
 
 __all__ = [
     "check_flags_class",
+    "field_default",
     "class_layer",
     "flag_fields",
     "FlagField",
@@ -73,7 +74,7 @@ def flag_fields(cls: type, hints: dict[str, Any]) -> tuple[FlagField, ...]:
             has_default = field.default is not MISSING or field.default_factory is not MISSING
             default: object = None if has_default else REQUIRED
         else:
-            default = _field_default(field)
+            default = field_default(field)
         found.append(
             FlagField(
                 name = field.name,
@@ -192,12 +193,15 @@ def class_layer(cls: type) -> LayerSpec:
                 )
             )
     check_typed_once(label, flags)
-    hide_and_hide_flags_conflict_check(cls, label)
-    shown = with_hidden_flags(tuple(flags), (), hidden_flag_names(cls), label = label)
+    shown = tuple(flags)
+    if not is_plugin_command(cls):
+        #* A plugin command's hide_flags names __call__'s parameters: read where its command is made.
+        hide_and_hide_flags_conflict_check(cls, label)
+        shown = with_hidden_flags(shown, (), hidden_flag_names(cls), label = label)
     return LayerSpec(cls = cls, flags = shown, check = _flags_signature(cls, shown))
 
 
-def _field_default(found: Field[Any]) -> object:
+def field_default(found: Field[Any]) -> object:
     """A field's default: its value, what its factory makes (made once, for the help and the check), or `REQUIRED`."""
     if found.default is not MISSING:
         return found.default

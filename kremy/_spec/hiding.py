@@ -72,7 +72,7 @@ def hidden_flag_names(target: object) -> tuple[str, ...]:
     return tuple(found)
 
 
-def hide_and_hide_flags_conflict_check(target: object, label: str) -> None:
+def hide_and_hide_flags_conflict_check(target: object, label: str, *, flags_of: object = None) -> None:
     """
     Refuse a class or function marked hidden that also hides flags of its own: a hidden group or command is never
     listed, so neither are its flags. A base's `hide_flags` is the base's (a template's), never a conflict.
@@ -80,11 +80,13 @@ def hide_and_hide_flags_conflict_check(target: object, label: str) -> None:
     Args:
         target (object): The class or function.
         label (str): What a message calls it.
+        flags_of (object): Where its flags are hidden too, when not only on it: a plugin command's `__call__`.
 
     Raises:
         KremyDefinitionError: Both marks on the target.
     """
-    own_flags = list(vars(target).get(HIDE_FLAGS_MARK, ()))
+    holders = (target,) if flags_of is None else (target, flags_of)
+    own_flags = [name for holder in holders for name in vars(holder).get(HIDE_FLAGS_MARK, ())]
     if is_hidden(target) and own_flags:
         raise KremyDefinitionError(
             f"{label} is hidden, so its flags are never listed: remove @hide_flags, or remove @hide to keep it "

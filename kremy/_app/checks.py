@@ -3,8 +3,7 @@ What holds across the app's classes: a group's generic agrees with where it is p
 app, or a `Protocol` the app fits; its parent the group above), and every name typed after a command means one thing
 along its path.
 """
-from .nodes import GroupClass
-from .._classes import declared_generic
+from .._classes import declared_generic, is_plugin_command
 from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label
 from typing import Any, ForwardRef, Protocol
 import inspect
@@ -17,9 +16,9 @@ __all__ = [
     ]
 
 
-def check_command_placement(cls: GroupClass, app: type, parent: type | None, *, plugin: bool = False) -> None:
+def check_command_placement(cls: type, app: type, parent: type | None, *, plugin: bool = False) -> None:
     """
-    A group's generic, against where it is placed: the root it names is the app (a class the app
+    A group's (or a plugin command's) generic, against where it is placed: the root it names is the app (a class the app
     is or derives from, or a `Protocol` whose members the app has, read with `get_protocol_members`: no
     `@runtime_checkable` needed), and the parent it names the group it is in (`None`, the default, is directly under
     the app; `Any` says nothing of it: directly under the app or in any group). A name written as text
@@ -27,7 +26,7 @@ def check_command_placement(cls: GroupClass, app: type, parent: type | None, *, 
     where it is listed.
 
     Args:
-        cls (GroupClass): The group.
+        cls (type): The group, or the plugin command.
         app (type): The app.
         parent (type | None): The group whose `groups = [...]` lists it, or `None` for the app's.
         plugin (bool): It is a plugin, which goes directly under the app.
@@ -41,7 +40,8 @@ def check_command_placement(cls: GroupClass, app: type, parent: type | None, *, 
         return
     root, named_parent = (_resolved(cls, written) for written in generic)
     where = f", {parent.__name__}" if parent is not None else ""
-    fix = f"class {cls.__name__}(CommandGroup[{app.__name__}{where}])"
+    base = "PluginCommand" if is_plugin_command(cls) else "PluginGroup" if plugin else "CommandGroup"
+    fix = f"class {cls.__name__}({base}[{app.__name__}{where}])"
     if root is not None:
         _check_root(cls, root, app, fix)
     if named_parent is Any:

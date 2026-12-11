@@ -194,10 +194,19 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
                 f"(_{name}), or a method"
                 )
         case type():
+            # Nested CLI classes are not valid member declarations. Define a BaseApp, CommandGroup,
+            # or Command beside the enclosing class, then register it in the appropriate location:
+            # the app's member list, the group's commands list, or the command-bearing app/group list.
+            # This keeps the command tree explicit and prevents an inner class from being hidden in
+            # an implementation that the CLI member discovery logic cannot traverse reliably.
             if issubclass(value, (BaseApp, CommandGroup, Command)):
+                location_record = {
+                    "app": "Main's list",
+                    "group": f"{label}'s commands = [...]",
+                    "command": "Main's list or a group's commands = [...]",
+                    }[kind]
                 raise KremyDefinitionError(
-                    f"{label}.{name} is a class inside {label}, and nothing goes below a group. Put {name} in "
-                    "Main's list"
+                    f"{label}.{name} is a class inside {label}: define it beside {label}, and list it in {location_record}"
                     )
         case Field():
             #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass

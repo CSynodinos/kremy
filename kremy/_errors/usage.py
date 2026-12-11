@@ -14,7 +14,17 @@ from .fixes import (
     replace_word,
     shell_line,
     )
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, flag_form, listed, get_displayed_entries, without_trailing_underscore
+from .._spec import (
+    AppSpec,
+    CommandSpec,
+    Flag,
+    GroupSpec,
+    Node,
+    flag_form,
+    get_displayed_entries,
+    listed,
+    without_trailing_underscore,
+    )
 from .._scan import UsageProblem, flag_table, is_switch, split_flag_word
 from .._help import named_aliases, type_wording
 from .._run.program import program_word

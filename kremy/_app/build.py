@@ -28,6 +28,7 @@ from .._spec import (
     describe_object,
     every_command,
     is_hidden,
+    word_is_displayed,
     )
 from .._classes import CommandGroup, own_doc, plugins_keyword
 from collections.abc import Callable, Iterable
@@ -195,6 +196,10 @@ def _build(
         plugin_of[name] = plugin.distribution
         if plugin.distribution and plugin.version:
             versions[name] = f"{plugin.distribution} {plugin.version}"
+    if commands and not broken and not any(word_is_displayed(node) for node in commands.values()):
+        raise KremyDefinitionError(
+            f"Every command of {app.__name__} is hidden, so the app would list none: remove @hide from one of them"
+            )
     if not commands and not broken:               # an app of plugins, all disabled, still shows its help and why
         raise KremyDefinitionError(
             f"{app.__name__} has no commands: give it a public method, or put a group or a Command in Main's list"

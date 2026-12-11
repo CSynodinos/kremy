@@ -5,7 +5,7 @@ disagrees with where the class is placed is refused. Paths, help, problems and f
 app's `depth` (3 unless `Main(..., depth = ...)` says, at most 8).
 """
 from collections.abc import Iterator
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import pytest
 from enforced import InvalidDataError
@@ -784,3 +784,25 @@ def test_a_parent_left_to_any_is_placed_where_it_is_listed_without_a_forward_ref
     app = Runner(Main(app_with(Shop, [AnyMid, AnyTop])), program = "shop")
     assert app.invoke("anymid anyleaf go --label x").stdout == "x ana\n"
     assert app.invoke("anytop go").stdout == "NoneType\n"
+
+
+def test_a_generic_naming_a_parent_that_is_no_class_is_refused() -> None:
+    class Odd(CommandGroup[Shop, Literal["deploy"]]):
+        def go(self) -> None: ...
+
+    assert _refused(Shop, [Odd]) == (
+        "Odd's generic names typing.Literal['deploy'] as its parent, which is no class: class Odd(CommandGroup[Shop])"
+        )
+
+
+def test_a_generic_naming_a_parent_that_is_no_class_is_refused_below_a_group() -> None:
+    class Odd(CommandGroup[Shop, Literal["deploy"]]):
+        def go(self) -> None: ...
+
+    class Above(CommandGroup[Shop, Any], groups = [Odd]):
+        def run(self) -> None: ...
+
+    assert _refused(Shop, [Above]) == (
+        "Odd's generic names typing.Literal['deploy'] as its parent, which is no class: "
+        "class Odd(CommandGroup[Shop, Above])"
+        )

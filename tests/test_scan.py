@@ -476,3 +476,16 @@ def test_a_positional_typed_by_name_problems(fn: object, argv: list[str], kind: 
 
 def test_help_wins_over_a_positional_typed_by_name() -> None:
     assert scan_commandspec(GREET, ["--name", "--help"]).help
+
+
+def test_typed_at_finds_a_bundled_switch_and_a_glued_int() -> None:
+    from kremy._scan.words import typed_at
+
+    def ping(host: str = "x", /, *, q: bool = False, l: bool = False, d: int = 1) -> None: ...
+
+    spec = get_function_spec(ping)
+    entry = {flag.name: flag for flag in spec.flags}
+    assert typed_at(entry["q"], spec, ["ping", "-lq"], 0, 2) == 1     # inside a bundle
+    assert typed_at(entry["d"], spec, ["ping", "-d5"], 0, 2) == 1     # glued to its value
+    with pytest.raises(ValueError):
+        typed_at(entry["d"], spec, ["ping", "-lq"], 0, 2)

@@ -150,3 +150,14 @@ def test_a_bad_default_points_at_its_class() -> None:
     with pytest.raises(KremyDefinitionError) as caught:
         Main(app_with(App, [Bad]))
     assert caught.value.about is Bad
+
+
+def test_a_root_that_is_no_class_is_refused() -> None:
+    from typing import Literal
+
+    class Odd(CommandGroup[Literal["app"]]):        # type: ignore[type-var]
+        def go(self) -> None: ...
+
+    assert refused(App, [Odd]) == (
+        "Odd's generic names typing.Literal['app'] as its app, which is no class: class Odd(CommandGroup[App])"
+        )

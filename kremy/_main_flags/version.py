@@ -126,7 +126,8 @@ def _distributions_with(file: str) -> list[str]:
     import json
     from importlib.metadata import distributions
     from pathlib import Path
-    from urllib.parse import unquote, urlparse
+    from urllib.parse import urlparse
+    from urllib.request import url2pathname
 
     wanted = Path(file).resolve()
     found: list[str] = []
@@ -144,7 +145,8 @@ def _distributions_with(file: str) -> list[str]:
         data = json.loads(direct)
         url = str(data.get("url", ""))
         if data.get("dir_info", {}).get("editable") and url.startswith("file:"):
-            root = Path(unquote(urlparse(url).path)).resolve()
+            #* A file URL's path is not a path on Windows (`/C:/work/shop`): url2pathname makes it one, and unquotes it.
+            root = Path(url2pathname(urlparse(url).path)).resolve()
             if wanted.is_relative_to(root):
                 found.append(dist_name)
     return found

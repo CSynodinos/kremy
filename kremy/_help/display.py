@@ -45,6 +45,7 @@ class HelpRow:
             otherwise.
         hidden (bool): The row is of something hidden, listed because the help was asked for with `--help-all`: it is
             drawn dim and in italics when colour is on, else marked `(hidden)`.
+        group (bool): The row is a group (it has commands of its own), drawn in its own colour when colour is on.
     """
     name: str
     wording: str
@@ -54,6 +55,7 @@ class HelpRow:
     plugin: str = ""
     broken: str = ""
     hidden: bool = False
+    group: bool = False
 
 
 @dataclass(frozen = True, slots = True)
@@ -175,7 +177,7 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool)
         if row.hidden and not coloured:
             about.append((" " if about.plain else "") + "(hidden)", style = _STYLE_HIDDEN)
         #* A command's name bold; a flag's or an argument's as typed.
-        command_style = _STYLE_BROKEN if row.broken else _STYLE_COMMAND
+        command_style = _STYLE_BROKEN if row.broken else _STYLE_GROUP if row.group else _STYLE_COMMAND
         name = Text(row.name, style = command_style) if commands else style_line(row.name)
         if row.hidden:
             name = Text(row.name, style = _STYLE_HIDDEN)          # dim and slanted: one look for everything hidden
@@ -313,18 +315,18 @@ def drawn_text(buffer: "StringIO") -> str:
 #* no-break space too), from Unicode's private use, never in a display's own text.
 KEPT_SPACE: Final = ""
 _STYLE_HEADING: Final = "bold magenta"
-#* A docstring section's title (`Returns`, `Examples`): bold, quieter than the boxes' magenta titles.
-_STYLE_SECTION: Final = "bold"
 _STYLE_TYPED: Final = "bold cyan"
 _STYLE_VALUE: Final = "green"
 _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"
 _STYLE_COMMAND: Final = "bold"
+_STYLE_GROUP: Final = "bold thistle3"
 _STYLE_BROKEN: Final = "bold red"
-#* What `--help-all` lists that the help leaves out: dim and in italics, and marked `(hidden)` for a log or a pipe.
-_STYLE_HIDDEN: Final = "dim italic"
-#* A doctest's prompt: dim, quieter than what follows it (magenta is the headings').
+_STYLE_HIDDEN: Final = "dim italic" # for --help-all
+#* A docstring section's title (`Returns`, `Examples`): bold, quieter than the boxes' magenta titles.
+_STYLE_SECTION: Final = "bold"
+#* A doctest's prompt
 _STYLE_PROMPT: Final = "dim"
 #* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).
 _PROMPT: Final = re.compile(r"(\s*)(>>>|\.\.\.)(?: (.*))?")

@@ -3,7 +3,7 @@ A class app's line: the app's flags before the path, the path to a command (a mi
 name read on as the closest), then the command's own words, and the flags typed before the path joined with them.
 """
 from .problems import FlagText, ScannedCommand, UsageProblem, first_with_rest
-from .words import HELP, VERSION, flag_spellings, flag_table, looks_like_flag, split_flag_word, typed_at
+from .words import HELP, HELP_ALL, VERSION, flag_spellings, flag_table, looks_like_flag, split_flag_word, typed_at
 from .meant import closest_name
 from .command import read_known, scan_commandspec
 from .misplaced import read_past_misplaced
@@ -50,7 +50,11 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
     if (version := _ask_plugin_version(app, words[:end])) is not None:
         return version
     if any(word in HELP for word in words[:end]):
-        return ScannedCommand(command_sequence = help_path(app, words[:end]), help = True)
+        return ScannedCommand(
+            command_sequence = help_path(app, words[:end]),
+            help = True,
+            help_all = HELP_ALL in words[:end],
+            )
 
     problems: list[UsageProblem] = []
     entries = every_entry(app)

@@ -57,7 +57,9 @@ class ScannedCommand:
         positionals (tuple[str, ...]): The words typed by place, in order (a variadic one's included).
         flags (dict[str, FlagText]): The flags typed, by Python name: `True` for a switch, the text for a value, the
             texts in order for a list, the pairs in order for a dict.
-        help (bool): `--help` or `-h` was typed: nothing else is read, and the other fields hold only the path so far.
+        help (bool): `--help`, `-h` or `--help-all` was typed: nothing else is read, and the other fields hold only the
+            path so far.
+        help_all (bool): The help was asked for with `--help-all`: what is hidden is listed too, marked.
         version (str): `--version` was typed on a plugin's path: what it prints (`mycli-cache 0.4.1`); nothing else is
             read. Empty otherwise.
         named_positionals (dict[str, str]): The positionals typed by name (`--name Ana`), in the order typed.
@@ -71,6 +73,7 @@ class ScannedCommand:
     positionals: tuple[str, ...] = ()
     flags: dict[str, FlagText] = field(default_factory = dict[str, FlagText])
     help: bool = False
+    help_all: bool = False
     version: str = ""
     named_positionals: dict[str, str] = field(default_factory = dict[str, str])
     placed_positionals: dict[str, str] = field(default_factory = dict[str, str], compare = False)

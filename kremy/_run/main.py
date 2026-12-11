@@ -244,6 +244,7 @@ class Main:
                     program = program,
                     version = self._version is not None and not plugin_version,
                     plugin_version = plugin_version,
+                    show_hidden = scanned.help_all,
                     )
                 print(display.render(), end = "")
                 return display.exit_code

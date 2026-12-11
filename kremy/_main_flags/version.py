@@ -100,7 +100,7 @@ def ensure_no_version_entries(
 def asks_for_version(argv: list[str]) -> bool:
     """Whether `--version` is typed before `--`, ahead of any help word (the first of them wins)."""
     end = argv.index("--") if "--" in argv else len(argv)
-    asked = next((word for word in argv[:end] if word in (_VERSION, "--help", "-h")), None)
+    asked = next((word for word in argv[:end] if word in (_VERSION, "--help", "-h", "--help-all")), None)
     return asked == _VERSION
 
 

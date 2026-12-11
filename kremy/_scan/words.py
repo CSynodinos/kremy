@@ -12,6 +12,7 @@ __all__ = [
     "flag_spellings",
     "flag_table",
     "HELP",
+    "HELP_ALL",
     "is_switch",
     "looks_like_flag",
     "split_flag_word",
@@ -34,7 +35,9 @@ def value_word_count(entry: Flag | Positional, value: str | None, words: list[st
 
 #* -d5: one letter, then digits.
 _GLUED_INT: Final = re.compile(r"-(?P<letter>[A-Za-z])(?P<digits>[0-9]+)")
-HELP: Final = ("--help", "-h")
+#* The help, and the help with what is hidden listed too.
+HELP_ALL: Final = "--help-all"
+HELP: Final = ("--help", "-h", HELP_ALL)
 VERSION: Final = "--version"
 #* A dash then a digit (or a dot and a digit) is a value, never a flag: a flag's name can't start with a digit. So
 #* -5, -.5, -1e3, and -1_000, -0x1F and -5abc too: enforced says whether the value is a number.

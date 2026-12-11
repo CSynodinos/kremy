@@ -213,7 +213,7 @@ class ParameterValidationPipeline:
         """Nothing typed by name may be `--help` or `-h`; before `/` or `*args`, `h` and `help` are typed by place."""
         kind = self.parameter.kind
         by_name = (self.parameter.KEYWORD_ONLY, self.parameter.POSITIONAL_OR_KEYWORD)
-        if kind in by_name and (form := flag_form(self.parameter.name)) in ("--help", "-h"):
+        if kind in by_name and (form := flag_form(self.parameter.name)) in ("--help", "-h", "--help-all"):
             #* A switch can't go before / (it is given by name): only a positional has the second way out.
             as_flag = kind is self.parameter.KEYWORD_ONLY or is_plain_switch(self.parameter, self.annotation)
             fix = "Rename it" if as_flag else "Rename it, or put it before / to type it by place only"

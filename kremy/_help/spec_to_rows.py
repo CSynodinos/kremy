@@ -33,6 +33,7 @@ def get_help_display(
     program: str,
     version: bool = False,
     plugin_version: bool = False,
+    show_hidden: bool = False,
     ) -> HelpDisplay:
     """
     Word the help of what a line reached: a command, or for a class app the app or a group.
@@ -46,6 +47,7 @@ def get_help_display(
         version (bool): The app has a version: `--version` is listed with the flags typed anywhere.
         plugin_version (bool): The path is a plugin's, whose distribution has a version: `--version` is listed among
             its flags, printing the plugin's.
+        show_hidden (bool): List what is hidden too, each marked (`--help-all`). The usage lines are unchanged.
     """
     summary, description, sections = docstring_parts(spec.doc)
     aliases = named_aliases(spec)
@@ -53,7 +55,7 @@ def get_help_display(
 
     def rows(flags: Iterable[Flag]) -> tuple[HelpRow, ...]:
         return tuple(
-            _flag_row(flag, aliases = aliases) for flag in flags if word_is_displayed(flag)
+            _flag_row(flag, aliases = aliases) for flag in flags if show_hidden or word_is_displayed(flag)
             )
 
     own_rows = rows(own)
@@ -69,7 +71,8 @@ def get_help_display(
             own_rows = (*own_rows, _VERSION_ROW)
     if plugin_version:
         own_rows = (*own_rows, _PLUGIN_VERSION_ROW)
-    next_rows = _command_rows(spec)
+    next_rows = _command_rows(spec, show_hidden = show_hidden)
+    every_row = (*own_rows, *(row for _, entries in group_rows for row in entries), *next_rows)
     return HelpDisplay(
         usage = usage_line(spec, program, every_flag = True, aliases = aliases),
         usage_short = usage_line(spec, program, every_flag = False, aliases = aliases),
@@ -81,7 +84,13 @@ def get_help_display(
         commands = tuple(row for row in next_rows if not row.plugin),
         plugins = tuple(row for row in next_rows if row.plugin),
         flag_groups = tuple((heading, entries) for heading, entries in group_rows if entries),
+        note = _HIDDEN_NOTE if any(row.hidden for row in every_row) else "",
         )
+
+
+#* What `--help-all` says under the help when it listed something hidden.
+_HIDDEN_NOTE: Final = "(hidden) marks what the help leaves out without --help-all."
+
 
 
 #* `--version`, when the app has one: kremy's, typed alone, anywhere.
@@ -122,14 +131,14 @@ def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple
     return own, groups
 
 
-def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
+def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
     """What can be typed after the app or a group: each command and group, with its summary. None for a command."""
     if isinstance(spec, CommandSpec):
         return ()
     plugins = spec.plugins if isinstance(spec, AppSpec) else {}
     found: list[HelpRow] = []
     for name, entry in spec.commands.items():
-        if not word_is_displayed(entry):
+        if not show_hidden and not word_is_displayed(entry):
             continue
         found.append(HelpRow(
             name = name,
@@ -138,6 +147,7 @@ def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
             required = False,
             doc = docstring_parts(entry.doc)[0],
             plugin = plugins.get(name, ""),
+            hidden = not word_is_displayed(entry),
             ))
     if isinstance(spec, AppSpec):
         #* A disabled plugin is listed too, with why: the user installed it and expects to see it.
@@ -226,4 +236,5 @@ def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
         default = "" if flag.kind in ("switch", "count") else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
         doc = flag.doc,
+        hidden = not word_is_displayed(flag),
         )

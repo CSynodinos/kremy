@@ -10,6 +10,7 @@ from ._output.echo import echo
 from ._run.main import Main, run
 from ._main_flags.version import from_distribution
 from ._errors import Fail, UsageError
+from ._hide import hide, hide_flags
 from ._output.json_out import JsonOut
 from ._values.text_transform import TextTransform
 from ._main_flags.verbosity import verbosity_level
@@ -31,6 +32,8 @@ __all__: list[str] = [
     "flag",
     "flags",
     "from_distribution",
+    "hide",
+    "hide_flags",
     "run",
     "verbosity_level",
     ]

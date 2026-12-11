@@ -11,7 +11,11 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Christos Synodinos" }]
-dependencies = ["enforced>=0.3.2", "rich>=15.0.0"]
+dependencies = [
+    "enforced>=0.3.2",
+    "rich>=15.0.0",
+    "typing_extensions>=4.12; python_version < '3.13'", # 3.12 needs typing_extensions because of TypeVar(default=) needed
+]
 keywords = ["cli", "command-line", "argparse", "validation"]
 classifiers = [
     "Development Status :: 3 - Alpha",

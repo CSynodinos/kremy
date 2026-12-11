@@ -43,6 +43,8 @@ class HelpRow:
             otherwise.
         broken (str): For a plugin that is disabled, why (its row says `broken:`, in red on a terminal); empty
             otherwise.
+        hidden (bool): The row is of something hidden, listed because the help was asked for with `--help-all`: it is
+            drawn dim and in italics when colour is on, else marked `(hidden)`.
     """
     name: str
     wording: str
@@ -51,6 +53,7 @@ class HelpRow:
     doc: str
     plugin: str = ""
     broken: str = ""
+    hidden: bool = False
 
 
 @dataclass(frozen = True, slots = True)
@@ -89,6 +92,8 @@ class HelpDisplay:
         flag_groups (tuple[tuple[str, tuple[HelpRow, ...]], ...]): For a class app, the flags of the classes along
             the path after the command's own, the innermost first, each under its heading (`deploy flags`,
             `Global flags`).
+        note (str): A line under everything else, drawn only where `(hidden)` is (colour off); empty for none
+            (`--help-all` explains the mark when it listed something hidden).
         exit_code (int): 0, the run asked for help and got it.
     """
     usage: str
@@ -101,6 +106,7 @@ class HelpDisplay:
     commands: tuple[HelpRow, ...] = ()
     plugins: tuple[HelpRow, ...] = ()
     flag_groups: tuple[tuple[str, tuple[HelpRow, ...]], ...] = ()
+    note: str = ""
     exit_code: int = field(default = 0, init = False)
 
     def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
@@ -137,15 +143,22 @@ class HelpDisplay:
         for heading, entries, commands in tables:
             if entries:
                 console.print()
-                console.print(_framed(heading, _rows_table(entries, commands = commands), terminal = terminal))
+                table = _rows_table(entries, commands = commands, coloured = console.color_system is not None)
+                console.print(_framed(heading, table, terminal = terminal))
         for section in self.sections:
             console.print()
             _print_section(console, section)
+        if self.note and console.color_system is None:
+            console.print()
+            console.print(Text(self.note, style = _STYLE_NOTE))
         return drawn_text(buffer)
 
 
-def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool) -> "Table":
-    """A table of rows: the name, the wording, then the doc with the default or `(required)` after it."""
+def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool) -> "Table":
+    """
+    A table of rows: the name, the wording, then the doc with the default or `(required)` after it. A hidden row is
+    dim and italic when colour is on, and marked `(hidden)` when it is off, where styling can't say it.
+    """
     from rich.table import Table
     from rich.text import Text
 
@@ -159,10 +172,14 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool) -> "Table":
             about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
         elif row.default:
             about.append((" " if row.doc else "") + f"(default:{KEPT_SPACE}{row.default})", style = _STYLE_NOTE)
+        if row.hidden and not coloured:
+            about.append((" " if about.plain else "") + "(hidden)", style = _STYLE_HIDDEN)
         #* A command's name bold; a flag's or an argument's as typed.
         command_style = _STYLE_BROKEN if row.broken else _STYLE_COMMAND
         name = Text(row.name, style = command_style) if commands else style_line(row.name)
-        table.add_row(name, Text(row.wording, style = _STYLE_WORDING), about)
+        if row.hidden:
+            name = Text(row.name, style = _STYLE_HIDDEN)          # dim and slanted: one look for everything hidden
+        table.add_row(name, Text(row.wording, style = _STYLE_HIDDEN if row.hidden else _STYLE_WORDING), about)
     return table
 
 
@@ -305,6 +322,8 @@ _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"
 _STYLE_COMMAND: Final = "bold"
 _STYLE_BROKEN: Final = "bold red"
+#* What `--help-all` lists that the help leaves out: dim and in italics, and marked `(hidden)` for a log or a pipe.
+_STYLE_HIDDEN: Final = "dim italic"
 #* A doctest's prompt: dim, quieter than what follows it (magenta is the headings').
 _STYLE_PROMPT: Final = "dim"
 #* A doctest prompt: >>> or ..., alone or followed by a space and code (">>>x" is text).

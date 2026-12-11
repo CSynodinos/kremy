@@ -5,7 +5,7 @@ what they decorate (a group or command class, a method, an app class, a function
 from ._spec import KremyDefinitionError, describe_object, mark_hidden, mark_hidden_flags
 from collections.abc import Callable
 from types import FunctionType
-from typing import TypeVar
+from typing import Final, TypeVar, cast
 
 
 __all__ = [
@@ -18,6 +18,13 @@ __all__ = [
 T = TypeVar("T", bound = "type | Callable[..., object]")
 
 
+#* What each decorator marks, as its refusal says it.
+_TARGETS: Final = {
+    "hide": "a group or command class or a method",
+    "hide_flags": "an app, a group or command class, a method or a function",
+    }
+
+
 def _check_target(decorator: str, target: object) -> None:
     """
     Refuse what a decorator can't mark: only a class or a def can be.
@@ -25,10 +32,14 @@ def _check_target(decorator: str, target: object) -> None:
     Raises:
         KremyDefinitionError: Anything else, with how to write it.
     """
-    if not isinstance(target, type | FunctionType):
+    if isinstance(target, staticmethod | classmethod | property):
+        kind = type(cast(object, target)).__name__
         raise KremyDefinitionError(
-            f"@{decorator} decorates a group or command class or a method, got {describe_object(target)}"
+            f"@{decorator} is above a {kind}, which is no command: a command is a plain method, "
+            "def name(self, ...)"
             )
+    if not isinstance(target, type | FunctionType):
+        raise KremyDefinitionError(f"@{decorator} decorates {_TARGETS[decorator]}, got {describe_object(target)}")
     return
 
 

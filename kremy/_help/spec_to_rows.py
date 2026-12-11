@@ -159,15 +159,17 @@ def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
             HelpRow(
                 #* With its package, which is what the user acts on (update, uninstall), and what tells it from a command of
                 #* the same name.
-                name = f"{plugin.name} ({plugin.distribution})" if plugin.distribution else plugin.name,
+                name = f"{plugin.typed} ({plugin.distribution})" if plugin.distribution else plugin.typed,
                 wording = "",
                 default = "",
                 required = False,
                 doc = "",
-                plugin = plugin.distribution or plugin.name,    # any non-empty text: the row is in Plugins
+                plugin = plugin.distribution or plugin.typed,    # any non-empty text: the row is in Plugins
                 broken = plugin.reason,
+                hidden = plugin.hidden,
                 )
             for plugin in spec.broken
+            if show_hidden or not plugin.hidden
             )
     return tuple(found)
 

@@ -53,12 +53,13 @@ def plugin_on_path(app: AppSpec, words: list[str]) -> str:
 def broken_plugin(node: AppSpec | GroupSpec, word: str) -> str | None:
     """
     The sentence for a word that names a disabled plugin (its label, and why), or `None` when it names none: only the
-    app has plugins, and a name is matched as a command's is (`my-cache` is `my_cache`).
+    app has plugins, and a name is matched as a command's is (`my-cache` is `my_cache`): its command word, or its entry
+    point's name.
     """
     if not isinstance(node, AppSpec):
         return None
     key = command_key(word)
-    found = next((plugin for plugin in node.broken if command_key(plugin.name) == key), None)
+    found = next((plugin for plugin in node.broken if key in (command_key(plugin.typed), command_key(plugin.name))), None)
     if found is None:
         return None
     #* The reason's fix is the plugin author's; the user of the app can update or remove the plugin.

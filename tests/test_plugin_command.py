@@ -270,6 +270,23 @@ def test_a_factory_that_returns_no_plugin_is_refused() -> None:
         )
 
 
+def test_a_disabled_plugin_is_found_by_its_command_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Odd(PluginCommand[Verbose], name = "odd-one"):
+        pass
+
+    cli = _shop(monkeypatch, Odd)               # its entry point is p0, its command word odd-one
+    result = cli.invoke("odd-one")
+    assert (result.exit_code, result.stdout, result.stderr) == (2, "", "\n".join([
+        'error: plugin "p0" (shop_p0) is disabled: Odd has no __call__, and a',
+        "PluginCommand is run by it: def __call__(self, ...). If it is not yours, update",
+        "or uninstall shop_p0",
+        "usage: shop <command> [--verbose]",
+        "see: shop --help",
+        "",
+        ]))
+    assert "odd-one (shop_p0)" in cli.invoke("--help").stdout
+
+
 def test_a_class_that_is_no_plugin_is_refused() -> None:
     class Plain:
         pass
@@ -278,3 +295,23 @@ def test_a_class_that_is_no_plugin_is_refused() -> None:
         "the class Plain is no PluginGroup or PluginCommand: derive it from one (class Plain(PluginGroup)), or remove "
         "it from here"
         )
+
+
+def test_a_disabled_hidden_plugin_is_listed_only_by_help_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    @hide
+    class Secret(PluginCommand[Verbose]):
+        pass
+
+    cli = _shop(monkeypatch, Secret)
+    assert "secret" not in cli.invoke("--help").stdout
+    assert "secret (shop_p0)" in cli.invoke("--help-all").stdout
+
+
+def test_a_plugin_disabled_for_a_taken_name_is_listed_by_its_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Deploy(PluginCommand[Verbose]):                   # the app has a group deploy
+        def __call__(self) -> None: ...
+
+    cli = _shop(monkeypatch, Deploy)
+    out = cli.invoke("--help").stdout
+    assert "p0 (shop_p0)" in out and "deploy (shop_p0)" not in out
+    assert cli.invoke("deploy run").stdout == "ran\n"

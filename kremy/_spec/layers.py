@@ -214,15 +214,26 @@ class BrokenPlugin:
     A plugin the app can't use: disabled whole, with why.
 
     Args:
-        name (str): The entry point's name (`cache`), what the user would type.
+        name (str): The entry point's name (`cache`).
         label (str): How a message names it (`plugin "cache" (mycli_cache 0.3.1)`).
         distribution (str): The distribution it comes from, or empty when unknown.
         reason (str): What is wrong with it, ending with the fix.
+        word (str): The command word its class gives it (`name = ...`, else its class name), what the user would type;
+            empty when its class was never reached (it failed to import, its name is refused or taken): `name` is then
+            used.
+        hidden (bool): Its class is marked `@hide`: typed as any other, listed only by `--help-all`.
     """
     name: str
     label: str
     distribution: str
     reason: str
+    word: str = ""
+    hidden: bool = False
+
+    @property
+    def typed(self) -> str:
+        """The word that names it on the command line and in the help."""
+        return self.word or self.name
 
 
 @dataclass(frozen = True, slots = True)

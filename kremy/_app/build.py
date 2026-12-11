@@ -194,6 +194,7 @@ def _build(
     broken: list[BrokenPlugin] = []
     versions: dict[str, str] = {}
     for plugin in plugins:
+        named: list[tuple[str, bool]] = []        # its command word and whether it is hidden, once both are known
         try:
             added = _add_plugin(
                 plugin = plugin,
@@ -201,6 +202,7 @@ def _build(
                 app_layer = app_layer,
                 owners = owners,
                 check = check,
+                named = named,
                 )
         except KremyDefinitionError as error:
             broken.append(BrokenPlugin(
@@ -208,6 +210,8 @@ def _build(
                 label = plugin.label,
                 distribution = plugin.distribution,
                 reason = _reason_without(plugin.label, str(error)),
+                word = named[0][0] if named else "",
+                hidden = named[0][1] if named else False,
                 ))
             continue
         name, node = added
@@ -406,11 +410,13 @@ def _add_plugin(
     app_layer: LayerSpec,
     owners: dict[str, str],
     check: Callable[[str, CommandSpec | GroupSpec], None] | None,
+    named: list[tuple[str, bool]],
     ) -> tuple[str, CommandSpec | GroupSpec]:
     """
     One plugin, checked and built on its own: a `PluginGroup` by every rule of a group, a `PluginCommand` by a plugin
     command's; its name free, every flag of each of its commands unique along its path, and whatever `check` adds.
-    Nothing is taken (no name) unless all of it passes.
+    Nothing is taken (no name) unless all of it passes. Its command word (and whether it is hidden) goes in `named` once
+    the word is known to be its own, so a plugin disabled after that is found by the word the user types.
 
     Raises:
         KremyDefinitionError: The first thing wrong with it, the plugin's own fault.
@@ -422,6 +428,7 @@ def _add_plugin(
     name = _run_build_step(cls, lambda: class_command_name(cls))
     taken = dict(owners)
     _run_build_step(cls, lambda: add_command_once(app, taken, name, plugin.label or f"the plugin {cls.__name__}"))
+    named.append((name, is_hidden(cls)))
     #* Its own tree, which knows where the app's classes are: kept only when the plugin is.
     own = replace(placing, seen = dict(placing.seen), distribution = plugin.distribution, plugin = True)
     _run_build_step(cls, lambda: _note_placed(own, cls, plugin.label))

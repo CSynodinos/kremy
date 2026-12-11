@@ -6,7 +6,7 @@ along its path.
 from .nodes import CommandClass, GroupClass
 from .._classes import CommandGroup, declared_generic, is_command_class
 from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label
-from typing import ForwardRef, Protocol
+from typing import Any, ForwardRef, Protocol
 import inspect
 import sys
 
@@ -22,7 +22,7 @@ def check_command_placement(cls: GroupClass | CommandClass, app: type, parent: t
     A group's or command class's generic, against where it is placed: the root it names is the app (a class the app
     is or derives from, or a `Protocol` whose members the app has, read with `get_protocol_members`: no
     `@runtime_checkable` needed), and the parent it names the group it is in (`None`, the default, is directly under
-    the app). A name written as text (`CommandGroup["App"]`) is resolved where the class is defined. A class with no
+    the app; `Any` says nothing of it: directly under the app or in any group). A name written as text (`CommandGroup["App"]`) is resolved where the class is defined. A class with no
     generic says nothing, and is placed where it is listed.
 
     Args:
@@ -44,6 +44,8 @@ def check_command_placement(cls: GroupClass | CommandClass, app: type, parent: t
     fix = f"class {cls.__name__}({kind}[{app.__name__}{where}])"
     if root is not None:
         _check_root(cls, root, app, fix)
+    if named_parent is Any:
+        return                                          # some group, or the app: not said, so nothing to check
     if named_parent is None and parent is not None:
         raise KremyDefinitionError(
             f"{cls.__name__} is in {parent.__name__}'s commands, and its generic puts it directly under the app: {fix}"

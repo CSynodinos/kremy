@@ -17,7 +17,7 @@ from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
 from ._main_flags.verbosity import verbosity_level
 from collections.abc import Callable, Sequence
 from dataclasses import MISSING, dataclass, field
-from typing import Any, Final, Generic, Never, Self, dataclass_transform, overload
+from typing import Any, Final, Generic, Never, Self, cast, dataclass_transform, overload
 from enforced import Enforced, dataclass as enforced_dataclass, validate
 import sys
 
@@ -105,9 +105,12 @@ def flag(
     """
     if target is not MISSING:
         if isinstance(target, type):
-            raise KremyDefinitionError(
+            refusal = KremyDefinitionError(
                 f"flag declares one flag; a class of flags is written @flags: @flags above class {target.__name__}"
                 )
+            refusal.about = target
+            _show_when_uncaught(refusal)
+            raise refusal
         raise TypeError("flag() takes every argument by keyword: flag(default = ...)")
     factory = MISSING if default_factory is None else default_factory
     if default is not MISSING and factory is not MISSING:
@@ -154,15 +157,39 @@ def flags[C: type](cls: C) -> C:
     """
     if not _is_class(cls):
         raise KremyDefinitionError("@flags goes above a class: @flags above class Retries")
-    _refuse_flags_class(cls)
-    own_doc = vars(cls).get("__doc__")
-    enforced_dataclass(kw_only = True, deep = True)(cls)    # as the app's classes: items checked too
-    type.__setattr__(cls, _DOC, own_doc)                # its docstring, before dataclass wrote one of its own
-    from ._app import check_flags_class                 # the class app's builder: loaded only by one who writes flags
+    try:
+        _refuse_flags_class(cls)
+        own_doc = vars(cls).get("__doc__")
+        enforced_dataclass(kw_only = True, deep = True)(cls)    # as the app's classes: items checked too
+        type.__setattr__(cls, _DOC, own_doc)            # its docstring, before dataclass wrote one of its own
+        from ._app import check_flags_class             # the class app's builder: loaded only by one who writes flags
 
-    check_flags_class(cls)
+        check_flags_class(cls)
+    except KremyDefinitionError as refusal:
+        _show_when_uncaught(refusal)
+        raise
     type.__setattr__(cls, _FLAGS, True)
     return cls
+
+
+def _show_when_uncaught(refusal: KremyDefinitionError) -> None:
+    """
+    A refusal raised as a module is imported shows as `run` shows one, if nothing catches it. Its place is read now: once
+    the module has failed, Python no longer tells where its classes are.
+    """
+    import inspect
+    from ._errors.renderer import show_uncaught_refusals
+
+    about = refusal.about
+    if about is not None and refusal.at is None:
+        try:
+            file, line = inspect.getsourcefile(about), inspect.getsourcelines(about)[1]
+        except (OSError, TypeError):
+            file, line = None, 0
+        if file is not None:
+            refusal.at = (file, line, about.__qualname__)
+    show_uncaught_refusals()
+    return
 
 
 def _is_class(value: object) -> bool:
@@ -212,12 +239,14 @@ class KremyContext(Generic[RootT, ParentT]):
             app, itself.
         parent (ParentT): The group directly above (`CommandGroup[App, Deploy]`), or `None` directly under the app,
             and for the app.
+        owner (object): The object this context belongs to (`find` starts from it).
     """
-    __slots__ = ("_parent", "_root")
+    __slots__ = ("_owner", "_parent", "_root")
 
-    def __init__(self, root: RootT, parent: ParentT) -> None:
+    def __init__(self, root: RootT, parent: ParentT, owner: object) -> None:
         self._root: RootT = root
         self._parent: ParentT = parent
+        self._owner = owner
         return
 
     @property
@@ -250,6 +279,68 @@ class KremyContext(Generic[RootT, ParentT]):
             verbose: The level.
         """
         return verbosity_level()
+
+    def find[T](self, kind: type[T]) -> T:
+        """
+        Find the nearest object in the tree that fits the type exactly.
+
+        Args:
+            kind (type[T]): The class of the group, or of the app, to find.
+
+        Returns:
+            T: The object above.
+
+        Example:
+            ```python
+            class App(BaseApp):
+                ...
+            
+            class Subsystem(CommandGroup[Deploy]):
+            
+            class Deploy(CommandGroup[App], commands = [Subsystem]):
+                ...
+            
+            ```
+
+        Raises:
+            KremyDefinitionError: Nothing above is of that class; its message names what is.
+        """
+        owner = self._owner
+        if type(owner) is kind:
+            import warnings
+
+            name = kind.__name__
+            warnings.warn(
+                f"{name} asked for a {name} above it, and that is itself: self.kremy.find({name}) returns it. Remove "
+                f"the call, or ask for the group above {name}",
+                stacklevel = 2,
+                )
+            return cast(T, owner)
+        above: list[object] = []
+        node = self._parent
+        while node is not None:
+            above.append(node)
+            node = vars(node)[_CONTEXT].parent
+        if owner is not self._root:
+            above.append(self._root)
+        for node in above:
+            if type(node) is kind:
+                return cast(T, node)
+        import inspect
+
+        wanted, asking = kind.__name__, type(owner).__name__
+        if not above:
+            found = f"the app has nothing above it: ask from a group or a command under a {wanted}"
+        else:
+            names = ", then ".join(type(node).__name__ for node in above)
+            found = f"what is above it is {names} (the app last): ask for one of those, or put {asking} under a {wanted}"
+        refusal = KremyDefinitionError(f"{asking} asked for a {wanted} above it, and {found}")
+        here = inspect.currentframe()
+        caller = None if here is None else here.f_back          # the app's line that asked
+        if caller is not None:
+            refusal.at = (caller.f_code.co_filename, caller.f_lineno, caller.f_code.co_name)
+
+        raise refusal
 
 
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))
@@ -438,7 +529,7 @@ def attach(instance: object, root: object, parent: object = None) -> None:
     Give an object kremy made its run-time state: `self.kremy`, its `root` the app (the app itself for the app), its
     `parent` the group above (`None` directly under the app, and for the app).
     """
-    object.__setattr__(instance, _CONTEXT, KremyContext(root, parent))
+    object.__setattr__(instance, _CONTEXT, KremyContext(root, parent, instance))
     return
 
 

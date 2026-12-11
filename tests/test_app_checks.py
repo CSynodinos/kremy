@@ -1,5 +1,5 @@
 """
-`kremy._app.checks`: a class's parent checked against the app; every flag unique along every path.
+`kremy._app.checks`: a class's generic checked against the app; every flag unique along every path.
 """
 from dataclasses import field
 from typing import Protocol, runtime_checkable
@@ -30,9 +30,6 @@ def test_the_parent_checked_against_the_app() -> None:
     class Other(BaseApp):
         def check(self) -> None: ...
 
-    class Bare(CommandGroup):                       # type: ignore[type-arg]
-        def go(self) -> None: ...
-
     class Elsewhere(CommandGroup[Other]):
         def go(self) -> None: ...
 
@@ -42,12 +39,22 @@ def test_the_parent_checked_against_the_app() -> None:
     class Missing(Command[Needs]):                  # type: ignore[type-var]
         def __call__(self) -> None: ...
 
-    assert refused(App, [Bare]) == "Bare names no parent: class Bare(CommandGroup[App])"
     assert refused(App, [Elsewhere]) == (
-        "Elsewhere's parent is Other, and the app is App: class Elsewhere(CommandGroup[App])"
+        "Elsewhere's generic names Other as its app, and the app is App: class Elsewhere(CommandGroup[App])"
         )
-    assert refused(App, [Lost]) == "Lost's parent Nope can't be found where Lost is defined. Import it there"
-    assert refused(App, [Missing]) == "Missing's parent Needs needs config and token, which App doesn't have"
+    assert refused(App, [Lost]) == (
+        "Lost's generic names Nope, which can't be found where Lost is defined. Import it there"
+        )
+    assert refused(App, [Missing]) == (
+        "Missing's generic names Needs as its app, which needs config and token: App doesn't have them"
+        )
+
+
+def test_a_class_with_no_generic_goes_where_it_is_listed() -> None:
+    class Bare(CommandGroup):
+        def go(self) -> None: ...
+
+    assert list(build_app_spec(App, [Bare]).commands)[-1] == "bare"
 
 
 def test_protocol_itself_is_no_parent() -> None:
@@ -55,7 +62,9 @@ def test_protocol_itself_is_no_parent() -> None:
     class Vague(CommandGroup[Protocol]):            # type: ignore[type-var]
         def go(self) -> None: ...
 
-    assert refused(App, [Vague]) == "Vague's parent is Protocol, and the app is App: class Vague(CommandGroup[App])"
+    assert refused(App, [Vague]) == (
+        "Vague's generic names Protocol as its app, and the app is App: class Vague(CommandGroup[App])"
+        )
 
 
 def test_a_parent_the_app_fits() -> None:

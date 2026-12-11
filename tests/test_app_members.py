@@ -159,7 +159,7 @@ def test_no_commands() -> None:
     class Lonely(BaseApp):
         verbose: bool = False
 
-    assert refused(App, [Empty]) == "Empty has no commands: a group holds at least one (a public method)"
+    assert refused(App, [Empty]) == "Empty has no commands: a group holds at least one (a public method, or a class in commands = [...])"
     assert refused(Lonely) == (
         "Lonely has no commands: give it a public method, or put a group or a Command in Main's list"
         )
@@ -178,7 +178,7 @@ def test_no_commands() -> None:
     (lambda: _group_with(url = property(lambda self: "x")),
      "G.url is a property, which the command line can neither run nor type. Make it private (_url), or a method"),
     (lambda: _app_with(Inner = Deploy),
-     "A.Inner is a class inside A, and nothing goes below a group. Put Inner in Main's list"),
+     "A.Inner is a class inside A: define it beside A, and list it in Main's list"),
     (lambda: _app_with(deploy__all = lambda self: None),
      "A.deploy__all has a double underscore. Use one: deploy_all"),
     ], ids = [

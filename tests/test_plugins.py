@@ -110,9 +110,9 @@ def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
         "Global flags\n"
         "  --verbose    Print every step.\n"
         )
-    #* On a terminal, a box titled Plugins, its names bold as the commands' are.
+    #* On a terminal, a box titled Plugins, a group's name bold blue (a command's is bold).
     coloured = shown.render(width = 80, colour = True)
-    assert "Plugins" in coloured and "\x1b[1mcache \x1b[0m" in coloured
+    assert "Plugins" in coloured and "\x1b[1;34mcache \x1b[0m" in coloured
 
 
 def test_an_app_without_plugins_has_no_plugins_box() -> None:
@@ -145,7 +145,9 @@ def test_a_plugin_refused() -> None:
         'App: the command deploy is both the group Deploy and plugin "ship" (other). Rename one of them (a group or '
         "a Command class takes name = ...)"
         )
-    assert refused(plugin(InGroup)) == "InGroup's parent is Deploy, and the app is App: class InGroup(Command[App])"
+    assert refused(plugin(InGroup)) == (
+        "InGroup's generic names Deploy as its app, and the app is App: class InGroup(Command[App])"
+        )
     assert refused(plugin(Runnable)).startswith("Runnable has __call__")
     assert refused(plugin(3)) == (
         "it is an object of type int: give a CommandGroup or Command class, or a function that returns one"

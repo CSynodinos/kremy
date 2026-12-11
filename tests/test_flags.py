@@ -4,6 +4,7 @@
 """
 from dataclasses import dataclass, fields
 from datetime import timedelta
+from pathlib import Path
 from typing import Annotated, Any
 
 import pytest
@@ -269,3 +270,25 @@ def test_flag_fields_gives_what_the_class_layer_reads() -> None:
     assert (found["patience"].default, found["patience"].doc, found["patience"].short) == (1.5, "Seconds to wait.", "p")
     assert found["_used"].default is None and found["_used"].doc == ""          # private: only that it has a default
     assert flag_fields(Retries, {})[0].annotation is UNANNOTATED
+
+
+@pytest.mark.parametrize(("decorated", "message"), [
+    (
+        "@flags\nclass Retries:\n    n: int = 0\n    def go(self): ...\n",
+        "Retries has a method, go(): a @flags class holds flags only. Put the method in a plain class and mix both in",
+        ),
+    (
+        "@flag\nclass Retries:\n    n: int = 0\n",
+        "flag declares one flag; a class of flags is written @flags: @flags above class Retries",
+        ),
+    ])
+def test_a_refusal_at_import_shows_as_run_shows_one(tmp_path: Path, decorated: str, message: str) -> None:
+    import subprocess
+    import sys
+
+    script = tmp_path / "app.py"
+    script.write_text(f"from kremy import flag, flags\n\n\n{decorated}")
+    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True, cwd = tmp_path, timeout = 60)
+    line = 4
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr == f"KremyDefinitionError: {message}\n  at app.py:{line}, in Retries\n"

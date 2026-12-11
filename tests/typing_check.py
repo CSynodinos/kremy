@@ -4,11 +4,11 @@ pyright is installed), never collected by pytest. Every `assert_type` must hold,
 `# pyright: ignore` must be an error, or pyright reports the ignore as unnecessary.
 """
 # pyright: strict, reportUnnecessaryTypeIgnoreComment=true
-from typing import Protocol, assert_type
+from typing import Any, Protocol, assert_type
 
 from dataclasses import field
 
-from kremy import BaseApp, Command, CommandGroup, flag, flags
+from kremy import AppParent, BaseApp, Command, CommandGroup, flag, flags
 
 
 class App(BaseApp):
@@ -74,8 +74,67 @@ App(token = "t")                        # every flag with a default may be left 
 flag(False)                             # pyright: ignore   (a default by keyword only)
 App("t")                                # pyright: ignore
 App(token = 3)                          # pyright: ignore
-app.kremy.parent                        # pyright: ignore
+assert_type(app.kremy.parent, None)     # the app has no parent
 assert_type(app.kremy.root, App)        # the app's root is itself
+
+
+# ── nested: the generic types the root and the parent ────────────────────────
+
+class Canary(CommandGroup[App, Deploy]):
+    percent: int = flag(default = 10)
+
+    def start(self) -> None:
+        assert_type(self.kremy.root, App)
+        assert_type(self.kremy.parent, Deploy)
+        assert_type(self.kremy.parent.region, str)
+
+
+class Promote(Command[App, Canary]):
+    def __call__(self) -> None:
+        assert_type(self.kremy.parent.percent, int)
+        assert_type(self.kremy.parent.kremy.parent, Deploy)
+
+
+class Finder(Command[App, Canary]):
+    def __call__(self) -> None:
+        assert_type(self.kremy.find(Deploy), Deploy)          # the class asked for, however far above
+        assert_type(self.kremy.find(App), App)
+        self.kremy.find("Deploy")                       # pyright: ignore   (a class, never a name)
+
+
+class Loose(CommandGroup):                              # no generic: the root Any, the parent None (a generic types it)
+    def go(self) -> None:
+        assert_type(self.kremy.parent, None)
+
+
+AppGroup = CommandGroup[App, AppParent]                 # a template: the root said once
+AppCommand = Command[App, AppParent]
+
+
+class Top(AppGroup):                                    # directly under the app: no parent
+    def go(self) -> None:
+        assert_type(self.kremy.root, App)
+        assert_type(self.kremy.parent, None)
+
+
+class Below(AppCommand[Top]):
+    def __call__(self) -> None:
+        assert_type(self.kremy.parent, Top)
+
+
+class Shared(AppGroup[AppParent]):                      # a class template: what its groups share
+    dry_run: bool = flag(default = False)
+
+
+class Db(Shared):
+    def go(self) -> None:
+        assert_type(self.kremy.parent, None)
+        assert_type(self.dry_run, bool)
+
+
+class Migrate(Shared[Db]):
+    def go(self) -> None:
+        assert_type(self.kremy.parent, Db)
 
 
 class Strict(CommandGroup[App], check_return = True):   # pyright: ignore
@@ -96,3 +155,9 @@ def save(source: ExistingFile, *, to: Dir, size: DataSize) -> None:
 assert_type(Regex("a").value.pattern, str)
 assert_type(Glob("*.py").matches("a.py"), bool)
 assert_type(Port(80) + 1, int)
+
+
+class Anywhere(CommandGroup[App, Any]):                 # the parent said nothing of: placed where it is listed
+    def go(self) -> None:
+        assert_type(self.kremy.root, App)
+        assert_type(self.kremy.parent, Any)

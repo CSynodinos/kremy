@@ -13,8 +13,8 @@ import sys
 import pytest
 from enforced import InvalidDataError
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, flag
-from kremy._classes import FLAG_DOC, attach, class_name_keyword, declared_parent
+from kremy import AppParent, BaseApp, Command, CommandGroup, KremyDefinitionError, flag
+from kremy._classes import FLAG_DOC, attach, class_name_keyword, declared_generic
 
 
 class App(BaseApp):
@@ -104,7 +104,11 @@ def test_a_command_method_is_checked_when_python_calls_it() -> None:
 @pytest.mark.parametrize(("base", "keyword", "message"), [
     (BaseApp, "name", "X: name is not a class keyword of BaseApp; it takes plugins = ..."),
     (BaseApp, "check_return", "X: check_return is not a class keyword of BaseApp; it takes plugins = ..."),
-    (CommandGroup[App], "coerce", "X: coerce is not a class keyword of CommandGroup; it takes name = ..."),
+    (
+        CommandGroup[App],
+        "coerce",
+        "X: coerce is not a class keyword of CommandGroup; it takes name = ... and commands = [...]",
+        ),
     (Command[App], "deep", "X: deep is not a class keyword of Command; it takes name = ..."),
     ])
 def test_a_class_keyword_kremy_doesnt_take_is_refused(base: type, keyword: str, message: str) -> None:
@@ -131,10 +135,16 @@ def test_kremy_root_is_the_app_once_kremy_made_the_object() -> None:
     assert app.kremy.root is app                                    # the app's root is itself
 
 
-def test_kremy_parent_is_gone() -> None:
+def test_kremy_parent_is_none_directly_under_the_app() -> None:
     app, deploy = App(token = "t"), Deploy()
     attach(deploy, app)
-    assert not hasattr(deploy.kremy, "parent")
+    assert (deploy.kremy.root, deploy.kremy.parent) == (app, None)
+
+
+def test_kremy_parent_is_the_group_above() -> None:
+    app, deploy, build = App(token = "t"), Deploy(), Build()
+    attach(build, app, deploy)
+    assert (build.kremy.root, build.kremy.parent) == (app, deploy)
 
 
 @pytest.mark.parametrize(("make", "name"), [(lambda: Deploy(), "Deploy"), (lambda: App(token = "t"), "App")])
@@ -148,20 +158,49 @@ def test_kremy_is_no_field() -> None:
     assert "kremy" not in {f.name for f in fields(Deploy)}
 
 
-# ── the parent, as written ───────────────────────────────────────────────────────────────────
+# ── the generic, as written ──────────────────────────────────────────────────────────────────
 
-def test_the_declared_parent_as_written() -> None:
-    class Bare(CommandGroup):                                       # type: ignore[type-arg]
+def test_the_declared_generic_as_written() -> None:
+    class Bare(CommandGroup):
         pass
 
     class Child(Deploy):
         pass
 
-    assert declared_parent(Deploy) is App
-    assert declared_parent(Build) is App
-    assert declared_parent(Later) in ("App", ForwardRef("App"))
-    assert declared_parent(Child) is App                            # through its base
-    assert declared_parent(Bare) is None
+    class Under(CommandGroup[App, Deploy]):
+        pass
+
+    assert declared_generic(Deploy) == (App, None)                  # the app only: directly under it
+    assert declared_generic(Build) == (App, None)
+    assert declared_generic(Later) in (("App", None), (ForwardRef("App"), None))
+    assert declared_generic(Child) == (App, None)                   # through its base
+    assert declared_generic(Under) == (App, Deploy)
+    assert declared_generic(Bare) is None                           # no generic: says nothing
+
+
+AppGroup = CommandGroup[App, AppParent]                     # a template, as an app writes one: at the top
+
+
+def test_the_declared_generic_through_templates() -> None:
+    class Top(AppGroup):
+        pass
+
+    class Nested(AppGroup[Top]):
+        pass
+
+    class Template(AppGroup[AppParent]):
+        pass
+
+    class FromTemplate(Template):
+        pass
+
+    class NestedFromTemplate(Template[Top]):
+        pass
+
+    assert declared_generic(Top) == (App, None)
+    assert declared_generic(Nested) == (App, Top)
+    assert declared_generic(FromTemplate) == (App, None)
+    assert declared_generic(NestedFromTemplate) == (App, Top)
 
 
 # ── an editor reads them as intended ─────────────────────────────────────────────────────────

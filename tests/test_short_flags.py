@@ -114,15 +114,41 @@ def test_an_app_switch_typed_before_the_path_and_bundled_after_the_command_is_gi
     flags: list[str],
     ) -> None:
     result = class_app.invoke(argv)
-    lines = [line for line in result.stderr.splitlines() if line.startswith("error: ")]
-    assert (result.exit_code, result.stdout, lines) == (2, "", [f"error: {name} is given twice: type it once" for name in flags])
+    assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
+        *(f"error: {name} is given twice: type it once" for name in flags),
+        "usage: app ping [--loud] [--quiet]",
+        "see: app ping --help",
+        ])
 
 
 def test_a_counted_flag_typed_before_the_path_and_bundled_after_the_command_is_given_twice() -> None:
     app = Runner(Main(App, verbosity = True), program = "app")
     result = app.invoke("-v ping -lv")
-    lines = [line for line in result.stderr.splitlines() if line.startswith("error: ")]
-    assert (result.exit_code, result.stdout, lines) == (2, "", ["error: -v is given twice: type it once, as -vv to count two"])
+    assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
+        "error: -v is given twice: type it once, as -vv to count two",
+        "usage: app ping [--loud] [--quiet] [--verbose]",
+        "see: app ping --help",
+        ])
+
+
+@pytest.mark.parametrize("argv", ["-ql deploy --help", "-q -l deploy --help", "deploy -ql --help"])
+def test_the_help_of_a_path_is_found_past_a_bundle_of_switches(argv: str) -> None:
+    result = class_app.invoke(argv)
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert result.stdout == "\n".join([
+        "usage: app deploy <command> [--dry] [--loud] [--quiet]",
+        "",
+        "Commands",
+        "  run",
+        "",
+        "Flags",
+        "  -d, --dry",
+        "",
+        "Global flags",
+        "  -l, --loud",
+        "  -q, --quiet",
+        "",
+        ])
 
 
 def test_a_bundle_of_the_app_s_switches_typed_too_early_is_moved_whole() -> None:

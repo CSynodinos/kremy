@@ -463,7 +463,7 @@ def test_a_positional_typed_by_name(fn: object, argv: list[str], expected: Scann
         (greet, ["-name", "Ana"], "dash_count", "-name", "--name"),
         (greet, ["-name=Ana"], "dash_count", "-name=Ana", "--name=Ana"),
         (calc, ["--x", "1"], "dash_count", "--x", "-x"),
-        (calc, ["-x5"], "glued_value", "-x5", "-x 5"),
+        (calc, ["-x5k"], "glued_value", "-x5k", "-x 5k"),
         (copy, ["a", "--rest", "b"], "positional_as_flag", "--rest", ""),
         (DEPLOY.target, ["--tag", "v1"], "positional_as_flag", "--tag", ""),
         ],

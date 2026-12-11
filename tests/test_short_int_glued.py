@@ -43,10 +43,10 @@ function_app = Runner(Main(tool), program = "app")
 class_app = Runner(Main(App, [Deploy]), program = "app")
 
 
-def _errors(runner: Runner, argv: str, count: int = 2) -> list[str]:
+def _errors(runner: Runner, argv: str) -> list[str]:
     result = runner.invoke(argv)
     assert (result.exit_code, result.stdout) == (2, "")
-    return result.stderr.splitlines()[:count]
+    return result.stderr.splitlines()
 
 
 @pytest.mark.parametrize(("argv", "printed"), [
@@ -75,33 +75,37 @@ def test_a_class_app_reads_a_number_glued_to_a_one_letter_int_flag(argv: str, pr
     assert result.stdout == printed
 
 
-@pytest.mark.parametrize(("argv", "word"), [
-    ("show -t5", "-t5"),                                # text
-    ("show -r5", "-r5"),                                # a float
-    ("show -l5", "-l5"),                                # a list
-    ("show -d5k", "-d5k"),                              # not only digits
-    ("show -d-5", "-d-5"),
-    ("show -d1.5", "-d1.5"),
-    ("show -d5=3", "-d5=3"),                            # a value after = as well
+def _show_tail(path: str = "show") -> list[str]:
+    return [f"usage: app {path} [flags]", f"see: app {path} --help"]
+
+
+@pytest.mark.parametrize(("argv", "word", "fix"), [
+    ("show -t5", "-t5", "-t 5"),                        # text
+    ("show -r5", "-r5", "-r 5"),                        # a float
+    ("show -l5", "-l5", "-l 5"),                        # a list
+    ("show -d5k", "-d5k", "-d 5k"),                     # not only digits
+    ("show -d5_", "-d5_", "-d 5_"),                     # a trailing _ is no digit (a name's would be dropped)
+    ("show -d-5", "-d-5", "-d -5"),
+    ("show -d1.5", "-d1.5", "-d 1.5"),
+    ("show -d5=3", "-d5=3", "-d 5=3"),                  # a value after = as well
     ])
-def test_any_other_glued_value_is_refused_as_before(argv: str, word: str) -> None:
-    assert _errors(class_app, argv)[0] == f"error: {word}: a flag's value is a word of its own"
-
-
-def test_the_fix_of_a_refusal_writes_the_value_apart() -> None:
-    assert _errors(class_app, "show -d5k") == [
-        "error: -d5k: a flag's value is a word of its own",
-        "write: app show -d 5k",
+def test_any_other_glued_value_is_refused_as_before_and_its_fix_writes_it_apart(argv: str, word: str, fix: str) -> None:
+    assert _errors(class_app, argv) == [
+        f"error: {word}: a flag's value is a word of its own",
+        f"write: app show {fix}",
+        *_show_tail(),
         ]
-    assert _errors(class_app, "show -d-5")[1] == "write: app show -d -5"
 
 
 def test_a_bundle_ending_in_a_glued_number_is_refused() -> None:
-    assert _errors(class_app, "show -bd5") == ['error: -bd5 is not a flag of "app show"', "usage: app show [flags]"]
+    assert _errors(class_app, "show -bd5") == ['error: -bd5 is not a flag of "app show"', *_show_tail()]
 
 
 def test_the_number_goes_through_enforced_as_any_other() -> None:
-    assert _errors(class_app, "show -c0")[0] == 'error: -c: "0" is not a PositiveInt[int]: failed check x > 0'
+    assert _errors(class_app, "show -c0") == [
+        'error: -c: "0" is not a PositiveInt[int]: failed check x > 0',
+        *_show_tail(),
+        ]
 
 
 @pytest.mark.parametrize(("argv", "typed"), [
@@ -111,13 +115,97 @@ def test_the_number_goes_through_enforced_as_any_other() -> None:
     ("show -d5 --depth 6", "--depth"),                  # named by the second spelling typed, as any flag is
     ])
 def test_a_flag_typed_twice_is_given_twice_however_it_is_spelled(argv: str, typed: str) -> None:
-    assert _errors(class_app, argv)[0] == f"error: {typed} is given twice: type it once"
+    assert _errors(class_app, argv) == [f"error: {typed} is given twice: type it once", *_show_tail()]
 
 
-def test_a_group_s_flag_before_the_path_is_moved_whole() -> None:
-    assert _errors(class_app, "-g3 deploy run") == ["error: -g3 must come after the command", "write: app deploy run -g3"]
+def test_a_group_s_flag_before_the_path_is_moved_whole_as_typed() -> None:
+    #* A fix keeps the form typed, as -v stays -v.
+    assert _errors(class_app, "-g3 deploy run") == [
+        "error: -g3 must come after the command",
+        "write: app deploy run -g3",
+        "usage: app <command> [flags]",
+        "see: app --help",
+        ]
+
+
+def test_a_glued_flag_of_another_command_is_named_by_its_flag() -> None:
+    assert _errors(class_app, "show -j3") == [
+        'error: -j is a flag of "app deploy run", not of "app show"',
+        *_show_tail(),
+        ]
 
 
 def test_the_help_of_a_path_is_found_past_a_glued_number() -> None:
     result = class_app.invoke("-d5 deploy --help")
-    assert (result.exit_code, result.stderr, result.stdout.splitlines()[0]) == (0, "", "usage: app deploy <command> [flags]")
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert result.stdout == "\n".join([
+        "usage: app deploy <command> [flags]",
+        "",
+        "Commands",
+        "  run",
+        "",
+        "Flags",
+        "  -g, --region  int  (default: 0)",
+        "",
+        "Global flags",
+        "  -d, --depth   int               (default: 0)",
+        "  -t, --tag     text              (default: x)",
+        "  -c, --count   PositiveInt[int]  (default: 1)",
+        "  -p, --port    a port (1-65535)",
+        "  -r, --ratio   number            (default: 1.0)",
+        "  -l, --levels  repeatable int",
+        "  -b, --loud",
+        "",
+        ])
+
+
+class Shared(BaseApp):
+    def status(self, *, d: str = "") -> str:
+        return f"status {d!r}"
+
+
+class Ship(CommandGroup[Shared]):
+    def run(self, tag: str, /, *, d: int = 0) -> str:
+        return f"run {tag} {d}"
+
+
+shared_letter = Runner(Main(Shared, [Ship]), program = "app")
+
+
+@pytest.mark.parametrize(("argv", "where"), [("ship -d5 run v1", "app ship"), ("-d5 ship run v1", "app")])
+def test_a_letter_that_is_an_int_in_one_command_and_text_in_another_is_read_where_it_is_an_int(
+    argv: str,
+    where: str,
+    ) -> None:
+    #* -d5 is ship run's -d 5 (an int), never status's -d (text): moved after the command, not refused as nobody's.
+    assert _errors(shared_letter, argv) == [
+        "error: -d5 must come after the command",
+        "write: app ship run v1 -d5",
+        f"usage: {where} <command>",
+        f"see: {where} --help",
+        ]
+    assert shared_letter.invoke("ship run v1 -d5").stdout == "run v1 5\n"
+
+
+def test_the_help_of_a_path_past_a_letter_shared_by_two_commands() -> None:
+    result = shared_letter.invoke("-d5 ship --help")
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "usage: app ship <command>\n\nCommands\n  run\n", "")
+
+
+def test_the_same_letter_glued_where_it_is_text_is_refused_as_before() -> None:
+    assert _errors(shared_letter, "status -d5") == [
+        "error: -d5: a flag's value is a word of its own",
+        "write: app status -d 5",
+        "usage: app status [-d <text>]",
+        "see: app status --help",
+        ]
+
+
+def by_name(n: int = 0) -> str:
+    return f"{n}"
+
+
+@pytest.mark.parametrize("argv", ["-n5", "-n 5", "5"])
+def test_a_one_letter_positional_typed_by_name_takes_a_glued_number_too(argv: str) -> None:
+    result = Runner(Main(by_name), program = "app").invoke(argv)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "5\n", "")

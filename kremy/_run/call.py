@@ -69,14 +69,16 @@ async def _call_async(spec: CommandSpec, bound: BoundCall) -> None:
 def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
     """
     The objects along a class app's path, made one at a time, the app first, each with its flags (those typed,
-    checked; the class's defaults for the rest) and its `self.kremy`: yielded as made, so each is entered before the
-    next is made.
+    checked; the class's defaults for the rest) and its `self.kremy` (its root the app, its parent the group made
+    before it, `None` directly under the app): yielded as made, so each is entered before the next is made.
     """
-    app: object | None = None
+    made_so_far: list[object] = []
     for layer, values in zip(spec.layers, bound.layers):
         made = layer.cls(**values)
-        app = app if app is not None else made
-        attach(made, app)
+        app = made_so_far[0] if made_so_far else made
+        parent = made_so_far[-1] if len(made_so_far) > 1 else None
+        attach(made, app, parent)
+        made_so_far.append(made)
         yield made
 
 

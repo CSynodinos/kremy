@@ -2,7 +2,7 @@
 A class's flags: its public annotated attributes, read from the dataclass it is (`flag_fields`), every flag rule
 applied as for a keyword-only parameter (`class_layer`), and the stand-in their values are checked against.
 """
-from .._classes import FLAG_DOC, FLAG_SHORT, own_doc
+from .._classes import FLAG_DOC, FLAG_SHORT, is_command_class, own_doc
 from .._spec import (
     REQUIRED,
     UNANNOTATED,
@@ -14,6 +14,10 @@ from .._spec import (
     check_typed_once,
     flag_form,
     flag_kind,
+    check_not_both,
+    hidden_flag_names,
+    is_hidden,
+    with_hidden_flags,
     )
 from collections.abc import Callable
 from dataclasses import Field, MISSING, fields
@@ -106,6 +110,11 @@ def check_flags_class(cls: type) -> None:
     """
     from .._values.bind import check_layer_defaults
 
+    if is_hidden(cls):
+        raise KremyDefinitionError(
+            f"{cls.__name__} is a set of flags, and a set of flags can't be hidden whole: remove @hide. @hide_flags "
+            "hides flags (on the class that takes them, or on this one)"
+            )
     try:
         get_type_hints(cls, include_extras = True)
     except NameError:
@@ -167,7 +176,12 @@ def class_layer(cls: type) -> LayerSpec:
                 )
             )
     check_typed_once(label, flags)
-    return LayerSpec(cls = cls, flags = tuple(flags), check = _flags_signature(cls, tuple(flags)))
+    shown = tuple(flags)
+    if not is_command_class(cls):
+        #* A Command's hide_flags names __call__'s parameters, read where that spec is made.
+        check_not_both(cls, label)
+        shown = with_hidden_flags(shown, (), hidden_flag_names(cls), label = label)
+    return LayerSpec(cls = cls, flags = shown, check = _flags_signature(cls, shown))
 
 
 def field_default(found: Field[Any]) -> object:

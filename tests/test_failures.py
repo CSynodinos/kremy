@@ -10,7 +10,7 @@ import sys
 import pytest
 from enforced import InvalidDataError
 
-from kremy import BaseApp, Command, CommandGroup, Fail, Main, UsageError, flag
+from kremy import BaseApp, CommandGroup, Fail, Main, UsageError, flag
 from kremy._errors import FailDisplay
 from kremy.testing import Runner
 
@@ -86,19 +86,17 @@ def test_fail_from_an_async_command() -> None:
 class App(BaseApp):
     verbose: bool = flag(default = False)
 
+    def report(self, *, since: date, until: date) -> str:
+        raise UsageError("--since is after --until: swap them")
+
 
 class Deploy(CommandGroup[App]):
     def run(self, release: str, /) -> str:
         raise Fail(f"release {release} not found")
 
 
-class Report(Command[App]):
-    def __call__(self, *, since: date, until: date) -> str:
-        raise UsageError("--since is after --until: swap them")
-
-
 def test_a_class_app_fails_and_refuses_too() -> None:
-    cli = Main(App, [Deploy, Report])
+    cli = Main(App, [Deploy])
     assert run(cli, ["deploy", "run", "v9"]) == (1, "", "error: release v9 not found\n")
     assert run(cli, ["report", "--since", "2026-12-07", "--until", "2026-12-01"]) == (
         2,

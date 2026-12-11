@@ -5,7 +5,7 @@ without it.
 """
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag, hide, hide_flags
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, hide, hide_flags
 from kremy._app import build_app_spec
 from kremy._help import get_help_display
 from kremy.testing import Runner
@@ -27,6 +27,10 @@ class App(BaseApp):
     def secret(self) -> str:
         """A command nobody is told of."""
         return "secret"
+
+    def plain(self, *, loud: bool = False) -> str:
+        """Nothing hidden here."""
+        return "plain"
 
 
 class Deploy(CommandGroup[App]):
@@ -52,14 +56,7 @@ class Debug(CommandGroup[App]):
         return "state"
 
 
-class Plain(Command[App]):
-    """Nothing hidden here."""
-
-    def __call__(self, *, loud: bool = False) -> str:
-        return "plain"
-
-
-cli = Runner(Main(App, [Deploy, Debug, Plain]), program = "app")
+cli = Runner(Main(App, [Deploy, Debug]), program = "app")
 
 
 def _help(argv: str) -> str:
@@ -77,9 +74,9 @@ def test_the_app_s_help_all_lists_the_hidden_commands_groups_and_flags_marked() 
         "Commands",
         "  status    Show the status.",
         "  secret    A command nobody is told of. (hidden)",
+        "  plain     Nothing hidden here.",
         "  deploy    Put a release on the servers.",
         "  debug     Look inside. (hidden)",
-        "  plain     Nothing hidden here.",
         "",
         "Global flags",
         "  --verbose    Print every step.",
@@ -98,8 +95,8 @@ def test_the_plain_help_is_what_it_was_and_has_no_note() -> None:
         "",
         "Commands",
         "  status    Show the status.",
-        "  deploy    Put a release on the servers.",
         "  plain     Nothing hidden here.",
+        "  deploy    Put a release on the servers.",
         "",
         "Global flags",
         "  --verbose    Print every step.",
@@ -248,7 +245,7 @@ def test_errors_and_suggestions_list_no_hidden_thing_after_help_all_either() -> 
 
 
 def test_a_hidden_row_is_dim_and_slanted_with_colour_and_marked_without_it() -> None:
-    spec = build_app_spec(App, [Deploy, Debug, Plain])
+    spec = build_app_spec(App, [Deploy, Debug])
     display = get_help_display(spec, program = "app", show_hidden = True)
     coloured = display.render(width = 80, colour = True)
     #* One style for everything hidden (dim, italic); the visible rows have neither; the text says nothing more.

@@ -1,30 +1,25 @@
 """
-A group's or a command class's spec, from what `Main`'s list or an entry point gave: the class resolved (a factory
-called once), its name as typed, its commands (each with the flags of the classes along its path).
+A group's spec, from what `Main`'s list or an entry point gave: the class resolved (a factory called once), its name as
+typed, its commands (each with the flags of the classes along its path).
 """
-from .members import collect_cls_members, refuse_command_attributes
+from .members import collect_cls_members
 from .flag_fields import class_layer
-from .._classes import BaseApp, Command, CommandGroup, class_name_keyword, own_doc
+from .._classes import BaseApp, CommandGroup, class_name_keyword, own_doc
 from .._spec import (
     CommandSpec,
     GroupSpec,
     KremyDefinitionError,
     LayerSpec,
-    arg_docs_from_docstring,
-    hide_and_hide_flags_conflict_check,
     command_key,
     describe_object,
     function_label,
     get_method_spec,
-    hidden_flag_names,
     is_hidden,
-    with_hidden_flags,
     )
 from collections.abc import Callable
 from dataclasses import replace
 from types import FunctionType
 from typing import Any, cast
-import inspect
 import re
 
 
@@ -33,24 +28,21 @@ __all__ = [
     "NestedBuilder",
     "build_group_spec",
     "class_command_name",
-    "command_class",
-    "CommandClass",
     "GroupClass",
     "method_command",
     "resolve_item_type",
     ]
 
 
-#* A group's class, a command class: what `Main`'s list and the plugins give, once resolved.
+#* A group's class: what `Main`'s list and the plugins give, once resolved.
 type GroupClass = type[CommandGroup[Any, Any]]
-type CommandClass = type[Command[Any, Any]]
-#* What builds the groups and command classes a group lists, given the group's layers and the names its methods took.
+#* What builds the groups a group lists, given the group's layers and the names its methods took.
 type NestedBuilder = Callable[[tuple[LayerSpec, ...], dict[str, str]], dict[str, CommandSpec | GroupSpec]]
 
 
-def resolve_item_type(item: object, place: str) -> GroupClass | CommandClass:
+def resolve_item_type(item: object, place: str) -> GroupClass:
     """
-    A group or command class from an item of `Main`'s list or an entry point: a class as it is (a class is callable
+    A group from an item of `Main`'s list or an entry point: a class as it is (a class is callable
     too, so this is asked first), anything else callable called once, with no arguments.
 
     Args:
@@ -58,36 +50,39 @@ def resolve_item_type(item: object, place: str) -> GroupClass | CommandClass:
         place (str): How a message names where it was given (`Main's list, item 2`, `plugin "cache" (mycli_cache)`).
 
     Raises:
-        KremyDefinitionError: Not a group or command class, a factory that raised, or one that returned anything else.
+        KremyDefinitionError: Not a group, a factory that raised, or one that returned anything else.
     """
     if not callable(item):
         raise KremyDefinitionError(
-            f"{place} is {describe_object(item)}: give a CommandGroup or Command class, or a function that returns one"
+            f"{place} is {describe_object(item)}: give a CommandGroup, or a function that returns one"
             )
     if isinstance(item, type):
-        if issubclass(item, (CommandGroup, Command)):
-            return cast("GroupClass | CommandClass", item)
+        if issubclass(item, CommandGroup):
+            return cast("GroupClass", item)
         if issubclass(item, BaseApp):
             raise KremyDefinitionError(
-                f"{place}: {item.__name__} is a BaseApp, and the app is Main's first argument. The list takes groups "
-                "and Command classes"
+                f"{place}: {item.__name__} is a BaseApp, and an app is Main's first argument, never a group: "
+                f"Main({item.__name__}), or remove it from here"
                 )
-        raise KremyDefinitionError(f"{place}: the class {item.__name__} is neither a CommandGroup nor a Command")
+        raise KremyDefinitionError(
+            f"{place}: the class {item.__name__} is no CommandGroup: derive it from one (class "
+            f"{item.__name__}(CommandGroup)), or remove it from here"
+            )
     label = function_label(item)
     try:
         made = item()
     except Exception as error:
         raise KremyDefinitionError(f"{place}: {label}() raised {type(error).__name__}: {error}") from error
-    if _is_group_or_command_class(made):
-        return cast("GroupClass | CommandClass", made)
+    if _is_group(made):
+        return cast("GroupClass", made)
     raise KremyDefinitionError(
-        f"{place}: {label}() returned {describe_object(made)}, which is neither a CommandGroup nor a Command class"
+        f"{place}: {label}() returned {describe_object(made)}, which is no CommandGroup: return a CommandGroup class"
         )
 
 
-def _is_group_or_command_class(obj: object) -> bool:
-    """Whether an object is a `CommandGroup` or a `Command` class."""
-    return isinstance(obj, type) and issubclass(obj, (CommandGroup, Command))
+def _is_group(obj: object) -> bool:
+    """Whether an object is a `CommandGroup` class."""
+    return isinstance(obj, type) and issubclass(obj, CommandGroup)
 
 
 def method_command(method: FunctionType, path: tuple[str, ...], layers: tuple[LayerSpec, ...]) -> CommandSpec:
@@ -109,8 +104,8 @@ def build_group_spec(
     nested: NestedBuilder,
     ) -> GroupSpec:
     """
-    A group: its flags, its methods as commands (each with the flags of every class along its path), the groups and
-    command classes it lists (`commands = [...]`, built by `nested`), its private names.
+    A group: its flags, its methods as commands (each with the flags of every class along its path), the groups it
+    lists (`commands = [...]`, built by `nested`), its private names.
 
     Args:
         cls (GroupClass): The group.
@@ -135,7 +130,7 @@ def build_group_spec(
     commands.update(nested(layers, owners))
     if not commands:
         raise KremyDefinitionError(
-            f"{cls.__name__} has no commands: a group holds at least one (a public method, or a class in "
+            f"{cls.__name__} has no commands: a group holds at least one (a public method, or a group in "
             "commands = [...])"
             )
     if all(command.hidden for command in commands.values()):
@@ -159,59 +154,6 @@ def build_group_spec(
         )
 
 
-def command_class(cls: CommandClass, path: tuple[str, ...], above: tuple[LayerSpec, ...]) -> CommandSpec:
-    """
-    A command class: run by its `__call__`, whose signature is its inputs, read as a function's; its doc its class's
-    docstring, whose `Args:` describe `__call__`'s parameters. It holds no flags: its attributes are private state.
-
-    Raises:
-        KremyDefinitionError: As its members are refused; a public attribute (its own or a mixin's); a docstring on
-            `__call__`; an `Args:` entry naming no parameter of `__call__`.
-    """
-    refuse_command_attributes(cls)
-    layer = class_layer(cls)
-    collect_cls_members(cls, "command")
-    call = vars(cls).get("__call__") or next(vars(k)["__call__"] for k in cls.__mro__ if "__call__" in vars(k))
-    if not isinstance(call, FunctionType):
-        raise KremyDefinitionError(
-            f"{cls.__name__}.__call__ is no plain method, and a Command is run by it: def __call__(self, ...)"
-            )
-    if inspect.unwrap(call).__doc__:
-        raise KremyDefinitionError(
-            f"{cls.__name__}.__call__ has a docstring, and a Command's doc is its class's: move it there (its Args: "
-            "describe __call__'s parameters)"
-            )
-    if is_hidden(call):
-        raise KremyDefinitionError(
-            f"{cls.__name__}.__call__ is marked @hide, and a Command is hidden as a whole: put @hide on class "
-            f"{cls.__name__}"
-            )
-    hide_and_hide_flags_conflict_check(cls, cls.__name__, flags_of = call)
-    spec = get_method_spec(call, command_sequence = path)
-    doc = own_doc(cls)
-    docs = arg_docs_from_docstring(doc)
-    parameters = list(inspect.signature(call).parameters)[1:]
-    unknown = [entry for entry in docs if entry not in parameters]
-    if unknown:
-        raise KremyDefinitionError(
-            f"{cls.__name__}: its docstring's Args: names {unknown[0]}, and __call__ has no such parameter. Fix the "
-            "name, or remove the entry"
-            )
-    spec = replace(
-        spec,
-        positionals = tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.positionals),
-        flags = with_hidden_flags(
-            tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.flags),
-            spec.positionals,
-            hidden_flag_names(cls),
-            label = cls.__name__,
-            ),
-        doc = doc,
-        hidden = is_hidden(cls),
-        )
-    return _along_path(spec, (*above, layer))
-
-
 def _checked_name(cls: type, given: object) -> str | None:
     """
     A class's `name = ...` as given: text, or `None` for none.
@@ -226,9 +168,9 @@ def _checked_name(cls: type, given: object) -> str | None:
         )
 
 
-def class_command_name(cls: GroupClass | CommandClass) -> str:
+def class_command_name(cls: GroupClass) -> str:
     """
-    A group's or command class's name: its `name = ...`, else its class name in lower case (`DeployAll` is
+    A group's name: its `name = ...`, else its class name in lower case (`DeployAll` is
     `deployall`), read by the flags' rules (`command_key`).
 
     Raises:
@@ -260,8 +202,8 @@ def add_command_once(holder: type, owners: dict[str, str], name: str, what: str)
     """
     if name in owners:
         raise KremyDefinitionError(
-            f"{holder.__name__}: the command {name} is both {owners[name]} and {what}. Rename one of them (a group or "
-            "a Command class takes name = ...)"
+            f"{holder.__name__}: the command {name} is both {owners[name]} and {what}. Rename one of them (a group takes "
+            "name = ...)"
             )
     owners[name] = what
     return

@@ -1,5 +1,5 @@
 """
-Apps nested to any depth: a group lists the groups and command classes under it (`commands = [...]`), `Main`'s list
+Apps nested to any depth: a group lists the groups under it (`commands = [...]`), `Main`'s list
 holds the top; the generic is optional and only types `self.kremy` (`root`, and `parent`, the group above), and one that
 disagrees with where the class is placed is refused. Paths, help, problems and flags work at every level, up to the
 app's `depth` (3 unless `Main(..., depth = ...)` says, at most 8).
@@ -10,7 +10,7 @@ from typing import Any, Protocol
 import pytest
 from enforced import InvalidDataError
 
-from kremy import AppParent, BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag, hide, hide_flags
+from kremy import AppParent, BaseApp, CommandGroup, KremyDefinitionError, Main, flag, hide, hide_flags
 from kremy._app import Plugin, build_app_spec
 from kremy.testing import Runner
 
@@ -34,23 +34,18 @@ class Shop(BaseApp):
 
 
 ShopGroup = CommandGroup[Shop, AppParent]
-ShopCommand = Command[Shop, AppParent]
 
 
-class Promote(ShopGroup["Canary"], commands = [lambda: Step]):   # a factory: Step is defined below
+class Promote(ShopGroup["Canary"]):
     """Widen a canary."""
     step: int = flag(default = 5, doc = "Percent more at each step.")
 
-
-class Step(ShopCommand[Promote], name = "run"):
-    """Take the next step."""
-
-    def __call__(self, *, wait: bool = False) -> str:
-        promote = self.kremy.parent
-        canary = promote.kremy.parent
+    def run(self, *, wait: bool = False) -> str:
+        """Take the next step."""
+        canary = self.kremy.parent
         deploy = canary.kremy.parent
         return (
-            f"step {promote.step} of {canary.percent}% in {deploy.region} by {self.kremy.root.user} "
+            f"step {self.step} of {canary.percent}% in {deploy.region} by {self.kremy.root.user} "
             f"(verbose {self.kremy.verbose}, wait {wait})"
             )
 
@@ -70,20 +65,17 @@ class Canary(ShopGroup["Deploy"], commands = [Promote]):
         made.append("leave Canary")
 
 
-class Rollback(ShopCommand["Deploy"]):
-    """Put the previous release back."""
-
-    def __call__(self, steps: int = 1, /) -> str:
-        return f"rolled back {steps}"
-
-
-class Deploy(ShopGroup, commands = [Canary, Rollback]):
+class Deploy(ShopGroup, commands = [Canary]):
     """Put a release on the servers."""
     region: str = flag(default = "eu", doc = "Where to deploy.")
 
     def plan(self) -> str:
         """Show what a deploy would do."""
         return f"plan for {self.region}, parent {self.kremy.parent}"
+
+    def rollback(self, steps: int = 1, /) -> str:
+        """Put the previous release back."""
+        return f"rolled back {steps}"
 
     def __enter__(self) -> None:
         made.append("enter Deploy")
@@ -124,7 +116,7 @@ def _refused(app: Any, items: list[Any] | None = None, **options: Any) -> str:
 @pytest.mark.parametrize(("argv", "printed"), [
     ("status", "all good\n"),
     ("deploy plan", "plan for eu, parent None\n"),          # directly under the app: no parent
-    ("deploy rollback 2", "rolled back 2\n"),               # a Command class in a group
+    ("deploy rollback 2", "rolled back 2\n"),               # a group's method beside its nested group
     ("deploy canary start", "canary of 10% in eu\n"),
     ("deploy canary start --percent 20 --region us", "canary of 20% in us\n"),     # every level's flag, at the end
     ("deploy canary promote run", "step 5 of 10% in eu by ana (verbose 0, wait False)\n"),
@@ -156,8 +148,8 @@ def test_a_group_of_groups_lists_its_commands_and_groups() -> None:
         "",
         "Commands",
         "  plan        Show what a deploy would do.",
-        "  canary      Send a release to part of the servers first.",
         "  rollback    Put the previous release back.",
+        "  canary      Send a release to part of the servers first.",
         "",
         "Flags",
         "  --region  text  Where to deploy. (default: eu)",
@@ -270,7 +262,7 @@ def test_a_value_problem_of_a_nested_group_s_flag() -> None:
 
 def test_deeper_than_the_default_depth_is_refused_with_its_path() -> None:
     assert _refused(Shop, [Deploy]) == (
-        "Step is 4 levels below Shop (deploy canary promote run); the limit is 3: flatten it, or set "
+        "Promote.run is 4 levels below Shop (deploy canary promote run); the limit is 3: flatten it, or set "
         "Main(Shop, [...], depth = 4)"
         )
 
@@ -333,14 +325,10 @@ def test_depth_one_is_the_app_s_own_commands_only() -> None:
         def go(self) -> str:
             return "go"
 
-    class Make(Command):
-        def __call__(self) -> str:
-            return "made"
-
     class Group(CommandGroup):
         def run(self) -> None: ...
 
-    assert Runner(Main(Flat, [Make], depth = 1), program = "flat").invoke("make").stdout == "made\n"
+    assert Runner(Main(Flat, depth = 1), program = "flat").invoke("go").stdout == "go\n"
     assert _refused(Flat, [Group], depth = 1) == (
         "Group.run is 2 levels below Flat (group run); the limit is 1: flatten it, or set Main(Flat, [...], depth = 2)"
         )
@@ -369,14 +357,15 @@ def test_a_class_whose_generic_puts_it_under_a_group_is_refused_at_the_top() -> 
 
 
 def test_a_class_whose_generic_names_another_group_is_refused() -> None:
-    class Lost(ShopCommand[Deploy]):
-        def __call__(self) -> None: ...
+    class Lost(ShopGroup[Deploy]):
+        def go(self) -> None: ...
 
     class Elsewhere(ShopGroup, commands = [Lost]):
         def go(self) -> None: ...
 
     assert _refused(Shop, [Elsewhere]) == (
-        "Lost's generic puts it under Deploy, and it is in Elsewhere's commands: class Lost(Command[Shop, Elsewhere])"
+        "Lost's generic puts it under Deploy, and it is in Elsewhere's commands: "
+        "class Lost(CommandGroup[Shop, Elsewhere])"
         )
 
 
@@ -392,22 +381,12 @@ def test_a_class_listed_twice_is_refused() -> None:
     )
 
 
-def test_a_command_holds_no_other() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        class Leaf(Command, commands = [Db]):                       # pyright: ignore
-            def __call__(self) -> None: ...
-    assert str(caught.value) == (
-        "Leaf is a Command, which is one command and holds no other: remove commands = [...], or make Leaf a "
-        "CommandGroup"
-        )
-
-
 def test_commands_must_be_a_list() -> None:
     class Odd(CommandGroup, commands = Db):                         # type: ignore[arg-type]
         def go(self) -> None: ...
 
     assert _refused(Shop, [Odd]) == (
-        "Odd: commands = the class Db must list the groups and Command classes in it: "
+        "Odd: commands = the class Db must list the groups in it: "
         "class Odd(CommandGroup, commands = [Canary])"
         )
 
@@ -422,16 +401,15 @@ def test_an_item_of_commands_is_refused_as_an_item_of_main_s_list_is() -> None:
     assert _refused(Shop, [Odd]) == "Odd's commands, item 1: boom() raised RuntimeError: no config"
 
 
-def test_a_method_and_a_nested_class_of_one_name_are_refused() -> None:
-    class Start(Command):
-        def __call__(self) -> None: ...
+def test_a_method_and_a_nested_group_of_one_name_are_refused() -> None:
+    class Start(CommandGroup):
+        def now(self) -> None: ...
 
     class Odd(CommandGroup, commands = [Start]):
         def start(self) -> None: ...
 
     assert _refused(Shop, [Odd]) == (
-        "Odd: the command start is both Odd.start and the command Start. Rename one of them (a group or a Command "
-        "class takes name = ...)"
+        "Odd: the command start is both Odd.start and the group Start. Rename one of them (a group takes name = ...)"
         )
 
 
@@ -440,7 +418,7 @@ def test_a_group_of_groups_needs_no_method_but_an_empty_one_is_refused() -> None
         pass
 
     assert _refused(Shop, [Empty]) == (
-        "Empty has no commands: a group holds at least one (a public method, or a class in commands = [...])"
+        "Empty has no commands: a group holds at least one (a public method, or a group in commands = [...])"
         )
     assert list(build_app_spec(Shop, [Db]).commands) == ["status", "db"]
 
@@ -489,7 +467,8 @@ def test_a_plugin_that_lists_commands_is_disabled() -> None:
     spec = build_app_spec(Shop, [Db], plugins = [found])
     assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [(
         "deploy",
-        "Deploy has commands = [...], and a plugin is one group or one Command: its group can't hold others",
+        "Deploy has commands = [...], and a plugin is one group, holding none: remove commands = [...], and give "
+        "each group it listed an entry point of its own",
         )]
 
 
@@ -541,29 +520,16 @@ def test_a_generic_naming_the_app_as_the_parent_is_refused() -> None:
         )
 
 
-def test_a_generic_naming_a_command_as_the_parent_is_refused() -> None:
-    class Leaf(Command[Shop]):
-        def __call__(self) -> None: ...
-
-    class Odd(CommandGroup[Shop, Leaf]):
-        def go(self) -> None: ...
-
-    assert _refused(Shop, [Odd]) == (
-        "Odd's generic names Leaf as its parent, and Leaf is a Command, which holds no other: "
-        "class Odd(CommandGroup[Shop])"
-        )
-
-
 def test_a_protocol_parent_is_any_group_that_fits_it() -> None:
     class HasRegion(Protocol):
         region: str
 
-    class Fits(Command[Shop, HasRegion]):
-        def __call__(self) -> str:
+    class Fits(CommandGroup[Shop, HasRegion]):
+        def go(self) -> str:
             return self.kremy.parent.region
 
-    class Lacks(Command[Shop, HasRegion]):
-        def __call__(self) -> None: ...
+    class Lacks(CommandGroup[Shop, HasRegion]):
+        def go(self) -> None: ...
 
     class Here(CommandGroup, commands = [Fits]):
         region: str = "eu"
@@ -571,13 +537,13 @@ def test_a_protocol_parent_is_any_group_that_fits_it() -> None:
     class Bare(CommandGroup, commands = [Lacks]):
         def go(self) -> None: ...
 
-    assert Runner(Main(Shop, [Here]), program = "shop").invoke("here fits").stdout == "eu\n"
+    assert Runner(Main(Shop, [Here]), program = "shop").invoke("here fits go").stdout == "eu\n"
     assert _refused(Shop, [Bare]) == (
         "Lacks's generic names HasRegion as its parent, which needs region: Bare, the group it is in, doesn't have it"
         )
     assert _refused(Shop, [Fits]) == (
         "Fits's generic puts it under a group that fits HasRegion, and it is in Main's list, directly under the app: "
-        "list it in that group's commands = [...], or write class Fits(Command[Shop])"
+        "list it in that group's commands = [...], or write class Fits(CommandGroup[Shop])"
         )
 
 
@@ -585,14 +551,14 @@ def test_a_parent_placed_may_be_a_subclass_of_the_one_named() -> None:
     class Base(CommandGroup[Shop]):
         region: str = "eu"
 
-    class Leaf(Command[Shop, Base]):
-        def __call__(self) -> str:
+    class Leaf(CommandGroup[Shop, Base]):
+        def go(self) -> str:
             return self.kremy.parent.region
 
     class Derived(Base, commands = [Leaf]):
         pass
 
-    assert Runner(Main(Shop, [Derived]), program = "shop").invoke("derived leaf").stdout == "eu\n"
+    assert Runner(Main(Shop, [Derived]), program = "shop").invoke("derived leaf go").stdout == "eu\n"
 
 
 def test_a_generic_parent_that_can_t_be_read_is_refused() -> None:
@@ -645,12 +611,13 @@ def test_a_plugin_built_on_the_app_s_template_is_added() -> None:
 
 
 def test_a_plugin_whose_generic_names_a_group_is_disabled() -> None:
-    class Inside(ShopCommand[Deploy]):
-        def __call__(self) -> None: ...
+    class Inside(ShopGroup[Deploy]):
+        def go(self) -> None: ...
 
     spec = build_app_spec(Shop, [Db], plugins = [Plugin(name = "inside", distribution = "shop_in", loaded = Inside)])
     assert [plugin.reason for plugin in spec.broken] == [
-        "Inside's generic puts it under Deploy, and a plugin goes directly under the app: class Inside(Command[Shop])",
+        "Inside's generic puts it under Deploy, and a plugin goes directly under the app: "
+        "class Inside(CommandGroup[Shop])",
         ]
 
 
@@ -710,8 +677,8 @@ class Secret(CommandGroup):
         return "peeked"
 
 
-class Keeper(Command):
-    """A command class that opens and closes."""
+class Keeper(CommandGroup):
+    """A group that opens and closes."""
 
     def __enter__(self) -> None:
         made.append("enter Keeper")
@@ -719,7 +686,7 @@ class Keeper(Command):
     def __exit__(self, *exc: object) -> None:
         made.append("leave Keeper")
 
-    def __call__(self) -> str:
+    def run(self) -> str:
         made.append("run Keeper")
         return "kept"
 
@@ -745,9 +712,9 @@ def test_results_versions_and_hidden_things_at_depth(argv: str, printed: str) ->
     assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
 
 
-def test_a_command_class_at_depth_is_entered_after_its_groups() -> None:
+def test_a_nested_group_is_entered_around_its_command() -> None:
     made.clear()
-    assert deep.invoke("tools keeper").stdout == "kept\n"
+    assert deep.invoke("tools keeper run").stdout == "kept\n"
     assert made == ["enter Keeper", "run Keeper", "leave Keeper"]
 
 
@@ -760,7 +727,7 @@ def test_the_help_of_a_nested_group_lists_neither_a_hidden_group_nor_a_hidden_fl
         "",
         "Commands",
         "  report    Reports.",
-        "  keeper    A command class that opens and closes.",
+        "  keeper    A group that opens and closes.",
         "",
         "Global flags",
         "  --version    Print the version.",
@@ -769,20 +736,20 @@ def test_the_help_of_a_nested_group_lists_neither_a_hidden_group_nor_a_hidden_fl
 
 
 def test_a_command_or_a_flag_named_verbose_is_refused_at_any_depth() -> None:
-    class Verbose(Command):
-        def __call__(self) -> None: ...
+    class Inner(CommandGroup):
+        def verbose(self) -> None: ...
 
     class Loud(CommandGroup):
         def go(self, *, verbose: bool = False) -> None: ...
 
-    class Outer(CommandGroup, commands = [Verbose]):
+    class Outer(CommandGroup, commands = [Inner]):
         pass
 
     class Other(CommandGroup, commands = [Loud]):
         pass
 
     assert _refused(Shop, [Outer], verbosity = True) == (
-        "Verbose: a command named verbose clashes with --verbose, which kremy keeps for verbosity "
+        "Inner: a command named verbose clashes with --verbose, which kremy keeps for verbosity "
         "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
         )
     assert _refused(Shop, [Other], verbosity = True) == (

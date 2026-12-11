@@ -125,17 +125,13 @@ def owners_of(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
 def _own_entries(node: CommandSpec | GroupSpec) -> list[Flag | Positional]:
     """
     What a group or a command declares itself, typed by name: a group's attributes; a command's keyword-only
-    parameters, its positionals typed by name, and a command class's attributes.
+    parameters and its positionals typed by name.
     """
-    from .._classes import is_command_class
-
     if isinstance(node, GroupSpec):
         return [flag for flag in node.flags if flag.of_class is node.target]
-    inner = node.layers[-1].cls if node.layers else None
-    own_class = inner if inner is not None and is_command_class(inner) else None
     return [
         *(positional for positional in node.positionals if positional.form),
-        *(flag for flag in node.flags if flag.of_class is None or flag.of_class is own_class),
+        *(flag for flag in node.flags if flag.of_class is None),
         ]
 
 

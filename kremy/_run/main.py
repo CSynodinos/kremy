@@ -7,7 +7,7 @@ reads argv), and calling the result runs one command line: scan, bind, call, pri
 from .call import call
 from .program import program_name, program_word
 from .._values.bind import ValueProblems, bind_parameters, check_layer_defaults
-from .._classes import BaseApp, Command, CommandGroup
+from .._classes import BaseApp, CommandGroup
 from .._errors import Fail, UsageError
 from .._output.returns import check_return
 from .._scan import ScannedCommand, UsageProblem, plugin_on_path, scan_app, scan_commandspec
@@ -57,16 +57,16 @@ EXIT_INTERRUPTED: Final[int] = 130
 
 class Main:
     """
-    An app put together, ready to run: a function, or a `BaseApp` class with its groups and command classes.
+    An app put together, ready to run: a function, or a `BaseApp` class with its groups.
 
-    `cli = Main(greet)` or `cli = Main(App, [Deploy, Status, Build])` describes and checks everything, every default
+    `cli = Main(greet)` or `cli = Main(App, [Deploy, Status])` describes and checks everything, every default
     against its annotation included, so a mistake is found here, not when a user runs a command. Nothing reads argv
     while building. `cli()` reads `sys.argv[1:]` and exits with the code; `cli([...])` returns the code (tests).
 
     Args:
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
-        commands (list | None): For a class app, its `CommandGroup` and `Command` classes, or factories (callables
-            with no arguments) returning one, each called once. Refused with a function.
+        commands (list | None): For a class app, its `CommandGroup` classes, or factories (callables with no
+            arguments) returning one, each called once. Refused with a function.
         version (str | FromDistribution | None): The app's version (`"1.4.0"`, or `from_distribution("mycli")`):
             `--version` typed anywhere before `--` prints `mycli 1.4.0` and exits 0, and no flag may be typed
             `--version`. `None`: no `--version`.
@@ -124,16 +124,15 @@ class Main:
                 assert isinstance(scanning, AppSpec)
                 self._app = scanning
             return
-        if isinstance(app, type) and issubclass(app, (CommandGroup, Command)):
-            kind = "group" if issubclass(app, CommandGroup) else "Command class"
+        if isinstance(app, type) and issubclass(app, CommandGroup):
             raise KremyDefinitionError(
-                f"Main({app.__name__}): {app.__name__} is a {kind}, which goes in Main's list, under an app: "
+                f"Main({app.__name__}): {app.__name__} is a group, which goes in Main's list, under an app: "
                 f"Main(App, [{app.__name__}])"
                 )
         function = cast(Callable[..., object], app)
         if commands is not None:
             raise KremyDefinitionError(
-                f"Main({function_label(function)}, [...]): a list of groups and commands is for a class app; a "
+                f"Main({function_label(function)}, [...]): a list of groups is for a class app; a "
                 "function is a single command. Remove the list, or make the app a class"
                 )
         if depth is not None:
@@ -382,7 +381,7 @@ def run(
 
     Args:
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
-        commands (list | None): Groups and command classes, for a class app only.
+        commands (list | None): Groups, for a class app only.
         version (str | FromDistribution | None): The app's version, as for `Main`.
         verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, as for `Main`.
         depth (int | None): How many command words a command may be reached by, as for `Main`.

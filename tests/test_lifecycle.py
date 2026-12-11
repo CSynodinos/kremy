@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, Fail, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, Fail, KremyDefinitionError, Main, flag
 from kremy.testing import Runner
 
 
@@ -38,6 +38,10 @@ class Traced:
 class App(Traced, BaseApp):
     verbose: bool = flag(default = False)
 
+    def build(self) -> str:
+        events.append("build")
+        return "built"
+
 
 class Db(Traced, CommandGroup[App]):
     url: str = flag(default = "sqlite://")
@@ -62,13 +66,7 @@ class Db(Traced, CommandGroup[App]):
             yield row
 
 
-class Build(Traced, Command[App]):
-    def __call__(self) -> str:
-        events.append("build")
-        return "built"
-
-
-cli = Main(App, [Db, Build], version = "1.0")
+cli = Main(App, [Db], version = "1.0")
 
 
 def run(argv: list[str]) -> tuple[int, str, str]:
@@ -81,7 +79,7 @@ def test_entered_app_first_and_left_in_reverse() -> None:
     assert events == ["enter App", "enter Db (verbose=True)", "query", "exit Db", "exit App"]
     events.clear()
     assert run(["build"]) == (0, "built\n", "")
-    assert events == ["enter App", "enter Build", "build", "exit Build", "exit App"]
+    assert events == ["enter App", "build", "exit App"]                 # the app's own command: only the app
 
 
 def test_an_exception_passes_through_every_exit() -> None:

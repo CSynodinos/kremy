@@ -1,5 +1,5 @@
 """
-Putting a class app together: `Main(App, [Deploy, Status, Build])` described and checked before anything runs.
+Putting a class app together: `Main(App, [Deploy, Status])` described and checked before anything runs.
 
 `build_app_spec` follows `Main`'s documented order: the list is resolved (a factory called once), each class is
 checked by the rules of its kind and against where it is placed (and so is each class a group lists in its
@@ -8,12 +8,10 @@ unique along every path; then each plugin, on its own, disabled whole when it fa
 `KremyDefinitionError` that names what is refused and how to write it instead.
 """
 from .nodes import (
-    CommandClass,
     GroupClass,
     add_command_once,
     build_group_spec,
     class_command_name,
-    command_class,
     method_command,
     resolve_item_type,
     )
@@ -35,7 +33,7 @@ from .._spec import (
     is_hidden,
     word_is_displayed,
     )
-from .._classes import CommandGroup, commands_keyword, is_command_class, own_doc, plugins_keyword
+from .._classes import commands_keyword, own_doc, plugins_keyword
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import cast
@@ -56,7 +54,7 @@ class Plugin:
     Args:
         name (str): The entry point's name (`cache`).
         distribution (str): The distribution it comes from (`mycli_cache`), or empty when unknown.
-        loaded (object): What the entry point loaded: a `Command` or `CommandGroup` class, or a factory of either.
+        loaded (object): What the entry point loaded: a `CommandGroup` class, or a factory of one.
         version (str): The distribution's version (`0.3.1`), or empty when unknown: a message names it, so the user
             knows what to pin or uninstall.
         broken (str): Why it could not be loaded, or empty: the plugin is then disabled, and `loaded` is `None`.
@@ -95,8 +93,8 @@ def build_app_spec(
 
     Args:
         app (type): A `BaseApp` subclass.
-        items (Iterable[object] | None): `Main`'s list: `CommandGroup` and `Command` classes, or factories (callables
-            with no arguments) returning one, each called once.
+        items (Iterable[object] | None): `Main`'s list: `CommandGroup` classes, or factories (callables with no
+            arguments) returning one, each called once.
         plugins (Iterable[Plugin] | None): The plugins, loaded; `None` reads the entry points of the group the app
             names (`class App(BaseApp, plugins = "mycli")`: `mycli.plugins`), none when it names none.
         check_app (Callable[[LayerSpec], None] | None): What else the app's own class must pass, before any plugin is
@@ -183,8 +181,7 @@ def _build(
     for cls in placed:
         _run_build_step(cls, lambda: _note_placed(placing, cls, "Main's list"))
         name = _run_build_step(cls, lambda: class_command_name(cls))
-        kind = "group" if issubclass(cls, CommandGroup) else "command"
-        _run_build_step(cls, lambda: add_command_once(app, owners, name, f"the {kind} {cls.__name__}"))
+        _run_build_step(cls, lambda: add_command_once(app, owners, name, f"the group {cls.__name__}"))
         commands[name] = _build_node(
             placing = placing,
             cls = cls,
@@ -231,7 +228,7 @@ def _build(
             )
     if not commands and not broken:               # an app of plugins, all disabled, still shows its help and why
         raise KremyDefinitionError(
-            f"{app.__name__} has no commands: give it a public method, or put a group or a Command in Main's list"
+            f"{app.__name__} has no commands: give it a public method, or put a group in Main's list"
             )
 
     return AppSpec(
@@ -283,18 +280,18 @@ def _note_placed(placing: _Placing, cls: type, where: str) -> None:
 
 def _build_node(
     placing: _Placing,
-    cls: GroupClass | CommandClass,
+    cls: GroupClass,
     path: tuple[str, ...],
     above: tuple[LayerSpec, ...],
     parent: type | None,
-    ) -> CommandSpec | GroupSpec:
+    ) -> GroupSpec:
     """
-    A group or command class, checked by the rules of its kind and against where it is placed; a group with what it
-    lists, built the same way, at any depth (a class past the app's depth refused before anything under it is made).
+    A group, checked by the rules of a group and against where it is placed, with what it lists, built the same way, at
+    any depth (a group past the app's depth refused before anything under it is made).
 
     Args:
         placing (_Placing): What the tree shares.
-        cls (GroupClass | CommandClass): The class.
+        cls (GroupClass): The group.
         path (tuple[str, ...]): The words that reach it.
         above (tuple[LayerSpec, ...]): The layers above it: the app's, then each group's.
         parent (type | None): The group that lists it, or `None` at the top.
@@ -302,8 +299,6 @@ def _build_node(
     _run_build_step(cls, lambda: _refuse_too_deep(cls.__name__, path, placing.app, placing.depth))
     _run_build_step(cls, lambda: check_shadowed_builtins(cls))
     _run_build_step(cls, lambda: check_command_placement(cls, placing.app, parent, plugin = placing.plugin))
-    if not issubclass(cls, CommandGroup):
-        return _run_build_step(cls, lambda: command_class(cls, path, above))
 
     def nested(layers: tuple[LayerSpec, ...], owners: dict[str, str]) -> dict[str, CommandSpec | GroupSpec]:
         return _build_nested(placing = placing, group = cls, path = path, layers = layers, owners = owners)
@@ -344,7 +339,7 @@ def _build_nested(
         return {}
     if not isinstance(given, (list, tuple)):
         raise KremyDefinitionError(
-            f"{group.__name__}: commands = {describe_object(given)} must list the groups and Command classes in it: "
+            f"{group.__name__}: commands = {describe_object(given)} must list the groups in it: "
             f"class {group.__name__}(CommandGroup, commands = [Canary])"
             )
     nodes: dict[str, CommandSpec | GroupSpec] = {}
@@ -352,8 +347,7 @@ def _build_nested(
         cls = resolve_item_type(item, f"{group.__name__}'s commands, item {index}")
         _run_build_step(cls, lambda: _note_placed(placing, cls, f"{group.__name__}'s commands"))
         name = _run_build_step(cls, lambda: class_command_name(cls))
-        kind = "group" if issubclass(cls, CommandGroup) else "command"
-        add_command_once(group, owners, name, f"the {kind} {cls.__name__}")
+        add_command_once(group, owners, name, f"the group {cls.__name__}")
         nodes[name] = _build_node(
             placing = placing,
             cls = cls,
@@ -376,9 +370,7 @@ def _check_depth(command: CommandSpec, app: type, depth: int) -> None:
     Raises:
         KremyDefinitionError: Naming the command, its path and the fix.
     """
-    inner = command.layers[-1].cls
-    label = inner.__name__ if is_command_class(inner) else function_label(command.target)
-    _refuse_too_deep(label, command.command_sequence, app, depth)
+    _refuse_too_deep(function_label(command.target), command.command_sequence, app, depth)
     return
 
 
@@ -387,7 +379,7 @@ def _refuse_too_deep(label: str, path: tuple[str, ...], app: type, depth: int) -
     Refuse what is reached by more command words than `depth`.
 
     Args:
-        label (str): How a message names it (`Step`, `Canary.start`).
+        label (str): How a message names it (`Promote`, `Canary.start`).
         path (tuple[str, ...]): The words that reach it.
         app (type): The app.
         depth (int): The most command words allowed.
@@ -431,13 +423,12 @@ def _add_plugin(
     cls = resolve_item_type(plugin.loaded, plugin.label)
     if commands_keyword(cls) is not None:
         raise KremyDefinitionError(
-            f"{plugin.label}: {cls.__name__} has commands = [...], and a plugin is one group or one Command: its "
-            "group can't hold others"
+            f"{plugin.label}: {cls.__name__} has commands = [...], and a plugin is one group, holding none: remove "
+            "commands = [...], and give each group it listed an entry point of its own"
             )
     name = _run_build_step(cls, lambda: class_command_name(cls))
-    kind = "group" if issubclass(cls, CommandGroup) else "command"
     taken = dict(owners)
-    _run_build_step(cls, lambda: add_command_once(app, taken, name, plugin.label or f"the {kind} {cls.__name__}"))
+    _run_build_step(cls, lambda: add_command_once(app, taken, name, plugin.label or f"the group {cls.__name__}"))
     #* Its own tree, which knows where the app's classes are: kept only when the plugin is.
     own = replace(placing, seen = dict(placing.seen), distribution = plugin.distribution, plugin = True)
     _run_build_step(cls, lambda: _note_placed(own, cls, plugin.label))

@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag, flags
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
 from kremy._app import build_app_spec, flag_fields
 from kremy._spec import UNANNOTATED
 from kremy.testing import Runner
@@ -172,7 +172,7 @@ def test_a_mixin_declared_before_its_type_is_read_when_mixed_in() -> None:
 
 def _refused(source: str) -> KremyDefinitionError:
     namespace: dict[str, Any] = {
-        "flags": flags, "flag": flag, "BaseApp": BaseApp, "Command": Command, "CommandGroup": CommandGroup,
+        "flags": flags, "flag": flag, "BaseApp": BaseApp, "CommandGroup": CommandGroup,
         "Annotated": Annotated, "Retries": Retries,
         }
     with pytest.raises(KremyDefinitionError) as caught:
@@ -245,18 +245,6 @@ def test_flags_above_something_that_is_no_class() -> None:
 def test_flag_given_anything_else_by_place_is_a_type_error() -> None:
     with pytest.raises(TypeError, match = "flag\\(\\) takes every argument by keyword"):
         flag(False)                                             # type: ignore[call-overload]
-
-
-def test_a_flags_class_on_a_command_is_refused_as_any_mixin_of_flags() -> None:
-    class Build(Retries, Command[App]):
-        def __call__(self) -> None: ...
-
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(App, [Build])
-    assert str(caught.value) == (
-        "Build.retries is a flag of Retries, and a Command takes no flags as attributes: its inputs are __call__'s "
-        "parameters (def __call__(self, ..., *, retries: int = 0)). Mix Retries into the app or a group instead"
-        )
 
 
 # ── the seam every kind of flag set is read through ──────────────────────────

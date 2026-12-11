@@ -8,22 +8,16 @@ from typing import Any
 import pytest
 from enforced import InvalidDataError
 
-from kremy import BaseApp, Command, CommandGroup, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import build_app_spec
 from kremy._spec import REQUIRED, CommandSpec, GroupSpec
 from app_cases import App, Deploy, Status, Clean, refused
 
 
-class Build(Command[App], name = "make"):
-    """
-    Build the site.
+class Build(CommandGroup[App], name = "make"):
+    """Build things."""
 
-    Args:
-        target: Where the site is written.
-        fast: Skip the images.
-    """
-
-    def __call__(self, target: str = "site", /, *, fast: bool = False) -> None: ...
+    def site(self, target: str = "site", /, *, fast: bool = False) -> None: ...
 
 
 def test_the_tree() -> None:
@@ -52,17 +46,6 @@ def test_a_command_holds_every_flag_of_its_path_its_own_first() -> None:
         ("--verbose", "App", App),
         ]
     assert [layer.cls for layer in run.layers] == [App, Deploy]
-
-
-def test_a_command_class() -> None:
-    make = build_app_spec(App, [Build]).commands["make"]
-    assert isinstance(make, CommandSpec)
-    assert [p.name for p in make.positionals] == ["target"]
-    #* Its flags are __call__'s (of no class), then the app's.
-    assert [(flag.form, flag.of_class) for flag in make.flags] == [("--fast", None), ("--verbose", App)]
-    #* Every doc from the class's docstring: its Args: describe __call__'s parameters.
-    assert (make.positionals[0].doc, make.flags[0].doc) == ("Where the site is written.", "Skip the images.")
-    assert make.doc.startswith("Build the site.")
 
 
 def test_names_by_the_flags_rules() -> None:
@@ -108,16 +91,18 @@ def test_an_item_refused() -> None:
         raise ValueError("no token")
 
     assert refused(App, [Other]) == (
-        "Main's list, item 1: Other is a BaseApp, and the app is Main's first argument. The list takes groups and "
-        "Command classes"
+        "Main's list, item 1: Other is a BaseApp, and an app is Main's first argument, never a group: Main(Other), "
+        "or remove it from here"
         )
-    assert refused(App, [Deploy, Plain]) == "Main's list, item 2: the class Plain is neither a CommandGroup nor a Command"
+    assert refused(App, [Deploy, Plain]) == (
+        "Main's list, item 2: the class Plain is no CommandGroup: derive it from one (class Plain(CommandGroup)), or "
+        "remove it from here"
+        )
     assert refused(App, [3]) == (
-        "Main's list, item 1 is an object of type int: give a CommandGroup or Command class, or a function that "
-        "returns one"
+        "Main's list, item 1 is an object of type int: give a CommandGroup, or a function that returns one"
         )
     assert refused(App, [make]) == (
-        "Main's list, item 1: make() returned an object of type int, which is neither a CommandGroup nor a Command "
+        "Main's list, item 1: make() returned an object of type int, which is no CommandGroup: return a CommandGroup "
         "class"
         )
     assert refused(App, [boom]) == "Main's list, item 1: boom() raised ValueError: no token"
@@ -139,15 +124,15 @@ def test_a_factory_s_class_is_checked_as_any() -> None:
     class Broken(CommandGroup[App]):
         def __call__(self) -> None: ...
 
-    assert refused(App, [lambda: Broken]).startswith("Broken has __call__")
+    assert refused(App, [lambda: Broken]) == (
+        "Broken has __call__, and a group is never run itself: every command is a method. Name it as one "
+        "(def run(self, ...))"
+        )
 
 
-def test_main_refuses_a_group_or_command_as_the_app() -> None:
+def test_main_refuses_a_group_as_the_app() -> None:
     assert refused(Deploy) == (
         "Main(Deploy): Deploy is a group, which goes in Main's list, under an app: Main(App, [Deploy])"
-        )
-    assert refused(Build) == (
-        "Main(Build): Build is a Command class, which goes in Main's list, under an app: Main(App, [Build])"
         )
 
 
@@ -172,7 +157,7 @@ def test_a_name_taken_twice() -> None:
 
         def go_(self) -> None: ...
 
-    note = "Rename one of them (a group or a Command class takes name = ...)"
+    note = "Rename one of them (a group takes name = ...)"
     assert refused(App, [Deploy, Twin]) == f"App: the command deploy is both the group Deploy and the group Twin. {note}"
     assert refused(App, [VersionGroup]) == f"App: the command version is both App.version and the group VersionGroup. {note}"
     assert refused(App, [Twice]) == f"Twice: the command go is both Twice.go and Twice.go_. {note}"

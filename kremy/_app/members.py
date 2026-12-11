@@ -1,14 +1,13 @@
 """
-A class's members, by the rules of its kind (app, group, command): its public methods are its commands, its private
+A class's members, by the rules of its kind (app, group): its public methods are its commands, its private
 ones' names are kept, and anything else public that is no flag is refused, with the fix.
 """
-from .flag_fields import field_default
-from .._classes import BaseApp, Command, CommandContainer, CommandGroup, KremyBase
-from .._spec import REQUIRED, KremyDefinitionError, annotation_name, hidden_flag_names, is_hidden
+from .._classes import BaseApp, CommandGroup, KremyBase
+from .._spec import KremyDefinitionError, hidden_flag_names, is_hidden
 from collections.abc import Callable
-from dataclasses import Field, fields
+from dataclasses import Field
 from types import FunctionType
-from typing import Any, Final, Literal, cast, get_type_hints
+from typing import Final, Literal
 import inspect
 import re
 import sys
@@ -18,12 +17,11 @@ __all__ = [
     "check_shadowed_builtins",
     "ClassKind",
     "collect_cls_members",
-    "refuse_command_attributes",
     ]
 
 
 #* What a class is to the rules of its members.
-type ClassKind = Literal["app", "group", "command"]
+type ClassKind = Literal["app", "group"]
 
 
 def check_shadowed_builtins(cls: type) -> None:
@@ -85,7 +83,7 @@ def _shadowing_in(owner: type | Callable[..., object], shadowing: list[str]) -> 
 
 
 #* kremy's own bases: their members are never an app's (the `kremy` property among them).
-_KREMY_BASES: Final = frozenset({*KremyBase.__mro__, BaseApp, CommandContainer, CommandGroup, Command})
+_KREMY_BASES: Final = frozenset({*KremyBase.__mro__, BaseApp, CommandGroup})
 
 
 def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, FunctionType]], frozenset[str]]:
@@ -94,9 +92,9 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
     names, every other member checked against the rules of its kind.
 
     Raises:
-        KremyDefinitionError: `kremy` used as a name; `__call__` on an app or a group, or none on a Command; a public
-            method on a Command; a public staticmethod, classmethod or property; a group or command class inside a
-            class; a public class attribute without an annotation; a name with `__`.
+        KremyDefinitionError: `kremy` used as a name; `__call__` on an app or a group; a public staticmethod,
+            classmethod or property; an app or a group inside a class; a public class attribute without an annotation;
+            a name with `__`.
     """
     members: dict[str, object] = {}
     for klass in reversed(cls.__mro__):
@@ -111,12 +109,10 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
         if name == "kremy":
             raise KremyDefinitionError(f"{label}.kremy: kremy is the library's (self.kremy.root is the app); rename it")
         if name == "__call__":
-            if kind == "command":
-                continue
             what = "an app" if kind == "app" else "a group"
             raise KremyDefinitionError(
-                f"{label} has __call__, and {what} is never run itself. Name the command as a method "
-                f"(def run(self, ...)), or make {label} a Command"
+                f"{label} has __call__, and {what} is never run itself: every command is a method. Name it as "
+                "one (def run(self, ...))"
                 )
         if name in annotated or (name.startswith("__") and name.endswith("__")):
             continue
@@ -131,13 +127,11 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[tuple[str, Fun
             continue
         if "__" in name:
             raise KremyDefinitionError(f"{label}.{name} has a double underscore. Use one: {re.sub(r'_{2,}', '_', name)}")
-        if isinstance(value, FunctionType) and kind != "command":
+        if isinstance(value, FunctionType):
             methods.append((name, value))
             continue
         _refuse_member(cls, name, value, kind = kind)
 
-    if kind == "command" and "__call__" not in members:
-        raise KremyDefinitionError(f"{label} has no __call__, and a Command is run by it: def __call__(self, ...)")
     _check_context_pairs(label, members)
 
     return methods, frozenset(private)
@@ -172,16 +166,11 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
     A public member that is neither a flag nor a command: refused, with the fix; a plain class inside is let be.
 
     Raises:
-        KremyDefinitionError: A public method on a Command; a staticmethod, classmethod or property; a group or
-            command class inside a class; a flag of a mixin that isn't a dataclass; an attribute with no annotation.
+        KremyDefinitionError: A staticmethod, classmethod or property; an app or a group inside a class; a flag of a
+            mixin that isn't a dataclass; an attribute with no annotation.
     """
     label = cls.__name__
     match value:
-        case FunctionType():
-            raise KremyDefinitionError(
-                f"{label}.{name} is a public method, and a Command is one command: its __call__. Make it "
-                f"private (_{name}), or make {label} a CommandGroup"
-                )
         case staticmethod() | classmethod():
             decorator = "staticmethod" if isinstance(value, staticmethod) else "classmethod"
             raise KremyDefinitionError(
@@ -194,17 +183,15 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
                 f"(_{name}), or a method"
                 )
         case type():
-            # Nested CLI classes are not valid member declarations. Define a BaseApp, CommandGroup,
-            # or Command beside the enclosing class, then register it in the appropriate location:
-            # the app's member list, the group's commands list, or the command-bearing app/group list.
-            # This keeps the command tree explicit and prevents an inner class from being hidden in
-            # an implementation that the CLI member discovery logic cannot traverse reliably.
-            if issubclass(value, (BaseApp, CommandGroup, Command)):
-                location_record = {
-                    "app": "Main's list",
-                    "group": f"{label}'s commands = [...]",
-                    "command": "Main's list or a group's commands = [...]",
-                    }[kind]
+            #* A class inside a class is never read as part of the tree: it is defined beside it and listed, so the
+            #* tree is said in one way (Main's list, a group's commands = [...]).
+            if issubclass(value, BaseApp):
+                raise KremyDefinitionError(
+                    f"{label}.{name} is an app inside {label}, and an app is never inside another class: define it "
+                    f"beside {label}, and run it with Main({name})"
+                    )
+            if issubclass(value, CommandGroup):
+                location_record = "Main's list" if kind == "app" else f"{label}'s commands = [...]"
                 raise KremyDefinitionError(
                     f"{label}.{name} is a class inside {label}: define it beside {label}, and list it in {location_record}"
                     )
@@ -212,18 +199,6 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
             #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass
             #* bases, so it never became one of this class's flags.
             owner = next(klass for klass in cls.__mro__ if name in vars(klass))
-            if kind == "command":
-                annotation = inspect.get_annotations(owner).get(name)
-                default = field_default(cast("Field[object]", value))
-                refusal = _attribute_on_command(
-                    cls = cls,
-                    name = name,
-                    owner = owner,
-                    annotation = annotation,
-                    default = default,
-                    )
-                refusal.about = owner
-                raise refusal
             refusal = KremyDefinitionError(
                 f"{label}.{name} is a flag of {owner.__name__}, a mixin that isn't a dataclass, so {label} can't "
                 f"take its flags. Write @flags above class {owner.__name__}"
@@ -231,76 +206,7 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
             refusal.about = owner                   # its line: where the fix goes
             raise refusal
         case _:
-            if kind == "command":
-                raise _attribute_on_command(
-                    cls = cls,
-                    name = name,
-                    owner = cls,
-                    annotation = type(value),
-                    default = value,
-                    )
             raise KremyDefinitionError(
                 f"{label}.{name} has no annotation, and a flag must say its type: "
                 f"{name}: {type(value).__name__} = {value!r} (or _{name}, if it is no flag)"
                 )
-
-
-def _attribute_on_command(
-    cls: type,
-    name: str,
-    owner: type,
-    annotation: object,
-    default: object,
-    ) -> KremyDefinitionError:
-    """
-    The refusal of a public attribute on a `Command`, its own or a mixin's: a `Command` takes its inputs in
-    `__call__`, so the fix is the parameter it becomes there; a mixin's belongs on the app or a group.
-    """
-    typed = f": {annotation_name(annotation)}" if annotation is not None else ""
-    given = "" if default is REQUIRED else f" = {default!r}"
-    parameter = f"def __call__(self, ..., *, {name}{typed}{given})"
-    if owner is cls:
-        return KremyDefinitionError(
-            f"{cls.__name__}.{name} is an attribute, and a Command takes its inputs in __call__: {parameter}. Or make "
-            f"it private (_{name})"
-            )
-    return KremyDefinitionError(
-        f"{cls.__name__}.{name} is a flag of {owner.__name__}, and a Command takes no flags as attributes: its inputs "
-        f"are __call__'s parameters ({parameter}). Mix {owner.__name__} into the app or a group instead"
-        )
-
-
-def refuse_command_attributes(cls: type) -> None:
-    """
-    Refuse a public annotated attribute on a `Command`, its own or a mixin's: a `Command` takes its inputs in
-    `__call__`, so no inherited field can change what a word on the command line means.
-
-    Raises:
-        KremyDefinitionError: The first one, about its class (a mixin's line, for a mixin's).
-    """
-    hints = _hints_or_none(cls)
-    for found in fields(cls):
-        if found.name.startswith("_"):
-            continue
-        owner = next(
-            (klass for klass in cls.__mro__ if found.name in inspect.get_annotations(klass)),
-            cls,
-            )
-        refusal = _attribute_on_command(
-            cls = cls,
-            name = found.name,
-            owner = owner,
-            annotation = hints.get(found.name),
-            default = field_default(found),
-            )
-        refusal.about = owner
-        raise refusal
-    return
-
-
-def _hints_or_none(cls: type) -> dict[str, Any]:
-    """A class's annotations, resolved; none when one can't be (the class's own checks say so after)."""
-    try:
-        return get_type_hints(cls, include_extras = True)
-    except NameError:
-        return {}

@@ -145,7 +145,7 @@ def check_node_verbosity_free(name: str, node: CommandSpec | GroupSpec) -> None:
     """
     _check_group_names(name, node)
     for command in (every_command(node.commands) if isinstance(node, GroupSpec) else (node,)):
-        #* Named by the class that declares it: a group's command by the group, a Command class by itself.
+        #* Named by the class that declares it: a group's command by the group.
         owner = command.layers[-1].cls.__name__
         if command.command_sequence[-1:] == ("verbose",):
             raise KremyDefinitionError(

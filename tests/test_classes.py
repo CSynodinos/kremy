@@ -1,5 +1,5 @@
 """
-The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup`, `Command`.
+The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup`.
 """
 from collections.abc import Callable
 from dataclasses import fields
@@ -13,7 +13,7 @@ import sys
 import pytest
 from enforced import InvalidDataError
 
-from kremy import AppParent, BaseApp, Command, CommandGroup, KremyDefinitionError, flag
+from kremy import AppParent, BaseApp, CommandGroup, KremyDefinitionError, flag
 from kremy._classes import FLAG_DOC, attach, class_name_keyword, declared_generic
 
 
@@ -37,8 +37,12 @@ class Later(CommandGroup["App"], name = "later"):
     pass
 
 
-class Build(Command[App], name = "make"):
-    def __call__(self, *, fast: bool = False) -> None: ...
+class Build(CommandGroup[App], name = "make"):
+    def site(self, *, fast: bool = False) -> None: ...
+
+
+class Canary(CommandGroup[App, Deploy]):
+    def start(self) -> None: ...
 
 
 # ── flag() ───────────────────────────────────────────────────────────────────────────────────
@@ -109,7 +113,6 @@ def test_a_command_method_is_checked_when_python_calls_it() -> None:
         "coerce",
         "X: coerce is not a class keyword of CommandGroup; it takes name = ... and commands = [...]",
         ),
-    (Command[App], "deep", "X: deep is not a class keyword of Command; it takes name = ..."),
     ])
 def test_a_class_keyword_kremy_doesnt_take_is_refused(base: type, keyword: str, message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:
@@ -142,9 +145,9 @@ def test_kremy_parent_is_none_directly_under_the_app() -> None:
 
 
 def test_kremy_parent_is_the_group_above() -> None:
-    app, deploy, build = App(token = "t"), Deploy(), Build()
-    attach(build, app, deploy)
-    assert (build.kremy.root, build.kremy.parent) == (app, deploy)
+    app, deploy, canary = App(token = "t"), Deploy(), Canary()
+    attach(canary, app, deploy)
+    assert (canary.kremy.root, canary.kremy.parent) == (app, deploy)
 
 
 @pytest.mark.parametrize(("make", "name"), [(lambda: Deploy(), "Deploy"), (lambda: App(token = "t"), "App")])
@@ -171,7 +174,7 @@ def test_the_declared_generic_as_written() -> None:
         pass
 
     assert declared_generic(Deploy) == (App, None)                  # the app only: directly under it
-    assert declared_generic(Build) == (App, None)
+    assert declared_generic(Canary) == (App, Deploy)
     assert declared_generic(Later) in (("App", None), (ForwardRef("App"), None))
     assert declared_generic(Child) == (App, None)                   # through its base
     assert declared_generic(Under) == (App, Deploy)

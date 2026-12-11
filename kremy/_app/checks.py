@@ -1,10 +1,10 @@
 """
-What holds across the app's classes: a group's or command class's generic agrees with where it is placed (its root the
+What holds across the app's classes: a group's generic agrees with where it is placed (its root the
 app, or a `Protocol` the app fits; its parent the group above), and every name typed after a command means one thing
 along its path.
 """
-from .nodes import CommandClass, GroupClass
-from .._classes import CommandGroup, declared_generic, is_command_class
+from .nodes import GroupClass
+from .._classes import declared_generic
 from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label
 from typing import Any, ForwardRef, Protocol
 import inspect
@@ -17,16 +17,17 @@ __all__ = [
     ]
 
 
-def check_command_placement(cls: GroupClass | CommandClass, app: type, parent: type | None, *, plugin: bool = False) -> None:
+def check_command_placement(cls: GroupClass, app: type, parent: type | None, *, plugin: bool = False) -> None:
     """
-    A group's or command class's generic, against where it is placed: the root it names is the app (a class the app
+    A group's generic, against where it is placed: the root it names is the app (a class the app
     is or derives from, or a `Protocol` whose members the app has, read with `get_protocol_members`: no
     `@runtime_checkable` needed), and the parent it names the group it is in (`None`, the default, is directly under
-    the app; `Any` says nothing of it: directly under the app or in any group). A name written as text (`CommandGroup["App"]`) is resolved where the class is defined. A class with no
-    generic says nothing, and is placed where it is listed.
+    the app; `Any` says nothing of it: directly under the app or in any group). A name written as text
+    (`CommandGroup["App"]`) is resolved where the class is defined. A class with no generic says nothing, and is placed
+    where it is listed.
 
     Args:
-        cls (GroupClass | CommandClass): The class.
+        cls (GroupClass): The group.
         app (type): The app.
         parent (type | None): The group whose `commands = [...]` lists it, or `None` for `Main`'s list.
         plugin (bool): It is a plugin, which goes directly under the app.
@@ -39,9 +40,8 @@ def check_command_placement(cls: GroupClass | CommandClass, app: type, parent: t
     if generic is None:
         return
     root, named_parent = (_resolved(cls, written) for written in generic)
-    kind = "CommandGroup" if issubclass(cls, CommandGroup) else "Command"
     where = f", {parent.__name__}" if parent is not None else ""
-    fix = f"class {cls.__name__}({kind}[{app.__name__}{where}])"
+    fix = f"class {cls.__name__}(CommandGroup[{app.__name__}{where}])"
     if root is not None:
         _check_root(cls, root, app, fix)
     if named_parent is Any:
@@ -60,10 +60,6 @@ def check_command_placement(cls: GroupClass | CommandClass, app: type, parent: t
         raise KremyDefinitionError(
             f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
             f"none: {fix}"
-            )
-    if not _is_protocol(named_parent) and is_command_class(named_parent):
-        raise KremyDefinitionError(
-            f"{name}'s generic names {named} as its parent, and {named} is a Command, which holds no other: {fix}"
             )
     if plugin:
         raise KremyDefinitionError(

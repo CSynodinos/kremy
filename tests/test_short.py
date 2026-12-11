@@ -239,28 +239,25 @@ def test_a_command_s_short_name_clashes_with_its_groups_one_letter_flag() -> Non
     assert refused(lambda: Main(Global, [Tidy])) == "-z is declared by Tidy and by Tidy.run. Rename one of them"
 
 
-def test_a_command_class_s_short_name_clashes_with_the_apps() -> None:
-    from kremy import Command
-
-    class Build(Command[Global]):
-        def __call__(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
+def test_a_group_method_s_short_name_clashes_with_the_apps() -> None:
+    class Build(CommandGroup[Global]):
+        def site(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
     assert refused(lambda: Main(Global, [Build])) == (
-        "-q is declared by Global and by Build.__call__. Rename one of them"
+        "-q is declared by Global and by Build.site. Rename one of them"
         )
 
 
 def test_a_plugin_s_short_name_clashes_with_the_apps() -> None:
-    from kremy import Command
     from kremy._app import Plugin, build_app_spec
 
-    class Build(Command[Global]):
-        def __call__(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
+    class Build(CommandGroup[Global]):
+        def site(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
     spec = build_app_spec(Global, plugins = [Plugin(name = "build", distribution = "mycli_build", loaded = Build)])
     assert list(spec.commands) == ["ping"]
     assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [
-        ("build", '-q is declared by Global and by Build.__call__. Rename one of them'),
+        ("build", '-q is declared by Global and by Build.site. Rename one of them'),
         ]
 
 

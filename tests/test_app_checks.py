@@ -6,7 +6,7 @@ from typing import Protocol, runtime_checkable
 
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
 from kremy._app import build_app_spec
 from app_cases import App, Deploy, Status, Clean, refused
 
@@ -36,8 +36,8 @@ def test_the_parent_checked_against_the_app() -> None:
     class Lost(CommandGroup["Nope"]):              # type: ignore[name-defined]  # noqa: F821
         def go(self) -> None: ...
 
-    class Missing(Command[Needs]):                  # type: ignore[type-var]
-        def __call__(self) -> None: ...
+    class Missing(CommandGroup[Needs]):             # type: ignore[type-var]
+        def go(self) -> None: ...
 
     assert refused(App, [Elsewhere]) == (
         "Elsewhere's generic names Other as its app, and the app is App: class Elsewhere(CommandGroup[App])"
@@ -95,13 +95,9 @@ def test_a_clash_along_a_path_names_both_owners() -> None:
     class Named(CommandGroup[App]):
         def go(self, verbose: str) -> None: ...
 
-    class Fast(Command[App]):
-        def __call__(self, *, verbose: bool = False) -> None: ...
-
     assert refused(App, [Loud]) == "--verbose is declared by App and by Loud. Rename one of them"
     assert refused(App, [Region]) == "--region is declared by Region and by Region.go. Rename one of them"
     assert refused(App, [Named]) == "--verbose is declared by App and by Named.go. Rename one of them"
-    assert refused(App, [Fast]) == "--verbose is declared by App and by Fast.__call__. Rename one of them"
 
 
 def test_siblings_may_share_a_flag() -> None:

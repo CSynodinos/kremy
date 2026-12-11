@@ -1,5 +1,5 @@
 """
-`kremy._app.members`: each kind's rules (app, group, command): its members, its flags, mixins, a member named like a
+`kremy._app.members`: each kind's rules (app, group): its members, its flags, mixins, a member named like a
 builtin.
 """
 from collections.abc import Callable
@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._app import build_app_spec
 from kremy._spec import CommandSpec, GroupSpec
 from app_cases import App, Deploy, refused
@@ -31,124 +31,12 @@ def _group_with(**members: object) -> type:
 
 def test_call_on_an_app_or_a_group() -> None:
     assert refused(_app_with(__call__ = lambda self: None)) == (
-        "A has __call__, and an app is never run itself. Name the command as a method (def run(self, ...)), or "
-        "make A a Command"
+        "A has __call__, and an app is never run itself: every command is a method. Name it as one "
+        "(def run(self, ...))"
         )
     assert refused(App, [_group_with(__call__ = lambda self: None)]) == (
-        "G has __call__, and a group is never run itself. Name the command as a method (def run(self, ...)), or "
-        "make G a Command"
-        )
-
-
-def test_a_command_class_is_one_command() -> None:
-    class B(Command[App]):
-        def __call__(self) -> None: ...
-
-        def render(self) -> None: ...
-
-    class NoCall(Command[App]):
-        pass
-
-    assert refused(App, [B]) == (
-        "B.render is a public method, and a Command is one command: its __call__. Make it private (_render), or "
-        "make B a CommandGroup"
-        )
-    assert refused(App, [NoCall]) == "NoCall has no __call__, and a Command is run by it: def __call__(self, ...)"
-
-
-def test_a_command_takes_its_inputs_in_call() -> None:
-    #* Read as a function's: a keyword-only flag, a plain switch, a value flag; private state and steps allowed.
-    class Pipeline(Command[App]):
-        _seen: list[str] = field(default_factory = list[str])
-
-        def __call__(self, tag: str, loud: bool = False, *, level: int = 3) -> None:
-            self._step(tag)
-
-        def _step(self, tag: str) -> None:
-            self._seen.append(tag)
-
-    pipeline = build_app_spec(App, [Pipeline]).commands["pipeline"]
-    assert isinstance(pipeline, CommandSpec)
-    assert [p.name for p in pipeline.positionals] == ["tag"]
-    assert [(flag.form, flag.kind) for flag in pipeline.flags] == [("--loud", "switch"), ("--level", "value"), ("--verbose", "switch")]
-
-
-@dataclass(kw_only = True)
-class Retries:
-    retries: int = flag(default = 0)
-
-
-class Timeouts:
-    timeout: int = flag(default = 5)
-
-
-def test_a_command_takes_no_attribute() -> None:
-    class Jobs(Command[App]):
-        jobs: int = flag(default = 1)
-
-        def __call__(self) -> None: ...
-
-    class Target(Command[App]):
-        target: str = flag()
-
-        def __call__(self) -> None: ...
-
-    class Plain(Command[App]):
-        level = 3
-
-        def __call__(self) -> None: ...
-
-    class Mixed(Retries, Command[App]):
-        def __call__(self) -> None: ...
-
-    class Unmade(Timeouts, Command[App]):
-        def __call__(self) -> None: ...
-
-    assert refused(App, [Jobs]) == (
-        "Jobs.jobs is an attribute, and a Command takes its inputs in __call__: def __call__(self, ..., *, jobs: int = "
-        "1). Or make it private (_jobs)"
-        )
-    assert refused(App, [Target]) == (
-        "Target.target is an attribute, and a Command takes its inputs in __call__: def __call__(self, ..., *, "
-        "target: str). Or make it private (_target)"
-        )
-    assert refused(App, [Plain]) == (
-        "Plain.level is an attribute, and a Command takes its inputs in __call__: def __call__(self, ..., *, level: "
-        "int = 3). Or make it private (_level)"
-        )
-    #* A mixin of flags, a dataclass or not: refused, about the mixin, which belongs on the app or a group.
-    for command, mixin, name, typed in ((Mixed, Retries, "retries", ": int = 0"), (Unmade, Timeouts, "timeout", ": int = 5")):
-        with pytest.raises(KremyDefinitionError) as caught:
-            build_app_spec(App, [command])
-        assert str(caught.value) == (
-            f"{command.__name__}.{name} is a flag of {mixin.__name__}, and a Command takes no flags as attributes: its "
-            f"inputs are __call__'s parameters (def __call__(self, ..., *, {name}{typed})). Mix {mixin.__name__} into "
-            "the app or a group instead"
-            )
-        assert caught.value.about is mixin
-
-
-def test_a_command_s_doc_is_its_class_s() -> None:
-    class Documented(Command[App]):
-        def __call__(self, tag: str, /) -> None:
-            """Deploy it."""
-
-    class Typo(Command[App]):
-        """
-        Deploy.
-
-        Args:
-            tga: The release.
-        """
-
-        def __call__(self, tag: str, /) -> None: ...
-
-    assert refused(App, [Documented]) == (
-        "Documented.__call__ has a docstring, and a Command's doc is its class's: move it there (its Args: describe "
-        "__call__'s parameters)"
-        )
-    assert refused(App, [Typo]) == (
-        "Typo: its docstring's Args: names tga, and __call__ has no such parameter. Fix the name, or remove the entry"
+        "G has __call__, and a group is never run itself: every command is a method. Name it as one "
+        "(def run(self, ...))"
         )
 
 
@@ -159,9 +47,9 @@ def test_no_commands() -> None:
     class Lonely(BaseApp):
         verbose: bool = False
 
-    assert refused(App, [Empty]) == "Empty has no commands: a group holds at least one (a public method, or a class in commands = [...])"
+    assert refused(App, [Empty]) == "Empty has no commands: a group holds at least one (a public method, or a group in commands = [...])"
     assert refused(Lonely) == (
-        "Lonely has no commands: give it a public method, or put a group or a Command in Main's list"
+        "Lonely has no commands: give it a public method, or put a group in Main's list"
         )
 
 
@@ -179,10 +67,13 @@ def test_no_commands() -> None:
      "G.url is a property, which the command line can neither run nor type. Make it private (_url), or a method"),
     (lambda: _app_with(Inner = Deploy),
      "A.Inner is a class inside A: define it beside A, and list it in Main's list"),
+    (lambda: _group_with(Other = type("Other", (BaseApp,), {"go": lambda self: None})),
+     "G.Other is an app inside G, and an app is never inside another class: define it beside G, and run it with "
+     "Main(Other)"),
     (lambda: _app_with(deploy__all = lambda self: None),
      "A.deploy__all has a double underscore. Use one: deploy_all"),
     ], ids = [
-    "kremy-method", "kremy-flag", "unannotated", "staticmethod", "classmethod", "property", "nested", "double-under",
+    "kremy-method", "kremy-flag", "unannotated", "staticmethod", "classmethod", "property", "nested", "nested-app", "double-under",
     ])
 def test_a_member_refused(make: Callable[[], type], message: str) -> None:
     built = make()

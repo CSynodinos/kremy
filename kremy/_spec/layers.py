@@ -105,7 +105,7 @@ class Positional:
 @dataclass(frozen = True, slots = True)
 class Flag:
     """
-    A flag: a keyword-only parameter of a command, or an attribute of the app, a group or a command class.
+    A flag: a keyword-only parameter of a command, or an attribute of the app or a group.
 
     Args:
         name (str): The Python name (`dry_run`).
@@ -136,7 +136,7 @@ class Flag:
 @dataclass(frozen = True, slots = True)
 class LayerSpec:
     """
-    One class along a class app's path (the app, a group, a command class), with the flags that are its attributes.
+    One class along a class app's path (the app, a group), with the flags that are its attributes.
 
     Args:
         cls (type): The class; kremy makes its object when a command under it runs.
@@ -268,8 +268,8 @@ type Node = CommandSpec | GroupSpec | AppSpec
 
 def every_command(commands: dict[str, CommandSpec | GroupSpec]) -> list[CommandSpec]:
     """
-    Every command of a class app, at any depth, in the order declared: the app's own and its command classes, each
-    group's in its place.
+    Every command of a class app, at any depth, in the order declared: the app's own methods, then each group's in
+    its place.
     """
     found: list[CommandSpec] = []
     for entry in commands.values():

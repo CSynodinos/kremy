@@ -1,6 +1,6 @@
 """
 `hide` and `hide_flags`: what the command line still takes, but kremy never lists or suggests. They only leave a mark on
-what they decorate (a group or command class, a method, an app class, a function); the app's build reads it.
+what they decorate (a group, a method, an app class, a function); the app's build reads it.
 """
 from ._spec import KremyDefinitionError, describe_object, mark_hidden, mark_hidden_flags
 from collections.abc import Callable
@@ -20,8 +20,8 @@ T = TypeVar("T", bound = "type | Callable[..., object]")
 
 #* What each decorator marks, as its refusal says it.
 _TARGETS: Final = {
-    "hide": "a group or command class or a method",
-    "hide_flags": "an app, a group or command class, a method or a function",
+    "hide": "a group or a method",
+    "hide_flags": "an app, a group, a method or a function",
     }
 
 
@@ -45,18 +45,13 @@ def _check_target(decorator: str, target: object) -> None:
 
 def hide(target: T) -> T:
     """
-    Hide a group, a command class or a method: it is typed and checked as any other, and never listed or suggested
+    Hide a group or a method: it is typed and checked as any other, and never listed or suggested
     (not in `--help`, not in the usage lines, not as a "did you mean"). Written bare, above the definition.
 
     ```python
     @hide
     class HiddenSubcommand(CommandGroup[App]):
         ...
-
-    @hide
-    class HiddenCommand(Command[App]):
-        def __call__(self):
-            ...
 
     class Debugger(CommandGroup[App]):
         def debug(self):
@@ -79,7 +74,7 @@ def hide(target: T) -> T:
     """
     if isinstance(target, str):
         raise KremyDefinitionError(
-            f'@hide takes no names: it hides the group, command or method it decorates. To hide flags write '
+            f'@hide takes no names: it hides the group or method it decorates. To hide flags write '
             f'@hide_flags("{target}")'
             )
     _check_target("hide", target)
@@ -88,7 +83,7 @@ def hide(target: T) -> T:
 
 def hide_flags(*names: str) -> Callable[[T], T]:
     """
-    Hide flags of what it decorates (an app, a group, a command class, a method, a function): they are typed and
+    Hide flags of what it decorates (an app, a group, a method, a function): they are typed and
     checked as any flag, and never listed or suggested. Each needs a default.
 
     ```python

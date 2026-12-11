@@ -8,7 +8,7 @@ from typing import Any, Protocol, assert_type
 
 from dataclasses import field
 
-from kremy import AppParent, BaseApp, Command, CommandGroup, flag, flags
+from kremy import AppParent, BaseApp, CommandGroup, flag, flags
 
 
 class App(BaseApp):
@@ -28,10 +28,10 @@ class Deploy(CommandGroup[App]):
         return tag
 
 
-class Build(Command[App], name = "make"):
+class Build(CommandGroup[App], name = "make"):
     _cache: dict[str, str] = field(default_factory = dict[str, str])       # private state: allowed
 
-    def __call__(self, target: str = "site", /, *, fast: bool = False) -> None:
+    def site(self, target: str = "site", /, *, fast: bool = False) -> None:
         assert_type(self.kremy.root.tags, list[str])
 
 
@@ -67,7 +67,7 @@ app = App(token = "t", verbose = True)
 assert_type(app.verbose, bool)
 assert_type(app.tags, list[str])
 assert_type(Deploy(region = "us").region, str)
-Build(fast = True)                      # pyright: ignore   (a Command's inputs are __call__'s)
+Build(fast = True)                      # pyright: ignore   (a method's inputs are its parameters, never the group's)
 
 App()                                   # pyright: ignore
 App(token = "t")                        # every flag with a default may be left out: flag(default = ...) is read
@@ -89,14 +89,14 @@ class Canary(CommandGroup[App, Deploy]):
         assert_type(self.kremy.parent.region, str)
 
 
-class Promote(Command[App, Canary]):
-    def __call__(self) -> None:
+class Promote(CommandGroup[App, Canary]):
+    def run(self) -> None:
         assert_type(self.kremy.parent.percent, int)
         assert_type(self.kremy.parent.kremy.parent, Deploy)
 
 
-class Finder(Command[App, Canary]):
-    def __call__(self) -> None:
+class Finder(CommandGroup[App, Canary]):
+    def run(self) -> None:
         assert_type(self.kremy.find(Deploy), Deploy)          # the class asked for, however far above
         assert_type(self.kremy.find(App), App)
         self.kremy.find("Deploy")                       # pyright: ignore   (a class, never a name)
@@ -108,7 +108,6 @@ class Loose(CommandGroup):                              # no generic: the root A
 
 
 AppGroup = CommandGroup[App, AppParent]                 # a template: the root said once
-AppCommand = Command[App, AppParent]
 
 
 class Top(AppGroup):                                    # directly under the app: no parent
@@ -117,8 +116,8 @@ class Top(AppGroup):                                    # directly under the app
         assert_type(self.kremy.parent, None)
 
 
-class Below(AppCommand[Top]):
-    def __call__(self) -> None:
+class Below(AppGroup[Top]):
+    def run(self) -> None:
         assert_type(self.kremy.parent, Top)
 
 

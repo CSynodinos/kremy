@@ -1,16 +1,17 @@
 """
-The building blocks of a class app: `flag()`, `BaseApp`, `CommandGroup[RootT, ParentT]` and `Command[RootT, ParentT]`.
+The building blocks of a class app: `flag()`, `BaseApp` and `CommandGroup[RootT, ParentT]`. Every command is a public
+method, of the app or of a group: every path ends at a method.
 
-A class derived from one of them is a standard dataclass (the app's and a group's annotated attributes are their
-flags, all keyword-only; a `Command` takes its inputs in `__call__`), on an `enforced.Enforced` base, so that what Python hands it (built directly, assigned in a command) is checked as
+A class derived from one of them is a standard dataclass (its annotated attributes are its flags, all keyword-only), on
+an `enforced.Enforced` base, so that what Python hands it (built directly, assigned in a command) is checked as
 well. The command line is not read here: `Main` describes the classes (`_app`), and the binder checks what was
 typed. `Enforced`'s options are fixed once on kremy's base and are not kremy's API: a class keyword of enforced's on
 an app is refused.
 
 At run time kremy hands each object it makes one thing, under the one name it reserves: `self.kremy`, whose `root`
-is the app (for the app itself as for a group or a command class) and whose `parent` is the group above.
+is the app (for the app itself as for a group) and whose `parent` is the group above.
 
-Where a group or a command class goes is said by `Main`'s list (the top level) and each group's `commands = [...]`; the
+Where a group goes is said by `Main`'s list (the top level) and each group's `commands = [...]`; the
 generic (`CommandGroup[Shop, Deploy]`) is optional and only types `self.kremy` (the build refuses one that disagrees).
 """
 from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
@@ -30,7 +31,6 @@ else:
 __all__ = [
     "AppParent",
     "BaseApp",
-    "Command",
     "CommandGroup",
     "KremyContext",
     "flag",
@@ -144,7 +144,7 @@ def flags[C: type](cls: C) -> C:
 
     A `@flags` class holds flags and private helpers only: a public method belongs in a plain class, mixed in beside it.
     It inherits from no other `@flags` class (mix both in instead), takes no options, and is no `BaseApp`,
-    `CommandGroup` or `Command` itself.
+    `CommandGroup` itself.
 
     Args:
         cls (type): The class.
@@ -208,7 +208,7 @@ def _refuse_flags_class(cls: type[object]) -> None:
         refusal.about = cls
         return refusal
 
-    if issubclass(cls, (BaseApp, CommandGroup, Command)):
+    if issubclass(cls, (BaseApp, CommandGroup)):
         raise refuse(
             f"{name} is a kremy class, and @flags is for the plain class whose flags it mixes in: remove @flags"
             )
@@ -235,7 +235,7 @@ class KremyContext(Generic[RootT, ParentT]):
     every other name for its own API).
 
     Args:
-        root (RootT): The app: for a group or a command class, typed by its generic (`CommandGroup[App]`); for the
+        root (RootT): The app: for a group, typed by its generic (`CommandGroup[App]`); for the
             app, itself.
         parent (ParentT): The group directly above (`CommandGroup[App, Deploy]`), or `None` directly under the app,
             and for the app.
@@ -330,7 +330,7 @@ class KremyContext(Generic[RootT, ParentT]):
 
         wanted, asking = kind.__name__, type(owner).__name__
         if not above:
-            found = f"the app has nothing above it: ask from a group or a command under a {wanted}"
+            found = f"the app has nothing above it: ask from a group under a {wanted}"
         else:
             names = ", then ".join(type(node).__name__ for node in above)
             found = f"what is above it is {names} (the app last): ask for one of those, or put {asking} under a {wanted}"
@@ -402,10 +402,14 @@ class BaseApp(KremyBase):
         return _context_of(self)
 
 
-class CommandContainer(KremyBase, Generic[RootT, ParentT]):
+class CommandGroup(KremyBase, Generic[RootT, ParentT]):
     """
-    What a group and a command class share: a name (`name = ...`, else the class's in lower case), the groups and
-    command classes under it (`commands = [...]`, a group's only), and `self.kremy`.
+    A group of commands (`mycli deploy run`): its annotated attributes are its flags (typed after the command), its
+    public methods its commands, and the groups it lists its nested ones: `class Deploy(CommandGroup, commands =
+    [Canary])` gives `mycli deploy canary ...`. The generic types `self.kremy`: `CommandGroup[App]` (directly under
+    the app) gives `self.kremy.root: App`, `CommandGroup[App, Deploy]` (under Deploy) `self.kremy.parent: Deploy` too.
+    Named after the class in lower case, or `name = ...` as a class keyword. A group has no `__call__`: a group is
+    never run itself, its methods are.
     """
     __slots__ = ()
 
@@ -416,15 +420,7 @@ class CommandContainer(KremyBase, Generic[RootT, ParentT]):
         commands: "Sequence[Nested] | None" = None,
         **keywords: Never,
         ) -> None:
-        if cls.__module__ != __name__:
-            kind = next(base.__name__ for base in cls.__mro__ if base in (CommandGroup, Command))
-            if kind == "Command" and commands is not None:
-                raise KremyDefinitionError(
-                    f"{cls.__name__} is a Command, which is one command and holds no other: remove commands = [...], "
-                    f"or make {cls.__name__} a CommandGroup"
-                    )
-            takes = "it takes name = ... and commands = [...]" if kind == "CommandGroup" else "it takes name = ..."
-            _refuse_keywords(cls, kind, keywords, takes)
+        _refuse_keywords(cls, "CommandGroup", keywords, "it takes name = ... and commands = [...]")
         super().__init_subclass__()
         type.__setattr__(cls, _NAME, name)
         if commands is not None:
@@ -460,47 +456,14 @@ def _context_of(instance: object) -> Any:
     return context
 
 
-class CommandGroup(CommandContainer[RootT, ParentT]):
-    """
-    A group of commands (`mycli deploy run`): its annotated attributes are its flags (typed after the command), its
-    public methods its commands, and the groups and command classes it lists its nested ones:
-    `class Deploy(CommandGroup, commands = [Canary])` gives `mycli deploy canary ...`. The generic types
-    `self.kremy`: `CommandGroup[App]` (directly under the app) gives `self.kremy.root: App`, `CommandGroup[App, Deploy]`
-    (under Deploy) `self.kremy.parent: Deploy` too. Named after the class in lower case, or `name = ...` as a class
-    keyword. A group has no `__call__`: nothing is both runnable and a group.
-    """
-    __slots__ = ()
-
-
-class Command(CommandContainer[RootT, ParentT]):
-    """
-    One command, run by its `__call__` (`mycli build out --fast`), whose parameters are its arguments and flags, read
-    as a function's; its doc is its class's docstring. It has no public attribute (no flags as attributes, a mixin's
-    included) and no public method: its private ones are its own, for the steps of a longer job. It holds no other
-    command (no `commands = [...]`). The generic types `self.kremy`, as a group's: `class Build(Command[App])`. Named
-    after the class in lower case, or `name = ...`.
-    """
-    __slots__ = ()
-
-    def __init_subclass__(cls, *, name: str | None = None, **keywords: Never) -> None:
-        #* No commands = [...] for an editor; given anyway, the base refuses it.
-        super().__init_subclass__(name = name, **keywords)
-        return
-
-
-#* What a group's `commands = [...]` holds, as `Main`'s list does: a group or command class, or a function with no
-#* arguments that returns one (called once, when `Main` builds: so a class defined further down can be listed).
-type Nested = type[CommandContainer[Any, Any]] | Callable[[], type[CommandContainer[Any, Any]]]
-
-
-def is_command_class(cls: type) -> bool:
-    """Whether a class is a `Command` class (whose flags are a command's own)."""
-    return issubclass(cls, Command)
+#* What a group's `commands = [...]` holds, as `Main`'s list does: a group, or a function with no arguments that
+#* returns one (called once, when `Main` builds: so a class defined further down can be listed).
+type Nested = type[CommandGroup[Any, Any]] | Callable[[], type[CommandGroup[Any, Any]]]
 
 
 def class_name_keyword(cls: type) -> object:
     """
-    The `name = ...` a group or command class gave itself, as given (`Main` checks it); `None` when it gave none (a
+    The `name = ...` a group gave itself, as given (`Main` checks it); `None` when it gave none (a
     subclass inherits none).
     """
     return vars(cls).get(_NAME)
@@ -535,7 +498,7 @@ def attach(instance: object, root: object, parent: object = None) -> None:
 
 def declared_generic(cls: type) -> tuple[object, object] | None:
     """
-    What a group's or command class's generic says, as written: `(App, None)` for `CommandGroup[App]` (directly under
+    What a group's generic says, as written: `(App, None)` for `CommandGroup[App]` (directly under
     the app), `(App, Deploy)` for `CommandGroup[App, Deploy]`, the text `"App"` (or a `ForwardRef`) for a name written
     as text, resolved by `Main`. Read through templates: `ShopGroup = CommandGroup[Shop, AppParent]` gives
     `(Shop, None)` for `class Deploy(ShopGroup)` and `(Shop, Deploy)` for `class Canary(ShopGroup[Deploy])`, and a
@@ -553,9 +516,9 @@ def declared_generic(cls: type) -> tuple[object, object] | None:
         for base in get_original_bases(klass):
             origin = get_origin(base) or base
             arguments = tuple(given.get(argument, argument) for argument in get_args(base))
-            if origin in (CommandGroup, Command):
+            if origin is CommandGroup:
                 return arguments
-            if isinstance(origin, type) and CommandContainer in origin.__mro__:
+            if isinstance(origin, type) and CommandGroup in origin.__mro__:
                 parameters: tuple[object, ...] = getattr(origin, "__parameters__", ())
                 bound = dict(zip(parameters, arguments))
                 found = walk(origin, bound)

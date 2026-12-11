@@ -32,7 +32,7 @@ def test_a_list_with_a_function_is_refused() -> None:
     with pytest.raises(KremyDefinitionError) as caught:
         Main(greet, [])
     assert str(caught.value) == (
-        "Main(greet, [...]): a list of groups and commands is for a class app; a function is a single command. "
+        "Main(greet, [...]): a list of groups is for a class app; a function is a single command. "
         "Remove the list, or make the app a class"
         )
 
@@ -411,7 +411,7 @@ def test_run_refuses_a_list_as_main_refuses(capsys: pytest.CaptureFixture[str]) 
         run(greet, [])
     assert caught.value.code == EXIT_DEFINITION
     assert capsys.readouterr().err.startswith(
-        "KremyDefinitionError: Main(greet, [...]): a list of groups and commands is for a class app"
+        "KremyDefinitionError: Main(greet, [...]): a list of groups is for a class app"
         )
 
 

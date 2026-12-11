@@ -4,7 +4,7 @@ usage lines, the lists in a message, a "did you mean"). The decorators and the a
 """
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag, flags, hide, hide_flags
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags, hide, hide_flags
 from kremy._app import Plugin, build_app_spec
 from kremy._help import get_help_display
 from kremy.testing import Runner
@@ -24,6 +24,11 @@ class App(BaseApp):
     def secret(self) -> str:
         """A command nobody is told of."""
         return "secret"
+
+    @hide
+    def zap(self, *, force: bool = False) -> str:
+        """Do it at once."""
+        return f"zap {force}"
 
 
 class Deploy(CommandGroup[App]):
@@ -52,15 +57,7 @@ class Debug(CommandGroup[App]):
         return f"probe {self.depth} raw={raw}"
 
 
-@hide
-class Zap(Command[App]):
-    """Do it at once."""
-
-    def __call__(self, *, force: bool = False) -> str:
-        return f"zap {force}"
-
-
-cli = Runner(Main(App, [Deploy, Debug, Zap]), program = "app")
+cli = Runner(Main(App, [Deploy, Debug]), program = "app")
 
 
 def _out(argv: str) -> tuple[int, str, str]:
@@ -75,7 +72,7 @@ def _out(argv: str) -> tuple[int, str, str]:
     ("deploy reset", "reset\n"),                        # a hidden command of a group
     ("debug probe", "probe 1 raw=False\n"),             # a hidden group
     ("debug probe --depth 3 --raw", "probe 3 raw=True\n"),  # its flag, and a hidden flag of its command
-    ("zap --force", "zap True\n"),                      # a hidden Command class
+    ("zap --force", "zap True\n"),                      # a hidden command's own flag
     ("--trace status", "status trace=True\n"),          # a hidden flag of the app, before the path
     ("status --trace", "status trace=True\n"),          # and after the command
     ("deploy run v1 --dump", "run v1 dump=True fast=False retries=0\n"),      # a hidden flag of a method
@@ -250,17 +247,17 @@ def test_a_hidden_thing_is_in_no_display_it_was_not_typed_in() -> None:
 # ── plugins ──────────────────────────────────────────────────────────────────────────────────
 
 @hide
-class Quiet(Command[App]):
+class Quiet(CommandGroup[App]):
     """Run it quietly."""
 
-    def __call__(self) -> str:
+    def go(self) -> str:
         return "quiet"
 
 
-class Loud(Command[App]):
+class Loud(CommandGroup[App]):
     """Run it loudly."""
 
-    def __call__(self) -> str:
+    def go(self) -> str:
         return "loud"
 
 
@@ -270,7 +267,7 @@ def test_a_hidden_plugin_is_typed_and_never_listed() -> None:
         Plugin(name = "loud", distribution = "mycli_loud", loaded = Loud),
         ]
     spec = build_app_spec(App, [Deploy], plugins = plugins)
-    assert (list(spec.commands), spec.broken) == (["status", "secret", "deploy", "quiet", "loud"], ())
+    assert (list(spec.commands), spec.broken) == (["status", "secret", "zap", "deploy", "quiet", "loud"], ())
     shown = get_help_display(spec, program = "app")
     assert [row.name for row in shown.plugins] == ["loud"]
     assert [row.name for row in shown.commands] == ["status", "deploy"]
@@ -287,7 +284,7 @@ def _refusal(make: object) -> str:
 
 def test_hide_takes_no_names() -> None:
     assert _refusal(lambda: hide("trace")) == (  # pyright: ignore[reportCallIssue, reportArgumentType]
-        '@hide takes no names: it hides the group, command or method it decorates. To hide flags write '
+        '@hide takes no names: it hides the group or method it decorates. To hide flags write '
         '@hide_flags("trace")'
         )
 
@@ -300,9 +297,9 @@ def test_hide_flags_takes_names_in_text() -> None:
 
 def test_the_decorators_take_a_class_or_a_method() -> None:
     refusal = _refusal(lambda: hide(5))  # pyright: ignore[reportArgumentType, reportUnknownLambdaType]
-    assert refusal == "@hide decorates a group or command class or a method, got an object of type int"
+    assert refusal == "@hide decorates a group or a method, got an object of type int"
     assert _refusal(lambda: hide_flags("x")(5)) == (  # pyright: ignore[reportArgumentType]
-        "@hide_flags decorates an app, a group or command class, a method or a function, got an object of type int"
+        "@hide_flags decorates an app, a group, a method or a function, got an object of type int"
         )
 
 
@@ -421,17 +418,6 @@ def test_the_app_can_not_be_hidden() -> None:
         )
 
 
-def test_a_command_class_is_hidden_whole_not_by_its_call() -> None:
-    class Odd(Command[App]):
-        @hide
-        def __call__(self) -> str:
-            return ""
-
-    assert _refusal(lambda: Main(App, [Odd])) == (
-        "Odd.__call__ is marked @hide, and a Command is hidden as a whole: put @hide on class Odd"
-        )
-
-
 def test_a_private_method_is_not_hidden_but_not_there_at_all() -> None:
     class Odd(CommandGroup[App]):
         @hide
@@ -497,19 +483,6 @@ def test_a_hidden_subclass_of_a_template_that_hides_flags_is_no_conflict() -> No
     runner = Runner(Main(App, [Concrete]), program = "app")
     assert runner.invoke("concrete go --deep").stdout == "True\n"
     assert "concrete" not in runner.invoke("--help").stdout
-
-
-def test_a_hidden_command_class_with_hidden_flags_on_its_call_is_a_conflict() -> None:
-    @hide
-    class Odd(Command[App]):
-        @hide_flags("loud")
-        def __call__(self, *, loud: bool = False) -> str:
-            return ""
-
-    assert _refusal(lambda: Main(App, [Odd])) == (
-        "Odd is hidden, so its flags are never listed: remove @hide_flags, or remove @hide to keep it visible and "
-        "hide only some flags"
-        )
 
 
 def test_a_set_of_flags_marked_above_its_flags_decorator_is_refused_where_it_is_mixed_in() -> None:

@@ -14,7 +14,7 @@ from .fixes import (
     replace_word,
     shell_line,
     )
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, flag_form, listed, without_trailing_underscore
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, flag_form, listed, get_displayed_entries, without_trailing_underscore
 from .._scan import UsageProblem, flag_table, is_switch, split_flag_word
 from .._help import named_aliases, type_wording
 from .._run.program import program_word
@@ -153,7 +153,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             return fix, Fix()
         case "missing_command":
             #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
-            names = ", ".join(spec.commands) if isinstance(spec, AppSpec | GroupSpec) else ""
+            names = ", ".join(get_displayed_entries(spec.commands)) if isinstance(spec, AppSpec | GroupSpec) else ""
             if not names:
                 #* An app made only of plugins, every one disabled: nothing to choose from, and the help says why.
                 return f"{command} has no command to run: every plugin is broken and disabled. See {command} --help", Fix()

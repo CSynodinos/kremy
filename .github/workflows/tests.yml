@@ -10,7 +10,7 @@
 # Windows blocks a merge like Linux does.
 # free-threaded: 3.14t with the GIL off (0.4.1; enforced 0.3.2 supports it), on Linux and Windows: the suite. A step
 # fails the job when the GIL is on: it would then test nothing new.
-# Left out for now: the examples (examples/ isn't in the repository; python examples/run_examples.py is run by hand)
+# Left out for now: the examples (examples/ isn't in the repository; python examples is run by hand)
 # and the start-up times (tests/import_time.py measures, and a shared runner's figures say nothing).
 name: tests
 

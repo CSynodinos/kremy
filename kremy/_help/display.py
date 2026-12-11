@@ -321,7 +321,8 @@ _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"
 _STYLE_COMMAND: Final = "bold"
-_STYLE_GROUP: Final = "bold thistle3"
+#* A group: bold blue, a basic colour (the same on every terminal) and the one hue no other part of the help uses.
+_STYLE_GROUP: Final = "bold blue"
 _STYLE_BROKEN: Final = "bold red"
 _STYLE_HIDDEN: Final = "dim italic" # for --help-all
 #* A docstring section's title (`Returns`, `Examples`): bold, quieter than the boxes' magenta titles.

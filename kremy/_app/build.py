@@ -19,7 +19,7 @@ from .nodes import (
     )
 from .members import check_shadowed_builtins, collect_cls_members
 from .flag_fields import class_layer
-from .checks import check_placement, check_unique_along_path
+from .checks import check_command_placement, check_unique_along_path
 from .._spec import (
     AppSpec,
     BrokenPlugin,
@@ -301,7 +301,7 @@ def _build_node(
     """
     _run_build_step(cls, lambda: _refuse_too_deep(cls.__name__, path, placing.app, placing.depth))
     _run_build_step(cls, lambda: check_shadowed_builtins(cls))
-    _run_build_step(cls, lambda: check_placement(cls, placing.app, parent, plugin = placing.plugin))
+    _run_build_step(cls, lambda: check_command_placement(cls, placing.app, parent, plugin = placing.plugin))
     if not issubclass(cls, CommandGroup):
         return _run_build_step(cls, lambda: command_class(cls, path, above))
 

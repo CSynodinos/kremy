@@ -1,58 +1,154 @@
 """
-What holds across the app's classes: a group's or command class's parent is the app (or a `Protocol` the app
-fits), and every name typed after a command means one thing along its path.
+What holds across the app's classes: a group's or command class's generic agrees with where it is placed (its root the
+app, or a `Protocol` the app fits; its parent the group above), and every name typed after a command means one thing
+along its path.
 """
 from .nodes import CommandClass, GroupClass
-from .._classes import CommandGroup, declared_parent
+from .._classes import CommandGroup, declared_generic, is_command_class
 from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label
-from typing import ForwardRef, Protocol, TypeVar
+from typing import ForwardRef, Protocol
 import inspect
 import sys
 
 
 __all__ = [
-    "check_parent",
+    "check_command_placement",
     "check_unique_along_path",
     ]
 
 
-def check_parent(cls: GroupClass | CommandClass, app: type) -> None:
+def check_command_placement(cls: GroupClass | CommandClass, app: type, parent: type | None, *, plugin: bool = False) -> None:
     """
-    A group's or command class's parent, from its generic, against the app: a class the app is (or derives from), or
-    a `Protocol` whose members the app has (read with `get_protocol_members`: no `@runtime_checkable` needed). A name written as text (`CommandGroup["App"]`) is
-    resolved where the class is defined.
+    A group's or command class's generic, against where it is placed: the root it names is the app (a class the app
+    is or derives from, or a `Protocol` whose members the app has, read with `get_protocol_members`: no
+    `@runtime_checkable` needed), and the parent it names the group it is in (`None`, the default, is directly under
+    the app). A name written as text (`CommandGroup["App"]`) is resolved where the class is defined. A class with no
+    generic says nothing, and is placed where it is listed.
+
+    Args:
+        cls (GroupClass | CommandClass): The class.
+        app (type): The app.
+        parent (type | None): The group whose `commands = [...]` lists it, or `None` for `Main`'s list.
+        plugin (bool): It is a plugin, which goes directly under the app.
 
     Raises:
-        KremyDefinitionError: No parent named; one that can't be resolved; a class the app isn't; a `Protocol` whose
-            members the app lacks.
+        KremyDefinitionError: A name that can't be resolved, a root that isn't the app (or a `Protocol` it lacks
+            members of), a parent that isn't where the class is placed.
     """
+    generic = declared_generic(cls)
+    if generic is None:
+        return
+    root, named_parent = (_resolved(cls, written) for written in generic)
     kind = "CommandGroup" if issubclass(cls, CommandGroup) else "Command"
-    fix = f"class {cls.__name__}({kind}[{app.__name__}])"
-    declared = declared_parent(cls)
-    if declared is None or isinstance(declared, TypeVar):
-        raise KremyDefinitionError(f"{cls.__name__} names no parent: {fix}")
-    parent: object = declared
-    if isinstance(declared, (str, ForwardRef)):
-        text = declared if isinstance(declared, str) else declared.__forward_arg__
-        try:
-            module = sys.modules.get(cls.__module__)
-            parent = eval(text, vars(module) if module is not None else {})  # a name, as get_type_hints reads one
-        except NameError:
-            raise KremyDefinitionError(
-                f"{cls.__name__}'s parent {text} can't be found where {cls.__name__} is defined. Import it there"
-                ) from None
-    if isinstance(parent, type) and _is_protocol(parent):
-        name = parent.__name__
-        have = set(dir(app)) | set(getattr(app, "__dataclass_fields__", {}))
-        missing = sorted(member for member in _protocol_members(parent) if member not in have)
+    where = f", {parent.__name__}" if parent is not None else ""
+    fix = f"class {cls.__name__}({kind}[{app.__name__}{where}])"
+    if root is not None:
+        _check_root(cls, root, app, fix)
+    if named_parent is None and parent is not None:
+        raise KremyDefinitionError(
+            f"{cls.__name__} is in {parent.__name__}'s commands, and its generic puts it directly under the app: {fix}"
+            )
+    if named_parent is None or (parent is not None and _fits(parent, named_parent)):
+        return
+    name = cls.__name__
+    if not isinstance(named_parent, type):
+        raise KremyDefinitionError(f"{name}'s generic names {named_parent!r} as its parent, which is no class: {fix}")
+    named = named_parent.__name__
+    if not _is_protocol(named_parent) and issubclass(app, named_parent):
+        raise KremyDefinitionError(
+            f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
+            f"none: {fix}"
+            )
+    if not _is_protocol(named_parent) and is_command_class(named_parent):
+        raise KremyDefinitionError(
+            f"{name}'s generic names {named} as its parent, and {named} is a Command, which holds no other: {fix}"
+            )
+    if plugin:
+        raise KremyDefinitionError(
+            f"{name}'s generic puts it under {named}, and a plugin goes directly under the app: {fix}"
+            )
+    if parent is not None and _is_protocol(named_parent):
+        missing = _missing_members(named_parent, parent)
+        needs = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
+        them = "it" if len(missing) == 1 else "them"
+        raise KremyDefinitionError(
+            f"{name}'s generic names {named} as its parent, which needs {needs}: {parent.__name__}, the group it is "
+            f"in, doesn't have {them}"
+            )
+    if parent is None and _is_protocol(named_parent):
+        raise KremyDefinitionError(
+            f"{name}'s generic puts it under a group that fits {named}, and it is in Main's list, directly under the "
+            f"app: list it in that group's commands = [...], or write {fix}"
+            )
+    if parent is None:
+        raise KremyDefinitionError(
+            f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in Main's list, directly under "
+            f"the app. List it in {named_parent.__name__}'s commands = [...], or write {fix}"
+            )
+    raise KremyDefinitionError(
+        f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {parent.__name__}'s commands: "
+        f"{fix}"
+        )
+
+
+def _resolved(cls: type, written: object) -> object:
+    """
+    A name of a generic as a class: written as text, read where the class is defined.
+
+    Raises:
+        KremyDefinitionError: A name that can't be found there.
+    """
+    if not isinstance(written, (str, ForwardRef)):
+        return written
+    text = written if isinstance(written, str) else written.__forward_arg__
+    try:
+        module = sys.modules.get(cls.__module__)
+        return eval(text, vars(module) if module is not None else {})       # a name, as get_type_hints reads one
+    except Exception:                                   # NameError, or an expression that fails to be read
+        raise KremyDefinitionError(
+            f"{cls.__name__}'s generic names {text}, which can't be found where {cls.__name__} is defined. Import it "
+            "there"
+            ) from None
+
+
+def _fits(placed: type, named: object) -> bool:
+    """Whether a class is what a generic names: that class or a subclass, or a `Protocol` whose members it has."""
+    if not isinstance(named, type):
+        return False
+    if _is_protocol(named):
+        return not _missing_members(named, placed)
+    return issubclass(placed, named)
+
+
+def _missing_members(protocol: type, cls: type) -> list[str]:
+    """The members of a `Protocol` a class lacks, sorted."""
+    have = set(dir(cls)) | set(getattr(cls, "__dataclass_fields__", {}))
+    return sorted(member for member in _protocol_members(protocol) if member not in have)
+
+
+def _check_root(cls: type, root: object, app: type, fix: str) -> None:
+    """
+    The root a generic names, against the app.
+
+    Raises:
+        KremyDefinitionError: Not a class; a class the app isn't; a `Protocol` whose members the app lacks.
+    """
+    if isinstance(root, type) and _is_protocol(root):
+        missing = _missing_members(root, app)
         if missing:
             needs = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
-            raise KremyDefinitionError(f"{cls.__name__}'s parent {name} needs {needs}, which {app.__name__} doesn't have")
+            them = "it" if len(missing) == 1 else "them"
+            raise KremyDefinitionError(
+                f"{cls.__name__}'s generic names {root.__name__} as its app, which needs {needs}: {app.__name__} "
+                f"doesn't have {them}"
+                )
         return
-    if not isinstance(parent, type):
-        raise KremyDefinitionError(f"{cls.__name__}'s parent {parent!r} is no class: {fix}")
-    if not issubclass(app, parent):
-        raise KremyDefinitionError(f"{cls.__name__}'s parent is {parent.__name__}, and the app is {app.__name__}: {fix}")
+    if not isinstance(root, type):
+        raise KremyDefinitionError(f"{cls.__name__}'s generic names {root!r} as its app, which is no class: {fix}")
+    if not issubclass(app, root):
+        raise KremyDefinitionError(
+            f"{cls.__name__}'s generic names {root.__name__} as its app, and the app is {app.__name__}: {fix}"
+            )
     return
 
 

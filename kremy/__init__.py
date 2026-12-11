@@ -5,7 +5,7 @@ A function app (`run(greet)`, or `cli = Main(greet)` then `cli()`) or a class ap
 `Command`, `flag`: `run(App, [Deploy, Status])`).
 """
 
-from ._classes import BaseApp, Command, CommandGroup, flag, flags
+from ._classes import AppParent, BaseApp, Command, CommandGroup, flag, flags
 from ._output.echo import echo
 from ._run.main import Main, run
 from ._main_flags.version import from_distribution
@@ -19,6 +19,7 @@ from ._spec import KremyDefinitionError
 
 __version__ = "0.4.1"
 __all__: list[str] = [
+    "AppParent",
     "BaseApp",
     "Command",
     "CommandGroup",

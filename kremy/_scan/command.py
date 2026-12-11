@@ -211,7 +211,7 @@ def read_known(
             problems = problems,
             )
         return index                                    # a switch takes no word: the place is kept
-    if (glued := find_glued_int_flag(form, value, table)) is not None:
+    if (glued := find_glued_int_flag(word, table)) is not None:
         #* -d5 is -d 5, a spelling: read as the flag typed alone, its value the digits.
         entry, digits = glued
         return _read_named(

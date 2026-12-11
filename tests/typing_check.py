@@ -8,7 +8,7 @@ from typing import Any, Protocol, assert_type
 
 from dataclasses import field
 
-from kremy import AppParent, BaseApp, CommandGroup, flag, flags
+from kremy import AppParent, BaseApp, CommandGroup, Main, flag, flags
 
 
 class App(BaseApp):
@@ -134,6 +134,23 @@ class Db(Shared):
 class Migrate(Shared[Db]):
     def go(self) -> None:
         assert_type(self.kremy.parent, Db)
+
+
+class Listed(BaseApp, groups = [Deploy, lambda: Canary]):    # the tree on the class: a group, or a factory
+    pass
+
+
+class Grouped(CommandGroup[App], groups = [Promote]):
+    pass
+
+
+class NotAList(BaseApp, groups = Deploy):               # pyright: ignore   (a list of groups)
+    pass
+
+
+Main(Listed)
+Main(Listed, version = "1.0", verbosity = True, depth = 3)
+Main(Listed, [Deploy])                                  # pyright: ignore   (Main takes the app alone)
 
 
 class Strict(CommandGroup[App], check_return = True):   # pyright: ignore

@@ -189,7 +189,9 @@ the code: `sys.exit(code)` sets it, as anywhere in Python.
 For more than one command, each part of the app is a class. **`BaseApp`** is the app: its attributes are global
 flags, its methods top-level commands. A **`CommandGroup`** is a group of commands: its attributes are its flags, its
 methods its commands. **Every command is a method**, whose parameters are its arguments and flags, as a function's.
-Each class reaches the app as `self.kremy.root`, typed (the app's own `root` is itself).
+The app lists the groups under it, `groups = [...]`, so they are written first; `Main` and `run` take the app alone.
+Each class reaches the app as `self.kremy.root` (the app's own `root` is itself), typed when a group names the app:
+as text, `CommandGroup["Shop"]`, since the app comes after it.
 
 <!-- file: shop -->
 ```python
@@ -199,27 +201,7 @@ from typing import Literal
 from kremy import BaseApp, CommandGroup, flag, run
 
 
-class Shop(BaseApp, plugins = "shop"):
-    """Run the shop's services."""
-
-    verbose: bool = flag(default = False, doc = "Print every step.")
-
-    def status(self) -> str:
-        """Show what is running."""
-        return "web: up, api: up"
-
-    def build(self, target: Path = Path("site"), /, *, fast: bool = False) -> str:
-        """
-        Build the site.
-
-        Args:
-            target: Where the site is written.
-            fast: Skip the image optimisation.
-        """
-        return f"built {target}" + (" (fast)" if fast else "")
-
-
-class Deploy(CommandGroup[Shop]):
+class Deploy(CommandGroup["Shop"]):
     """Put a release on the servers."""
 
     region: Literal["eu", "us"] = flag(default = "eu", doc = "Where to deploy.")
@@ -242,7 +224,27 @@ class Deploy(CommandGroup[Shop]):
         return f"rolled {self.region} back by {steps}"
 
 
-run(Shop, [Deploy], version = "1.4.0")
+class Shop(BaseApp, groups = [Deploy], plugins = "shop"):
+    """Run the shop's services."""
+
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+    def status(self) -> str:
+        """Show what is running."""
+        return "web: up, api: up"
+
+    def build(self, target: Path = Path("site"), /, *, fast: bool = False) -> str:
+        """
+        Build the site.
+
+        Args:
+            target: Where the site is written.
+            fast: Skip the image optimisation.
+        """
+        return f"built {target}" + (" (fast)" if fast else "")
+
+
+run(Shop, version = "1.4.0")
 ```
 
 ```console
@@ -302,7 +304,7 @@ The rules, each checked when the app is built:
 
 ### Naming the app once
 
-With several groups, `CommandGroup[Shop]` is written in each. Name it once, as an alias, and every group reads as
+With several groups, `CommandGroup["Shop"]` is written in each. Name it once, as an alias, and every group reads as
 part of the app; `self.kremy.root` is still typed:
 
 <!-- file: store -->
@@ -310,17 +312,7 @@ part of the app; `self.kremy.root` is still typed:
 from kremy import BaseApp, CommandGroup, flag, run
 
 
-class Store(BaseApp):
-    """Run the store."""
-
-    verbose: bool = flag(default = False, doc = "Print every step.")
-
-    def ping(self) -> str:
-        """Check that the store answers."""
-        return "pong"
-
-
-StoreGroup = CommandGroup[Store]
+StoreGroup = CommandGroup["Store"]
 
 
 class Orders(StoreGroup):
@@ -339,7 +331,17 @@ class Stock(StoreGroup):
         return ["onions", "garlic"]
 
 
-run(Store, [Orders, Stock])
+class Store(BaseApp, groups = [Orders, Stock]):
+    """Run the store."""
+
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+    def ping(self) -> str:
+        """Check that the store answers."""
+        return "pong"
+
+
+run(Store)
 ```
 
 ```console
@@ -353,9 +355,9 @@ pong
 ```
 
 When the groups share more than their parent, make the alias a class of its own, and put what they share there:
-`class StoreGroup(CommandGroup[Store])`, with a private helper (`def _say(self, text: str) -> str`) every group can
-call. Write the alias as a plain assignment: one made with `type` (`type StoreGroup = CommandGroup[Store]`) can't be
-a base class, and Python says so with an unhelpful `TypeError`.
+`class StoreGroup(CommandGroup["Store"])`, with a private helper (`def _say(self, text: str) -> str`) every group can
+call. Write the alias as a plain assignment: one made with `type` (`type StoreGroup = CommandGroup["Store"]`) can't
+be a base class, and Python says so with an unhelpful `TypeError`.
 
 ### Sharing with mixins
 
@@ -379,11 +381,7 @@ class Retries:
     retries: int = flag(default = 0, doc = "How often to retry a failed step.")
 
 
-class Ops(BaseApp):
-    """Run the services."""
-
-
-class Deploy(Retries, Health, CommandGroup[Ops]):
+class Deploy(Retries, Health, CommandGroup):
     """Put a release on the servers."""
 
     def run(self, release: str, /) -> str:
@@ -391,7 +389,7 @@ class Deploy(Retries, Health, CommandGroup[Ops]):
         return f"deployed {release} with {self.retries} retries"
 
 
-class Backup(Retries, Health, CommandGroup[Ops]):
+class Backup(Retries, Health, CommandGroup):
     """Back up the database."""
 
     def now(self) -> str:
@@ -399,7 +397,11 @@ class Backup(Retries, Health, CommandGroup[Ops]):
         return f"backed up with {self.retries} retries"
 
 
-run(Ops, [Deploy, Backup])
+class Ops(BaseApp, groups = [Deploy, Backup]):
+    """Run the services."""
+
+
+run(Ops)
 ```
 
 ```console
@@ -442,13 +444,7 @@ from typing import Self
 from kremy import BaseApp, CommandGroup, flag, run
 
 
-class Notes(BaseApp):
-    """Keep notes."""
-
-    verbose: bool = flag(default = False, doc = "Print every step.")
-
-
-class Db(CommandGroup[Notes]):
+class Db(CommandGroup["Notes"]):
     """The notes' database."""
 
     path: str = flag(default = "notes.db", doc = "Where it is.")
@@ -469,7 +465,13 @@ class Db(CommandGroup[Notes]):
         return self._rows
 
 
-run(Notes, [Db])
+class Notes(BaseApp, groups = [Db]):
+    """Keep notes."""
+
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+
+run(Notes)
 ```
 
 ```console
@@ -901,7 +903,7 @@ An installed app reads it from its own package, so it is written once, in `pypro
 ```python
 from kremy import from_distribution, run
 
-run(Shop, [Deploy], version = from_distribution("shop"))
+run(Shop, version = from_distribution("shop"))
 ```
 
 ## Verbose output

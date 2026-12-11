@@ -42,12 +42,12 @@ type NestedBuilder = Callable[[tuple[LayerSpec, ...], dict[str, str]], dict[str,
 
 def resolve_item_type(item: object, place: str) -> GroupClass:
     """
-    A group from an item of `Main`'s list or an entry point: a class as it is (a class is callable
+    A group from an item of a `groups = [...]` or an entry point: a class as it is (a class is callable
     too, so this is asked first), anything else callable called once, with no arguments.
 
     Args:
         item (object): What was given.
-        place (str): How a message names where it was given (`Main's list, item 2`, `plugin "cache" (mycli_cache)`).
+        place (str): How a message names where it was given (`Shop's groups, item 2`, `plugin "cache" (mycli_cache)`).
 
     Raises:
         KremyDefinitionError: Not a group, a factory that raised, or one that returned anything else.
@@ -61,7 +61,7 @@ def resolve_item_type(item: object, place: str) -> GroupClass:
             return cast("GroupClass", item)
         if issubclass(item, BaseApp):
             raise KremyDefinitionError(
-                f"{place}: {item.__name__} is a BaseApp, and an app is Main's first argument, never a group: "
+                f"{place}: {item.__name__} is a BaseApp, and an app is what Main is given, never a group: "
                 f"Main({item.__name__}), or remove it from here"
                 )
         raise KremyDefinitionError(
@@ -105,7 +105,7 @@ def build_group_spec(
     ) -> GroupSpec:
     """
     A group: its flags, its methods as commands (each with the flags of every class along its path), the groups it
-    lists (`commands = [...]`, built by `nested`), its private names.
+    lists (`groups = [...]`, built by `nested`), its private names.
 
     Args:
         cls (GroupClass): The group.
@@ -131,7 +131,7 @@ def build_group_spec(
     if not commands:
         raise KremyDefinitionError(
             f"{cls.__name__} has no commands: a group holds at least one (a public method, or a group in "
-            "commands = [...])"
+            "groups = [...])"
             )
     if all(command.hidden for command in commands.values()):
         #* Even a hidden group lists its commands in the help the user asks of it.

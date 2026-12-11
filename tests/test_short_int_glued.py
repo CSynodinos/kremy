@@ -9,6 +9,7 @@ from enforced.data_types import Port, PositiveInt
 
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 def tool(
@@ -40,7 +41,7 @@ class Deploy(CommandGroup[App]):
 
 
 function_app = Runner(Main(tool), program = "app")
-class_app = Runner(Main(App, [Deploy]), program = "app")
+class_app = Runner(Main(app_with(App, [Deploy])), program = "app")
 
 
 def _errors(runner: Runner, argv: str) -> list[str]:
@@ -169,7 +170,7 @@ class Ship(CommandGroup[Shared]):
         return f"run {tag} {d}"
 
 
-shared_letter = Runner(Main(Shared, [Ship]), program = "app")
+shared_letter = Runner(Main(app_with(Shared, [Ship])), program = "app")
 
 
 @pytest.mark.parametrize(("argv", "where"), [("ship -d5 run v1", "app ship"), ("-d5 ship run v1", "app")])

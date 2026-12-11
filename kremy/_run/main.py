@@ -1,7 +1,7 @@
 """
 `Main`: puts an app together, then runs it from a command line.
 
-Building is separate from running: `Main(greet)` or `Main(App, [Deploy])` describes and checks the app (nothing
+Building is separate from running: `Main(greet)` or `Main(App)` describes and checks the app (nothing
 reads argv), and calling the result runs one command line: scan, bind, call, print.
 """
 from .call import call
@@ -57,16 +57,14 @@ EXIT_INTERRUPTED: Final[int] = 130
 
 class Main:
     """
-    An app put together, ready to run: a function, or a `BaseApp` class with its groups.
+    An app put together, ready to run: a function, or a `BaseApp` class with its groups (`groups = [...]` on the class).
 
-    `cli = Main(greet)` or `cli = Main(App, [Deploy, Status])` describes and checks everything, every default
+    `cli = Main(greet)` or `cli = Main(App)` describes and checks everything, every default
     against its annotation included, so a mistake is found here, not when a user runs a command. Nothing reads argv
     while building. `cli()` reads `sys.argv[1:]` and exits with the code; `cli([...])` returns the code (tests).
 
     Args:
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
-        commands (list | None): For a class app, its `CommandGroup` classes, or factories (callables with no
-            arguments) returning one, each called once. Refused with a function.
         version (str | FromDistribution | None): The app's version (`"1.4.0"`, or `from_distribution("mycli")`):
             `--version` typed anywhere before `--` prints `mycli 1.4.0` and exits 0, and no flag may be typed
             `--version`. `None`: no `--version`.
@@ -78,23 +76,22 @@ class Main:
             function.
 
     Raises:
-        KremyDefinitionError: The app is refused, a list is given with a function, a default doesn't fit its
-            annotation, the version is neither text nor `from_distribution`, a flag would be typed `--version`,
-            with verbosity a name clashes with `--verbose` or `-v`, or a depth out of 1 to 8 (or given with a function).
-        InvalidDataError: `commands` isn't a list, or `depth` isn't an `int` (enforced checks them, as it checks
+        KremyDefinitionError: The app is refused, a group given as the app, a default doesn't fit its annotation,
+            the version is neither text nor `from_distribution`, a flag would be typed `--version`, with verbosity a
+            name clashes with `--verbose` or `-v`, or a depth out of 1 to 8 (or given with a function).
+        InvalidDataError: `verbosity` isn't a `bool`, or `depth` isn't an `int` (enforced checks them, as it checks
             `cli(argv)`'s list of text).
     """
 
     def __init__(
         self,
         app: Callable[..., object] | type[BaseApp],
-        commands: list[object] | None = None,
         *,
         version: str | FromDistribution | None = None,
         verbosity: bool = False,
         depth: int | None = None,
         ) -> None:
-        self._check_commands(commands, verbosity, depth)
+        self._check_options(verbosity, depth)
         if depth is not None:
             _validate_depth_range(depth)
         self._verbosity: bool = verbosity
@@ -107,7 +104,6 @@ class Main:
             #* pass everything the app does, on its own: one that doesn't is disabled, never the app.
             self._app = build_app_spec(
                 app,
-                commands,
                 check_app = self._app_checker(verbosity),
                 check = self._checker(verbosity),
                 depth = depth if depth is not None else 3,
@@ -126,15 +122,10 @@ class Main:
             return
         if isinstance(app, type) and issubclass(app, CommandGroup):
             raise KremyDefinitionError(
-                f"Main({app.__name__}): {app.__name__} is a group, which goes in Main's list, under an app: "
-                f"Main(App, [{app.__name__}])"
+                f"Main({app.__name__}): {app.__name__} is a group, which goes under an app: list it in the app's "
+                f"groups = [...] (class App(BaseApp, groups = [{app.__name__}])), and give Main the app"
                 )
         function = cast(Callable[..., object], app)
-        if commands is not None:
-            raise KremyDefinitionError(
-                f"Main({function_label(function)}, [...]): a list of groups is for a class app; a "
-                "function is a single command. Remove the list, or make the app a class"
-                )
         if depth is not None:
             raise KremyDefinitionError(
                 f"Main({function_label(function)}, depth = {depth}): the depth is for a class app's nested groups; a "
@@ -194,8 +185,8 @@ class Main:
 
     @staticmethod
     @validate
-    def _check_commands(commands: list[object] | None, verbosity: bool, depth: int | None) -> None:
-        """`Main`'s list, verbosity and depth, checked by enforced (the classes in the list are checked by `Main`)."""
+    def _check_options(verbosity: bool, depth: int | None) -> None:
+        """`Main`'s verbosity and depth, checked by enforced."""
         return
 
     @validate(deep = True)
@@ -367,7 +358,6 @@ class Main:
 
 def run(
     app: Callable[..., object] | type[BaseApp],
-    commands: list[object] | None = None,
     *,
     version: str | FromDistribution | None = None,
     verbosity: bool = False,
@@ -381,7 +371,6 @@ def run(
 
     Args:
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
-        commands (list | None): Groups, for a class app only.
         version (str | FromDistribution | None): The app's version, as for `Main`.
         verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, as for `Main`.
         depth (int | None): How many command words a command may be reached by, as for `Main`.
@@ -391,7 +380,7 @@ def run(
             definition is shown on stderr, its traceback only with `KREMY_DEBUG`).
     """
     try:
-        cli = Main(app, commands, version = version, verbosity = verbosity, depth = depth)
+        cli = Main(app, version = version, verbosity = verbosity, depth = depth)
     except KremyDefinitionError as error:
         from .._errors import RunContext, error_renderer
         from .._kremy_env import KremyEnv, env_flag

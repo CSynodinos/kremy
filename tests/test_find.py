@@ -9,17 +9,7 @@ from kremy import AppParent, BaseApp, CommandGroup, Main, flag
 from kremy.testing import Runner
 
 
-class Shop(BaseApp):
-    user: str = flag(default = "ana")
-
-    def status(self) -> str:
-        return f"user {self.kremy.find(Shop).user}"          # the app asks for itself
-
-    def lost(self) -> str:
-        return str(self.kremy.find(Deploy))                  # nothing is above the app
-
-
-ShopGroup = CommandGroup[Shop, AppParent]
+ShopGroup = CommandGroup["Shop", AppParent]               # the app named as text: it lists these groups below
 
 
 class Promote(ShopGroup["Canary"]):
@@ -28,7 +18,7 @@ class Promote(ShopGroup["Canary"]):
         return f"{deploy.region} {canary.percent} {shop.user}, root is {self.kremy.root is shop}"
 
 
-class Canary(ShopGroup["Deploy"], commands = [Promote]):
+class Canary(ShopGroup["Deploy"], groups = [Promote]):
     percent: int = flag(default = 10)
 
     def start(self) -> str:
@@ -41,7 +31,7 @@ class Canary(ShopGroup["Deploy"], commands = [Promote]):
         return str(self.kremy.find(Billing))                 # nowhere above
 
 
-class Deploy(ShopGroup, commands = [Canary]):
+class Deploy(ShopGroup, groups = [Canary]):
     region: str = flag(default = "eu")
 
     def plan(self) -> str:
@@ -57,7 +47,7 @@ class Base(ShopGroup):
     pass
 
 
-class Sub(Base, commands = [lambda: Leaf]):
+class Sub(Base, groups = [lambda: Leaf]):
     def go(self) -> str:
         return "went"
 
@@ -67,7 +57,17 @@ class Leaf(ShopGroup[Sub]):
         return str(self.kremy.find(Base))                    # Sub is a Base, but it is not exactly one
 
 
-shop = Runner(Main(Shop, [Deploy, Billing, Sub], depth = 4), program = "shop")
+class Shop(BaseApp, groups = [Deploy, Billing, Sub]):
+    user: str = flag(default = "ana")
+
+    def status(self) -> str:
+        return f"user {self.kremy.find(Shop).user}"          # the app asks for itself
+
+    def lost(self) -> str:
+        return str(self.kremy.find(Deploy))                  # nothing is above the app
+
+
+shop = Runner(Main(Shop, depth = 4), program = "shop")
 
 
 def _out(argv: str) -> tuple[int, str, str]:

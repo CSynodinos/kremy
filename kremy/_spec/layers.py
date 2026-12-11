@@ -185,7 +185,7 @@ class GroupSpec:
         flags (tuple[Flag, ...]): Its own flags, then those of each group above it, the innermost first, then the
             app's.
         commands (dict[str, CommandSpec | GroupSpec]): Its commands and the groups in it, by name: its methods, then
-            its `commands = [...]`, in the order declared.
+            its `groups = [...]`, in the order declared.
         private (frozenset[str]): Its private methods' names, refused by name when typed.
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): The app's layer, each group's above it, then its own.

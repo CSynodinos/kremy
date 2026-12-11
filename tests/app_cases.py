@@ -1,7 +1,7 @@
 """
 What the class app tests share: an app, its groups and commands.
 """
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -45,7 +45,26 @@ class Clean(CommandGroup[App]):
     def all(self) -> None: ...
 
 
+def app_with[T: type](app: T, groups: list[Any]) -> T:
+    """
+    The app with these groups under it: a subclass of it naming them in `groups = [...]`, as a test that wants a subset
+    of an app writes one. It keeps the app's name, docstring and place, so every message and help reads as the app's.
+    """
+    import types
+    from kremy._classes import own_doc
+
+    made = types.new_class(
+        app.__name__,
+        (app,),
+        {"groups": groups},
+        lambda namespace: namespace.update(__doc__ = own_doc(app) or None, __qualname__ = app.__qualname__),
+        )
+    made.__module__ = app.__module__
+    return cast(T, made)
+
+
 def refused(app: type, items: list[Any] | None = None) -> str:
+    """Why `Main` refuses the app, with these groups under it when given."""
     with pytest.raises(KremyDefinitionError) as caught:
-        Main(app, items)                                            # type: ignore[arg-type]
+        Main(app_with(app, items) if items is not None else app)    # type: ignore[arg-type]
     return str(caught.value)

@@ -1,11 +1,11 @@
 """
-Putting a class app together: `Main(App, [Deploy, Status])` described and checked before anything runs.
+Putting a class app together: `Main(App)` described and checked before anything runs.
 
-`build_app_spec` follows `Main`'s documented order: the list is resolved (a factory called once), each class is
-checked by the rules of its kind and against where it is placed (and so is each class a group lists in its
-`commands = [...]`, at any depth, to the app's `depth`), names are checked in each set, and every flag is checked to be
-unique along every path; then each plugin, on its own, disabled whole when it fails. Each refusal is a
-`KremyDefinitionError` that names what is refused and how to write it instead.
+`build_app_spec` follows `Main`'s documented order: the app, then what it lists in its `groups = [...]` (each item
+resolved, a factory called once), each class checked by the rules of its kind and against where it is placed (and so is
+each class a group lists in its own `groups = [...]`, at any depth, to the app's `depth`), names checked in each set,
+and every flag checked to be unique along every path; then each plugin, on its own, disabled whole when it fails. Each
+refusal is a `KremyDefinitionError` that names what is refused and how to write it instead.
 """
 from .nodes import (
     GroupClass,
@@ -33,7 +33,7 @@ from .._spec import (
     is_hidden,
     word_is_displayed,
     )
-from .._classes import commands_keyword, own_doc, plugins_keyword
+from .._classes import groups_keyword, own_doc, plugins_keyword
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import cast
@@ -74,7 +74,6 @@ class Plugin:
 
 def build_app_spec(
     app: type,
-    items: Iterable[object] | None = None,
     *,
     plugins: Iterable[Plugin] | None = None,
     check_app: Callable[[LayerSpec], None] | None = None,
@@ -82,8 +81,8 @@ def build_app_spec(
     depth: int = 3,
     ) -> AppSpec:
     """
-    Describe and check a class app: the app, then `Main`'s list (and what each group lists), then the plugins, in that
-    order.
+    Describe and check a class app: the app, then the groups it lists (and what each group lists), then the plugins,
+    in that order.
 
     A plugin is checked on its own, and one that fails any check is disabled whole, never the app: it is left out
     of the commands and listed in `AppSpec.broken` with its reason.
@@ -93,8 +92,6 @@ def build_app_spec(
 
     Args:
         app (type): A `BaseApp` subclass.
-        items (Iterable[object] | None): `Main`'s list: `CommandGroup` classes, or factories (callables with no
-            arguments) returning one, each called once.
         plugins (Iterable[Plugin] | None): The plugins, loaded; `None` reads the entry points of the group the app
             names (`class App(BaseApp, plugins = "mycli")`: `mycli.plugins`), none when it names none.
         check_app (Callable[[LayerSpec], None] | None): What else the app's own class must pass, before any plugin is
@@ -104,13 +101,12 @@ def build_app_spec(
         depth (int): How many command words a command may be reached by, at most (`Main(..., depth = ...)`).
 
     Raises:
-        KremyDefinitionError: The first thing refused in the app or `Main`'s list, in `Main`'s order (a plugin's
+        KremyDefinitionError: The first thing refused in the app or its groups, in `Main`'s order (a plugin's
             fault is never raised).
     """
     try:
         return _build(
             app = app,
-            items = items,
             plugins = plugins,
             check_app = check_app,
             check = check,
@@ -139,7 +135,6 @@ def _run_build_step[T](cls: type, step: Callable[[], T]) -> T:
 
 def _build(
     app: type,
-    items: Iterable[object] | None,
     plugins: Iterable[Plugin] | None,
     check_app: Callable[[LayerSpec], None] | None,
     check: Callable[[str, CommandSpec | GroupSpec], None] | None,
@@ -154,13 +149,8 @@ def _build(
         else:
             plugins = ()
 
-    #* 1. Resolve: every class of Main's list known (a factory called once), before anything is checked; what a group
-    #* lists is resolved as its group is built.
-    placed = [
-        resolve_item_type(item, f"Main's list, item {index}") for index, item in enumerate(items or (), start = 1)
-        ]
-
-    #* 2. Each class by the rules of its kind, and against where it is placed; a group's own list built with it.
+    #* 1. The app, then each class it lists by the rules of its kind and against where it is placed, in the order
+    #* listed (a factory called as its turn comes), each group's own list built with it.
     _run_build_step(app, lambda: check_shadowed_builtins(app))
     if is_hidden(app):
         raise KremyDefinitionError(
@@ -178,26 +168,22 @@ def _build(
         add_command_once(app, owners, command_key(method_name), f"{app.__name__}.{method_name}")
         commands[command_key(method_name)] = method_command(method, (command_key(method_name),), (app_layer,))
     placing = _Placing(app = app, seen = {}, distribution = "", depth = depth)
-    for cls in placed:
-        _run_build_step(cls, lambda: _note_placed(placing, cls, "Main's list"))
-        name = _run_build_step(cls, lambda: class_command_name(cls))
-        _run_build_step(cls, lambda: add_command_once(app, owners, name, f"the group {cls.__name__}"))
-        commands[name] = _build_node(
-            placing = placing,
-            cls = cls,
-            path = (name,),
-            above = (app_layer,),
-            parent = None,
-            )
+    commands.update(_build_nested(
+        placing = placing,
+        holder = app,
+        path = (),
+        layers = (app_layer,),
+        owners = owners,
+        ))
     for command in every_command(commands):
         _run_build_step(command.layers[-1].cls, lambda: _check_depth(command, app, depth))
 
-    #* 3. Every flag unique along every path of the app and its list, with everything known.
+    #* 2. Every flag unique along every path of the app and its groups, with everything known.
     for command in every_command(commands):
         #* A clash is about the class along the path that brought the later name: the innermost.
         _run_build_step(command.layers[-1].cls, lambda: check_unique_along_path(command, plugin_labels = {}))
 
-    #* 4. Each plugin on its own, after all of that: one that fails anything is disabled whole, and the app goes on.
+    #* 3. Each plugin on its own, after all of that: one that fails anything is disabled whole, and the app goes on.
     broken: list[BrokenPlugin] = []
     versions: dict[str, str] = {}
     for plugin in plugins:
@@ -228,7 +214,7 @@ def _build(
             )
     if not commands and not broken:               # an app of plugins, all disabled, still shows its help and why
         raise KremyDefinitionError(
-            f"{app.__name__} has no commands: give it a public method, or put a group in Main's list"
+            f"{app.__name__} has no commands: give it a public method, or list a group in its groups = [...]"
             )
 
     return AppSpec(
@@ -265,7 +251,7 @@ def _note_placed(placing: _Placing, cls: type, where: str) -> None:
     Args:
         placing (_Placing): What the tree shares.
         cls (type): The class.
-        where (str): How a message names the list (`Main's list`, `Deploy's commands`).
+        where (str): How a message names the list (`Shop's groups`, `Deploy's groups`).
 
     Raises:
         KremyDefinitionError: It is listed somewhere already.
@@ -301,7 +287,7 @@ def _build_node(
     _run_build_step(cls, lambda: check_command_placement(cls, placing.app, parent, plugin = placing.plugin))
 
     def nested(layers: tuple[LayerSpec, ...], owners: dict[str, str]) -> dict[str, CommandSpec | GroupSpec]:
-        return _build_nested(placing = placing, group = cls, path = path, layers = layers, owners = owners)
+        return _build_nested(placing = placing, holder = cls, path = path, layers = layers, owners = owners)
 
     return _run_build_step(cls, lambda: build_group_spec(
         cls = cls,
@@ -314,46 +300,49 @@ def _build_node(
 
 def _build_nested(
     placing: _Placing,
-    group: GroupClass,
+    holder: type,
     path: tuple[str, ...],
     layers: tuple[LayerSpec, ...],
     owners: dict[str, str],
     ) -> dict[str, CommandSpec | GroupSpec]:
     """
-    What a group lists in its `commands = [...]`, in order: each item resolved (a factory called once), its name
-    free in the group (its methods took theirs first), built under it.
+    What the app or a group lists in its `groups = [...]`, in order: each item resolved (a factory called once), its
+    name free beside the holder's own commands (its methods took theirs first), built under it.
 
     Args:
         placing (_Placing): What the tree shares.
-        group (GroupClass): The group.
-        path (tuple[str, ...]): The words that reach the group.
-        layers (tuple[LayerSpec, ...]): The group's layers: the app's, each group's above, its own.
-        owners (dict[str, str]): The names taken in the group so far, with what holds each.
+        holder (type): The app or the group whose `groups` these are.
+        path (tuple[str, ...]): The words that reach the holder (none for the app).
+        layers (tuple[LayerSpec, ...]): The holder's layers: the app's, each group's above, its own.
+        owners (dict[str, str]): The names taken in the holder so far, with what holds each.
 
     Raises:
-        KremyDefinitionError: `commands` that is no list; an item refused as an item of `Main`'s list is; a name
-            taken; a class listed twice.
+        KremyDefinitionError: `groups` that is no list; an item that is no group (or a factory of one); a name taken;
+            a class listed twice.
     """
-    given = commands_keyword(group)
+    given = groups_keyword(holder)
     if given is None:
         return {}
+    name_of = holder.__name__
     if not isinstance(given, (list, tuple)):
+        base, example = ("BaseApp", "Deploy") if holder is placing.app else ("CommandGroup", "Canary")
         raise KremyDefinitionError(
-            f"{group.__name__}: commands = {describe_object(given)} must list the groups in it: "
-            f"class {group.__name__}(CommandGroup, commands = [Canary])"
+            f"{name_of}: groups = {describe_object(given)} must list the groups under it: "
+            f"class {name_of}({base}, groups = [{example}])"
             )
+    parent = None if holder is placing.app else holder
     nodes: dict[str, CommandSpec | GroupSpec] = {}
     for index, item in enumerate(cast("list[object] | tuple[object, ...]", given), start = 1):
-        cls = resolve_item_type(item, f"{group.__name__}'s commands, item {index}")
-        _run_build_step(cls, lambda: _note_placed(placing, cls, f"{group.__name__}'s commands"))
+        cls = _run_build_step(holder, lambda: resolve_item_type(item, f"{name_of}'s groups, item {index}"))
+        _run_build_step(cls, lambda: _note_placed(placing, cls, f"{name_of}'s groups"))
         name = _run_build_step(cls, lambda: class_command_name(cls))
-        add_command_once(group, owners, name, f"the group {cls.__name__}")
+        _run_build_step(cls, lambda: add_command_once(holder, owners, name, f"the group {cls.__name__}"))
         nodes[name] = _build_node(
             placing = placing,
             cls = cls,
             path = (*path, name),
             above = layers,
-            parent = group,
+            parent = parent,
             )
     return nodes
 
@@ -390,7 +379,7 @@ def _refuse_too_deep(label: str, path: tuple[str, ...], app: type, depth: int) -
     words = len(path)
     if words <= depth:
         return
-    fix = "flatten it" if words > DEEPEST else f"flatten it, or set Main({app.__name__}, [...], depth = {words})"
+    fix = "flatten it" if words > DEEPEST else f"flatten it, or set Main({app.__name__}, depth = {words})"
     raise KremyDefinitionError(
         f"{label} is {words} levels below {app.__name__} ({' '.join(path)}); the limit is {depth}: {fix}"
         )
@@ -421,10 +410,10 @@ def _add_plugin(
         raise KremyDefinitionError(plugin.broken)
     app = placing.app
     cls = resolve_item_type(plugin.loaded, plugin.label)
-    if commands_keyword(cls) is not None:
+    if groups_keyword(cls) is not None:
         raise KremyDefinitionError(
-            f"{plugin.label}: {cls.__name__} has commands = [...], and a plugin is one group, holding none: remove "
-            "commands = [...], and give each group it listed an entry point of its own"
+            f"{plugin.label}: {cls.__name__} has groups = [...], and a plugin is one group, holding none: remove "
+            "groups = [...], and give each group it listed an entry point of its own"
             )
     name = _run_build_step(cls, lambda: class_command_name(cls))
     taken = dict(owners)

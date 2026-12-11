@@ -13,6 +13,7 @@ from enforced import InvalidDataError
 from kremy import BaseApp, CommandGroup, Fail, Main, UsageError, flag
 from kremy._errors import FailDisplay
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 @pytest.fixture(autouse = True)
@@ -96,7 +97,7 @@ class Deploy(CommandGroup[App]):
 
 
 def test_a_class_app_fails_and_refuses_too() -> None:
-    cli = Main(App, [Deploy])
+    cli = Main(app_with(App, [Deploy]))
     assert run(cli, ["deploy", "run", "v9"]) == (1, "", "error: release v9 not found\n")
     assert run(cli, ["report", "--since", "2026-12-07", "--until", "2026-12-01"]) == (
         2,

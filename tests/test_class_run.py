@@ -19,6 +19,7 @@ from kremy._app import build_app_spec
 from kremy._errors import ErrorLine, RunContext, usage_problem_line
 from kremy._help import get_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
+from app_cases import app_with
 
 
 PROGRAM = "python3 app.py"
@@ -98,8 +99,8 @@ class Status(CommandGroup[App]):
         return f"{' '.join(services) or 'all'} on {int(self.port)}"
 
 
-cli = Main(App, [Deploy, Status])
-SPEC = build_app_spec(App, [Deploy, Status])
+cli = Main(app_with(App, [Deploy, Status]))
+SPEC = build_app_spec(app_with(App, [Deploy, Status]))
 
 
 @pytest.fixture(autouse = True)
@@ -578,12 +579,12 @@ def test_an_app_whose_module_isn_t_in_sys_modules(tmp_path: object, capsys: pyte
     source = tmp_path / "ran.py"
     source.write_text(
         "from kremy import BaseApp, CommandGroup, Main, flag\n"
-        "class App(BaseApp):\n"
-        "    verbose: bool = flag(default = False)\n"
         "class Deploy(CommandGroup['App']):\n"
         "    def run(self, tag: str, /) -> str:\n"
         "        return tag\n"
-        "cli = Main(App, [Deploy])\n"
+        "class App(BaseApp, groups = [Deploy]):\n"
+        "    verbose: bool = flag(default = False)\n"
+        "cli = Main(App)\n"
         )
     ran = runpy.run_path(str(source), run_name = "ran_by_runpy")["cli"]
     assert (ran(["deploy"]), ran(["deploy", "-h"]), ran(["deploy", "run", "v1"])) == (2, 0, 0)
@@ -598,7 +599,7 @@ def test_a_group_s_flags_are_headed_by_its_name_as_typed() -> None:
 
         def go(self) -> None: ...
 
-    spec = build_app_spec(App, [Deploy2])
+    spec = build_app_spec(app_with(App, [Deploy2]))
     shown = get_help_display(spec.node(("ship", "go")), program = PROGRAM)
     assert [heading for heading, _ in shown.flag_groups] == ["ship flags", "Global flags"]
 
@@ -623,7 +624,7 @@ def test_root_is_one_app_object_everywhere(capsys: pytest.CaptureFixture[str]) -
         def list(self) -> None:
             self._note()
 
-    root_cli = Main(Root, [Jobs])
+    root_cli = Main(app_with(Root, [Jobs]))
     for argv in (["check"], ["jobs", "list"]):
         seen.clear()
         assert root_cli(argv) == 0

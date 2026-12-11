@@ -106,12 +106,12 @@ def test_a_command_method_is_checked_when_python_calls_it() -> None:
 # ── class keywords: kremy's only (enforced's options are not its API) ────────────────────────
 
 @pytest.mark.parametrize(("base", "keyword", "message"), [
-    (BaseApp, "name", "X: name is not a class keyword of BaseApp; it takes plugins = ..."),
-    (BaseApp, "check_return", "X: check_return is not a class keyword of BaseApp; it takes plugins = ..."),
+    (BaseApp, "name", "X: name is not a class keyword of BaseApp; it takes groups = [...] and plugins = ..."),
+    (BaseApp, "check_return", "X: check_return is not a class keyword of BaseApp; it takes groups = [...] and plugins = ..."),
     (
         CommandGroup[App],
         "coerce",
-        "X: coerce is not a class keyword of CommandGroup; it takes name = ... and commands = [...]",
+        "X: coerce is not a class keyword of CommandGroup; it takes name = ... and groups = [...]",
         ),
     ])
 def test_a_class_keyword_kremy_doesnt_take_is_refused(base: type, keyword: str, message: str) -> None:

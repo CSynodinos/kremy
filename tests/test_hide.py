@@ -8,6 +8,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
 from kremy._app import Plugin, build_app_spec
 from kremy._help import get_help_display
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 @hide_flags("trace")
@@ -57,7 +58,7 @@ class Debug(CommandGroup[App]):
         return f"probe {self.depth} raw={raw}"
 
 
-cli = Runner(Main(App, [Deploy, Debug]), program = "app")
+cli = Runner(Main(app_with(App, [Deploy, Debug])), program = "app")
 
 
 def _out(argv: str) -> tuple[int, str, str]:
@@ -190,7 +191,7 @@ def test_the_help_of_a_command_of_a_hidden_group_leaves_out_its_hidden_flags() -
 
 
 def test_the_usage_line_of_a_command_lists_no_hidden_flag_even_when_all_are_listed() -> None:
-    spec = build_app_spec(App, [Deploy]).node(("deploy", "run"))
+    spec = build_app_spec(app_with(App, [Deploy])).node(("deploy", "run"))
     usage = get_help_display(spec, program = "app").usage
     assert usage == "app deploy run <tag: text> [--fast] [--region <text>] [--verbose]"
 
@@ -266,7 +267,7 @@ def test_a_hidden_plugin_is_typed_and_never_listed() -> None:
         Plugin(name = "quiet", distribution = "mycli_quiet", loaded = Quiet),
         Plugin(name = "loud", distribution = "mycli_loud", loaded = Loud),
         ]
-    spec = build_app_spec(App, [Deploy], plugins = plugins)
+    spec = build_app_spec(app_with(App, [Deploy]), plugins = plugins)
     assert (list(spec.commands), spec.broken) == (["status", "secret", "zap", "deploy", "quiet", "loud"], ())
     shown = get_help_display(spec, program = "app")
     assert [row.name for row in shown.plugins] == ["loud"]
@@ -311,7 +312,7 @@ def test_a_hidden_flag_that_is_not_a_flag_is_refused_naming_the_flags() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd: hide_flags names zzz, which is no flag of Odd (its flags: q). Fix the name, or remove it"
         )
 
@@ -324,7 +325,7 @@ def test_a_hidden_flag_without_a_default_is_refused() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd: hide_flags names token, which has no default. A hidden flag is never listed, so no usage line would say "
         "it is required: give it a default, or remove it from hide_flags"
         )
@@ -336,7 +337,7 @@ def test_a_positional_can_not_be_hidden() -> None:
         def go(self, name: str, /) -> str:
             return name
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd.go: hide_flags names name, which is a positional argument, and only flags can be hidden. Make it "
         "keyword-only (after *), or remove it from hide_flags"
         )
@@ -351,7 +352,7 @@ def test_hiding_a_thing_and_its_flags_is_a_conflict() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd is hidden, so its flags are never listed: remove @hide_flags, or remove @hide to keep it visible and "
         "hide only some flags"
         )
@@ -367,7 +368,7 @@ def test_hiding_a_command_and_its_flags_is_a_conflict() -> None:
         def other(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd.go is hidden, so its flags are never listed: remove @hide_flags, or remove @hide to keep it visible and "
         "hide only some flags"
         )
@@ -380,7 +381,7 @@ def test_the_flags_of_a_command_in_a_hidden_group_can_still_be_hidden() -> None:
         def go(self, *, loud: bool = False) -> str:
             return f"{loud}"
 
-    assert Runner(Main(App, [Fine]), program = "app").invoke("fine go --loud").stdout == "True\n"
+    assert Runner(Main(app_with(App, [Fine])), program = "app").invoke("fine go --loud").stdout == "True\n"
 
 
 def test_a_group_whose_commands_are_all_hidden_is_refused() -> None:
@@ -389,7 +390,7 @@ def test_a_group_whose_commands_are_all_hidden_is_refused() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Every command of Odd is hidden, so the group would list none: remove @hide from one of them, or hide the "
         "group (@hide on class Odd)"
         )
@@ -427,7 +428,7 @@ def test_a_private_method_is_not_hidden_but_not_there_at_all() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd._inner is private (it starts with _), so it is not on the command line, and hiding it says nothing: "
         "remove @hide or @hide_flags"
         )
@@ -463,7 +464,7 @@ def test_a_hidden_group_whose_commands_are_all_hidden_is_not_told_to_hide_itself
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Every command of Odd is hidden, so the group would list none: remove @hide from one of them"
         )
 
@@ -480,7 +481,7 @@ def test_a_hidden_subclass_of_a_template_that_hides_flags_is_no_conflict() -> No
     class Concrete(Template):
         pass
 
-    runner = Runner(Main(App, [Concrete]), program = "app")
+    runner = Runner(Main(app_with(App, [Concrete])), program = "app")
     assert runner.invoke("concrete go --deep").stdout == "True\n"
     assert "concrete" not in runner.invoke("--help").stdout
 
@@ -495,7 +496,7 @@ def test_a_set_of_flags_marked_above_its_flags_decorator_is_refused_where_it_is_
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(App, [Odd])) == (
+    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Shared is a set of flags, and a set of flags can't be hidden whole: remove @hide. @hide_flags hides flags "
         "(on the class that takes them, or on this one)"
         )

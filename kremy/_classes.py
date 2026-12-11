@@ -11,7 +11,7 @@ an app is refused.
 At run time kremy hands each object it makes one thing, under the one name it reserves: `self.kremy`, whose `root`
 is the app (for the app itself as for a group) and whose `parent` is the group above.
 
-Where a group goes is said by `Main`'s list (the top level) and each group's `commands = [...]`; the
+Where a group goes is said by the class that lists it: the app's `groups = [...]` (the top level), or a group's; the
 generic (`CommandGroup[Shop, Deploy]`) is optional and only types `self.kremy` (the build refuses one that disagrees).
 """
 from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
@@ -44,7 +44,7 @@ _NAME: Final = "__kremy_name__"
 _DOC: Final = "__kremy_doc__"
 _PLUGINS: Final = "__kremy_plugins__"
 _FLAGS: Final = "__kremy_flags__"                       # set on a `@flags` class, never inherited
-_COMMANDS: Final = "__kremy_commands__"
+_GROUPS: Final = "__kremy_groups__"
 
 #* The app a class is under, and the group directly above it (None: directly under the app). Without a generic the
 #* root is Any; a class that names only the app (`CommandGroup[Shop]`) is directly under it.
@@ -297,7 +297,7 @@ class KremyContext(Generic[RootT, ParentT]):
             
             class Subsystem(CommandGroup[Deploy]):
             
-            class Deploy(CommandGroup[App], commands = [Subsystem]):
+            class Deploy(CommandGroup[App], groups = [Subsystem]):
                 ...
             
             ```
@@ -376,24 +376,34 @@ def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str)
 class BaseApp(KremyBase):
     """
     The app of a class app: its annotated attributes are the global flags (typed after the command, or before the
-    path), its public methods the top-level commands. `Main(App, [Deploy, Status, Build])` puts it together.
+    path), its public methods the top-level commands, and the groups it lists (`groups = [...]`) the rest of the tree.
+    `Main(App)` puts it together.
 
-        >>> class App(BaseApp):
+        >>> class App(BaseApp, groups = [Deploy, Status]):
         ...     verbose: bool = flag(default = False, doc = "Print every step.")
         ...
         ...     def check(self) -> None:
         ...         \"\"\"Check that the settings can be read.\"\"\"
 
-    Its one class keyword names its plugins: `class App(BaseApp, plugins = "mycli")` reads the entry points of the
-    group `mycli.plugins`; without it, none are read. Its name is how it was started.
+    Its class keywords: `groups = [...]`, the groups directly under it (a class, or a function with no arguments that
+    returns one); `plugins = "mycli"`, which reads the entry points of the group `mycli.plugins` (without it, none are
+    read). Its name is how it was started.
     """
     __slots__ = ()
 
-    def __init_subclass__(cls, *, plugins: str | None = None, **keywords: Never) -> None:
-        _refuse_keywords(cls, "BaseApp", keywords, "it takes plugins = ...")
+    def __init_subclass__(
+        cls,
+        *,
+        plugins: str | None = None,
+        groups: "Sequence[Nested] | None" = None,
+        **keywords: Never,
+        ) -> None:
+        _refuse_keywords(cls, "BaseApp", keywords, "it takes groups = [...] and plugins = ...")
         super().__init_subclass__()
         if plugins is not None:
             type.__setattr__(cls, _PLUGINS, plugins)    # a class derived from the app inherits it
+        if groups is not None:
+            type.__setattr__(cls, _GROUPS, groups)      # inherited too, unless a derived app lists its own
         return
 
     @property
@@ -405,7 +415,7 @@ class BaseApp(KremyBase):
 class CommandGroup(KremyBase, Generic[RootT, ParentT]):
     """
     A group of commands (`mycli deploy run`): its annotated attributes are its flags (typed after the command), its
-    public methods its commands, and the groups it lists its nested ones: `class Deploy(CommandGroup, commands =
+    public methods its commands, and the groups it lists its nested ones: `class Deploy(CommandGroup, groups =
     [Canary])` gives `mycli deploy canary ...`. The generic types `self.kremy`: `CommandGroup[App]` (directly under
     the app) gives `self.kremy.root: App`, `CommandGroup[App, Deploy]` (under Deploy) `self.kremy.parent: Deploy` too.
     Named after the class in lower case, or `name = ...` as a class keyword. A group has no `__call__`: a group is
@@ -417,15 +427,15 @@ class CommandGroup(KremyBase, Generic[RootT, ParentT]):
         cls,
         *,
         name: str | None = None,
-        commands: "Sequence[Nested] | None" = None,
+        groups: "Sequence[Nested] | None" = None,
         **keywords: Never,
         ) -> None:
-        _refuse_keywords(cls, "CommandGroup", keywords, "it takes name = ... and commands = [...]")
+        _refuse_keywords(cls, "CommandGroup", keywords, "it takes name = ... and groups = [...]")
         super().__init_subclass__()
         type.__setattr__(cls, _NAME, name)
-        if commands is not None:
+        if groups is not None:
             #* Inherited, as a method is: a subclass of a group holds what the group holds, unless it lists its own.
-            type.__setattr__(cls, _COMMANDS, commands)  # what it holds is checked by Main
+            type.__setattr__(cls, _GROUPS, groups)      # what it holds is checked by Main
         return
 
     @property
@@ -456,8 +466,8 @@ def _context_of(instance: object) -> Any:
     return context
 
 
-#* What a group's `commands = [...]` holds, as `Main`'s list does: a group, or a function with no arguments that
-#* returns one (called once, when `Main` builds: so a class defined further down can be listed).
+#* What `groups = [...]` holds, on the app or a group: a group, or a function with no arguments that returns one
+#* (called once, when `Main` builds: so a class defined further down can be listed).
 type Nested = type[CommandGroup[Any, Any]] | Callable[[], type[CommandGroup[Any, Any]]]
 
 
@@ -469,11 +479,11 @@ def class_name_keyword(cls: type) -> object:
     return vars(cls).get(_NAME)
 
 
-def commands_keyword(cls: type) -> object:
+def groups_keyword(cls: type) -> object:
     """
-    The `commands = [...]` a group gave itself or its base group, as given (`Main` checks it); `None` when none did.
+    The `groups = [...]` an app or a group gave itself or its base, as given (`Main` checks it); `None` when none did.
     """
-    return getattr(cls, _COMMANDS, None)
+    return getattr(cls, _GROUPS, None)
 
 
 def plugins_keyword(cls: type) -> object:

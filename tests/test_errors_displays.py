@@ -12,6 +12,7 @@ from kremy import Main
 from kremy.testing import Runner, plain_text
 from kremy._errors import ErrorDisplay, ErrorLine
 from kremy._kremy_env import KremyEnv, _WARNED, env_flag
+from app_cases import app_with
 from errors_cases import PROGRAM, greet, USAGE_CASES, deploy, display_of
 
 
@@ -179,7 +180,7 @@ def test_the_words_a_fix_corrects_are_bold_on_a_terminal() -> None:
         def write(self, *, loud: bool = False) -> str:
             return "x"
 
-    runner = Runner(Main(App, [Report]), program = "app")
+    runner = Runner(Main(app_with(App, [Report])), program = "app")
     drawn = runner.invoke("reprt --help", terminal = True).stderr
     assert "app \x1b[1mreport\x1b[0m \x1b[1;36m--help\x1b[0m" in drawn                  # the command bold, --help as ever
     assert "│ write: app report --help " in plain_text(drawn)

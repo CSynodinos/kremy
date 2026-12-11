@@ -14,6 +14,7 @@ from kremy._scan import UsageProblem, scan_app, scan_commandspec
 from kremy._app import build_app_spec
 from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, get_function_spec
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 def tool(
@@ -41,7 +42,7 @@ class Deploy(CommandGroup[App]):
 
 
 function_app = Runner(Main(tool), program = "app")
-class_app = Runner(Main(App, [Deploy]), program = "app")
+class_app = Runner(Main(app_with(App, [Deploy])), program = "app")
 
 
 @pytest.mark.parametrize(("argv", "printed"), [
@@ -231,7 +232,7 @@ def _counted(flags: tuple[Flag, ...]) -> tuple[Flag, ...]:
 
 def _counting_app() -> AppSpec:
     """The class app with its `quiet` made a counted flag, wherever the spec holds it."""
-    app = build_app_spec(App, [Deploy])
+    app = build_app_spec(app_with(App, [Deploy]))
     commands: dict[str, CommandSpec | GroupSpec] = {}
     for name, node in app.commands.items():
         if isinstance(node, GroupSpec):

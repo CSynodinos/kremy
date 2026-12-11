@@ -12,7 +12,7 @@ import pytest
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._app import build_app_spec
 from kremy._spec import CommandSpec, GroupSpec
-from app_cases import App, Deploy, refused
+from app_cases import App, Deploy, app_with, refused
 
 
 def _app_with(**members: object) -> type:
@@ -47,9 +47,9 @@ def test_no_commands() -> None:
     class Lonely(BaseApp):
         verbose: bool = False
 
-    assert refused(App, [Empty]) == "Empty has no commands: a group holds at least one (a public method, or a group in commands = [...])"
+    assert refused(App, [Empty]) == "Empty has no commands: a group holds at least one (a public method, or a group in groups = [...])"
     assert refused(Lonely) == (
-        "Lonely has no commands: give it a public method, or put a group in Main's list"
+        "Lonely has no commands: give it a public method, or list a group in its groups = [...]"
         )
 
 
@@ -66,7 +66,7 @@ def test_no_commands() -> None:
     (lambda: _group_with(url = property(lambda self: "x")),
      "G.url is a property, which the command line can neither run nor type. Make it private (_url), or a method"),
     (lambda: _app_with(Inner = Deploy),
-     "A.Inner is a class inside A: define it beside A, and list it in Main's list"),
+     "A.Inner is a class inside A: define it beside A, and list it in A's groups = [...]"),
     (lambda: _group_with(Other = type("Other", (BaseApp,), {"go": lambda self: None})),
      "G.Other is an app inside G, and an app is never inside another class: define it beside G, and run it with "
      "Main(Other)"),
@@ -97,7 +97,7 @@ def test_private_helpers_and_nested_classes_that_are_no_command_are_welcome() ->
         def _url(self) -> str:
             return ""
 
-    assert list(build_app_spec(App, [Helpers]).commands["helpers"].commands) == ["go"]     # type: ignore[union-attr]
+    assert list(build_app_spec(app_with(App, [Helpers])).commands["helpers"].commands) == ["go"]     # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(("annotations", "values", "message"), [
@@ -170,12 +170,12 @@ class Save(_Retries, CommandGroup[Mixed]):
 
 
 def test_a_mixin_s_methods_and_flags(capsys: pytest.CaptureFixture[str]) -> None:
-    spec = build_app_spec(Mixed, [Ship, Save])
+    spec = build_app_spec(app_with(Mixed, [Ship, Save]))
     ship = spec.commands["ship"]
     assert isinstance(ship, GroupSpec)
     assert (list(spec.commands), list(ship.commands)) == (["check", "ping", "ship", "save"], ["check", "run"])
     assert [(flag.name, flag.doc) for flag in ship.commands["run"].flags] == [("retries", "How often to retry.")]
-    cli = Main(Mixed, [Ship, Save])
+    cli = Main(app_with(Mixed, [Ship, Save]))
     for argv, out in ((["check"], "Mixed healthy"), (["ship", "check"], "Ship healthy"),
                       (["ship", "run", "--retries", "2"], "ship in 3"), (["save", "now"], "save in 1")):
         assert (cli(argv), capsys.readouterr().out) == (0, f"{out}\n"), argv
@@ -191,7 +191,7 @@ def test_a_flag_mixin_that_is_no_dataclass_is_refused_at_its_line() -> None:
         def run(self) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(Mixed, [Ship])
+        build_app_spec(app_with(Mixed, [Ship]))
     assert str(caught.value) == (
         "Ship.retries is a flag of Plain, a mixin that isn't a dataclass, so Ship can't take its flags. Write "
         "@flags above class Plain"
@@ -207,7 +207,7 @@ def test_a_flag_mixed_into_the_app_and_a_group_clashes() -> None:
         def run(self) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(Both, [Ship])
+        build_app_spec(app_with(Both, [Ship]))
     assert str(caught.value) == "--retries is declared by Both and by Ship. Rename one of them"
 
 
@@ -234,7 +234,7 @@ def test_a_member_shadowing_a_builtin_its_annotations_use_is_refused() -> None:
         "list[str] can't use the builtin. Name it list_: it is still typed list"
         )
     with pytest.raises(KremyDefinitionError) as caught:
-        Main(Store, [Stock])
+        Main(app_with(Store, [Stock]))
     assert str(caught.value).startswith("Stock.type is named like Python's type, so in Stock's body type is this")
     assert caught.value.about is Stock
 

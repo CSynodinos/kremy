@@ -2,7 +2,7 @@
 kremy: a class-based command-line framework, validated by enforced.
 
 A function app (`run(greet)`, or `cli = Main(greet)` then `cli()`) or a class app (`BaseApp`, `CommandGroup`,
-`flag`: `run(App, [Deploy, Status])`).
+`flag`: `class App(BaseApp, groups = [Deploy, Status])`, then `run(App)`).
 """
 
 from ._classes import AppParent, BaseApp, CommandGroup, flag, flags

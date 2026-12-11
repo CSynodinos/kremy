@@ -17,6 +17,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
 from kremy._output.returns import check_return
+from app_cases import app_with
 
 
 @pytest.fixture(autouse = True)
@@ -242,4 +243,4 @@ def test_a_class_app_s_command_is_checked_too() -> None:
         def shelved(self) -> list[str]: ...
 
     assert refused(App).startswith("App.counts returns dict[str, int], which can't be printed")
-    Main(Fine, [Shelf])
+    Main(app_with(Fine, [Shelf]))

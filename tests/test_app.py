@@ -11,7 +11,7 @@ from enforced import InvalidDataError
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import build_app_spec
 from kremy._spec import REQUIRED, CommandSpec, GroupSpec
-from app_cases import App, Deploy, Status, Clean, refused
+from app_cases import App, Deploy, Status, Clean, refused, app_with
 
 
 class Build(CommandGroup[App], name = "make"):
@@ -21,7 +21,7 @@ class Build(CommandGroup[App], name = "make"):
 
 
 def test_the_tree() -> None:
-    spec = build_app_spec(App, [Deploy, Status, Clean, Build])
+    spec = build_app_spec(app_with(App, [Deploy, Status, Clean, Build]))
     assert list(spec.commands) == ["version", "deploy", "status", "clean", "make"]
     assert spec.private == frozenset({"_helper"})
     assert spec.doc == "Deploy and watch."
@@ -37,15 +37,16 @@ def test_the_tree() -> None:
 
 
 def test_a_command_holds_every_flag_of_its_path_its_own_first() -> None:
-    spec = build_app_spec(App, [Deploy])
+    app = app_with(App, [Deploy])
+    spec = build_app_spec(app)
     run = spec.node(("deploy", "run"))
     assert isinstance(run, CommandSpec)
     assert run.command_sequence == ("deploy", "run")
     assert [(flag.form, flag.owner, flag.of_class) for flag in run.flags] == [
         ("--dry-run", "Deploy.run", None), ("--region", "Deploy", Deploy), ("--token", "Deploy", Deploy),
-        ("--verbose", "App", App),
+        ("--verbose", "App", app),
         ]
-    assert [layer.cls for layer in run.layers] == [App, Deploy]
+    assert [layer.cls for layer in run.layers] == [app, Deploy]
 
 
 def test_names_by_the_flags_rules() -> None:
@@ -57,7 +58,7 @@ def test_names_by_the_flags_rules() -> None:
     class DeployAll(CommandGroup[App], name = "ship_it"):
         def x(self) -> None: ...
 
-    spec = build_app_spec(App, [Deployall, DeployAll])
+    spec = build_app_spec(app_with(App, [Deployall, DeployAll]))
     assert list(spec.commands) == ["version", "deployall", "ship-it"]
     group = spec.commands["deployall"]
     assert isinstance(group, GroupSpec)
@@ -70,7 +71,7 @@ def test_the_doc_is_the_class_own_never_dataclass_s() -> None:
 
         def go(self) -> None: ...
 
-    assert build_app_spec(App, [Plain]).commands["plain"].doc == ""
+    assert build_app_spec(app_with(App, [Plain])).commands["plain"].doc == ""
 
 
 def test_main_without_a_list() -> None:
@@ -91,21 +92,21 @@ def test_an_item_refused() -> None:
         raise ValueError("no token")
 
     assert refused(App, [Other]) == (
-        "Main's list, item 1: Other is a BaseApp, and an app is Main's first argument, never a group: Main(Other), "
+        "App's groups, item 1: Other is a BaseApp, and an app is what Main is given, never a group: Main(Other), "
         "or remove it from here"
         )
     assert refused(App, [Deploy, Plain]) == (
-        "Main's list, item 2: the class Plain is no CommandGroup: derive it from one (class Plain(CommandGroup)), or "
+        "App's groups, item 2: the class Plain is no CommandGroup: derive it from one (class Plain(CommandGroup)), or "
         "remove it from here"
         )
     assert refused(App, [3]) == (
-        "Main's list, item 1 is an object of type int: give a CommandGroup, or a function that returns one"
+        "App's groups, item 1 is an object of type int: give a CommandGroup, or a function that returns one"
         )
     assert refused(App, [make]) == (
-        "Main's list, item 1: make() returned an object of type int, which is no CommandGroup: return a CommandGroup "
+        "App's groups, item 1: make() returned an object of type int, which is no CommandGroup: return a CommandGroup "
         "class"
         )
-    assert refused(App, [boom]) == "Main's list, item 1: boom() raised ValueError: no token"
+    assert refused(App, [boom]) == "App's groups, item 1: boom() raised ValueError: no token"
 
 
 def test_a_factory_is_called_once_with_the_app_class_existing() -> None:
@@ -115,7 +116,7 @@ def test_a_factory_is_called_once_with_the_app_class_existing() -> None:
         calls.append(App)                           # the app class exists when the factory runs
         return Deploy
 
-    spec = build_app_spec(App, [make_deploy, Build])
+    spec = build_app_spec(app_with(App, [make_deploy, Build]))
     assert calls == [App]
     assert list(spec.commands) == ["version", "deploy", "make"]
 
@@ -132,7 +133,8 @@ def test_a_factory_s_class_is_checked_as_any() -> None:
 
 def test_main_refuses_a_group_as_the_app() -> None:
     assert refused(Deploy) == (
-        "Main(Deploy): Deploy is a group, which goes in Main's list, under an app: Main(App, [Deploy])"
+        "Main(Deploy): Deploy is a group, which goes under an app: list it in the app's groups = [...] (class "
+        "App(BaseApp, groups = [Deploy])), and give Main the app"
         )
 
 
@@ -141,7 +143,7 @@ def test_two_apps_in_one_run() -> None:
         def hello(self) -> str:
             return "hi"
 
-    first, second = Main(App, [Deploy]), Main(Other)
+    first, second = Main(app_with(App, [Deploy])), Main(Other)
     assert (first(["version"]), second(["hello"])) == (0, 0)
 
 
@@ -163,15 +165,20 @@ def test_a_name_taken_twice() -> None:
     assert refused(App, [Twice]) == f"Twice: the command go is both Twice.go and Twice.go_. {note}"
 
 
-@pytest.mark.parametrize("commands", [Deploy, (Deploy,), "x", 3])
-def test_a_list_of_commands_that_is_no_list_is_refused_by_enforced(commands: Any) -> None:
-    with pytest.raises(InvalidDataError) as caught:
-        Main(App, commands)
-    assert "commands" in str(caught.value) and "Main._check_commands" in str(caught.value)
+@pytest.mark.parametrize(("given", "shown"), [(Deploy, "the class Deploy"), ("x", "an object of type str"), (3, "an object of type int")])
+def test_groups_that_is_no_list_is_refused(given: Any, shown: str) -> None:
+    import types
+
+    def check(self: object) -> None: ...
+
+    odd = types.new_class("Odd", (BaseApp,), {"groups": given}, lambda ns: ns.update(check = check))
+    assert refused(odd) == f"Odd: groups = {shown} must list the groups under it: class Odd(BaseApp, groups = [Deploy])"
 
 
-def test_a_group_class_for_the_app_or_a_wrong_item_is_still_kremy_s_to_refuse() -> None:
-    assert refused(App, ["x"]).startswith("Main's list, item 1 is an object of type str: give a CommandGroup")   # type: ignore[list-item]
+def test_an_item_of_the_app_s_groups_is_refused_with_its_place() -> None:
+    assert refused(App, ["x"]) == (
+        "App's groups, item 1 is an object of type str: give a CommandGroup, or a function that returns one"
+        )
 
 
 @pytest.mark.parametrize(("name", "shown"), [
@@ -186,3 +193,23 @@ def test_a_name_that_is_no_text_is_refused(name: object, shown: str) -> None:
 
     group = types.new_class("G", (CommandGroup[App],), {"name": name}, lambda ns: ns.update(run = run))
     assert refused(App, [group]) == f'G: name = {shown} must be the command as typed, in text: name = "make"'
+
+
+def test_an_app_s_groups_are_inherited_unless_it_lists_its_own() -> None:
+    class Ship(CommandGroup):
+        def go(self) -> None: ...
+
+    class Watch(CommandGroup):
+        def go(self) -> None: ...
+
+    class Base(BaseApp, groups = [Ship]):
+        def check(self) -> None: ...
+
+    class Same(Base):
+        pass
+
+    class Own(Base, groups = [Watch]):
+        pass
+
+    assert list(build_app_spec(Same).commands) == ["check", "ship"]
+    assert list(build_app_spec(Own).commands) == ["check", "watch"]

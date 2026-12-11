@@ -9,6 +9,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, hide,
 from kremy._app import build_app_spec
 from kremy._help import get_help_display
 from kremy.testing import Runner
+from app_cases import app_with
 
 NOTE = "(hidden) marks what the help leaves out without --help-all."
 
@@ -56,7 +57,7 @@ class Debug(CommandGroup[App]):
         return "state"
 
 
-cli = Runner(Main(App, [Deploy, Debug]), program = "app")
+cli = Runner(Main(app_with(App, [Deploy, Debug])), program = "app")
 
 
 def _help(argv: str) -> str:
@@ -245,7 +246,7 @@ def test_errors_and_suggestions_list_no_hidden_thing_after_help_all_either() -> 
 
 
 def test_a_hidden_row_is_dim_and_slanted_with_colour_and_marked_without_it() -> None:
-    spec = build_app_spec(App, [Deploy, Debug])
+    spec = build_app_spec(app_with(App, [Deploy, Debug]))
     display = get_help_display(spec, program = "app", show_hidden = True)
     coloured = display.render(width = 80, colour = True)
     #* One style for everything hidden (dim, italic); the visible rows have neither; the text says nothing more.

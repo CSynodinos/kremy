@@ -11,6 +11,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, Fail, KremyDefinitionError, Main, flag
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 events: list[str] = []
@@ -66,7 +67,7 @@ class Db(Traced, CommandGroup[App]):
             yield row
 
 
-cli = Main(App, [Db], version = "1.0")
+cli = Main(app_with(App, [Db]), version = "1.0")
 
 
 def run(argv: list[str]) -> tuple[int, str, str]:
@@ -131,7 +132,7 @@ def test_the_async_pair_in_one_event_loop(capsys: pytest.CaptureFixture[str]) ->
             events.append("count")
             return 2
 
-    pooled = Main(App, [Pool])
+    pooled = Main(app_with(App, [Pool]))
     assert (pooled(["pool", "fetch"]), capsys.readouterr().out) == (0, "fetched\n")
     assert events == ["enter App", "aenter Pool", "fetch", "aexit Pool", "exit App"]
     events.clear()
@@ -158,7 +159,7 @@ def test_half_a_pair_is_refused_when_main_builds() -> None:
         "Write def __exit__(self, *exc: object) -> None"
         )
     with pytest.raises(KremyDefinitionError) as caught:
-        Main(App, [Closes])
+        Main(app_with(App, [Closes]))
     assert str(caught.value) == (
         "Closes has __aexit__ but no __aenter__: kremy enters an object it makes, and leaves it when the command "
         "ends. Write async def __aenter__(self) -> Self"

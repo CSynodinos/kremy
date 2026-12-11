@@ -13,6 +13,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
 from kremy._app import build_app_spec, flag_fields
 from kremy._spec import UNANNOTATED
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 @flags
@@ -47,7 +48,7 @@ class Backup(Retries, CommandGroup[App]):
         return f"backup {self.retries}"
 
 
-runner = Runner(Main(App, [Deploy, Backup]), program = "app")
+runner = Runner(Main(app_with(App, [Deploy, Backup])), program = "app")
 
 
 # ── a mixin of flags ─────────────────────────────────────────────────────────
@@ -108,7 +109,7 @@ def test_a_plain_dataclass_mixin_is_documented_by_its_args_too() -> None:
         def check(self) -> str:
             return "x"
 
-    assert "How long to wait." in Runner(Main(App, [Probe]), program = "app").invoke("probe --help").stdout
+    assert "How long to wait." in Runner(Main(app_with(App, [Probe])), program = "app").invoke("probe --help").stdout
 
 
 def test_the_class_is_a_keyword_only_dataclass() -> None:
@@ -154,7 +155,7 @@ def test_a_plain_keyword_dataclass_mixin_is_still_accepted() -> None:
         def check(self) -> str:
             return str(self.timeout.total_seconds())
 
-    assert Runner(Main(App, [Probe])).invoke("probe check --timeout 5s").stdout == "5.0\n"
+    assert Runner(Main(app_with(App, [Probe]))).invoke("probe check --timeout 5s").stdout == "5.0\n"
 
 
 def test_a_mixin_declared_before_its_type_is_read_when_mixed_in() -> None:

@@ -29,7 +29,7 @@ def check_command_placement(cls: GroupClass, app: type, parent: type | None, *, 
     Args:
         cls (GroupClass): The group.
         app (type): The app.
-        parent (type | None): The group whose `commands = [...]` lists it, or `None` for `Main`'s list.
+        parent (type | None): The group whose `groups = [...]` lists it, or `None` for the app's.
         plugin (bool): It is a plugin, which goes directly under the app.
 
     Raises:
@@ -48,7 +48,7 @@ def check_command_placement(cls: GroupClass, app: type, parent: type | None, *, 
         return                                          # some group, or the app: not said, so nothing to check
     if named_parent is None and parent is not None:
         raise KremyDefinitionError(
-            f"{cls.__name__} is in {parent.__name__}'s commands, and its generic puts it directly under the app: {fix}"
+            f"{cls.__name__} is in {parent.__name__}'s groups, and its generic puts it directly under the app: {fix}"
             )
     if named_parent is None or (parent is not None and _fits(parent, named_parent)):
         return
@@ -75,16 +75,16 @@ def check_command_placement(cls: GroupClass, app: type, parent: type | None, *, 
             )
     if parent is None and _is_protocol(named_parent):
         raise KremyDefinitionError(
-            f"{name}'s generic puts it under a group that fits {named}, and it is in Main's list, directly under the "
-            f"app: list it in that group's commands = [...], or write {fix}"
+            f"{name}'s generic puts it under a group that fits {named}, and it is in {app.__name__}'s groups, directly "
+            f"under the app: list it in that group's groups = [...], or write {fix}"
             )
     if parent is None:
         raise KremyDefinitionError(
-            f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in Main's list, directly under "
-            f"the app. List it in {named_parent.__name__}'s commands = [...], or write {fix}"
+            f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {app.__name__}'s groups, "
+            f"directly under the app: list it in {named_parent.__name__}'s groups = [...], or write {fix}"
             )
     raise KremyDefinitionError(
-        f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {parent.__name__}'s commands: "
+        f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {parent.__name__}'s groups: "
         f"{fix}"
         )
 

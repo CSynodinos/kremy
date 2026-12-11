@@ -78,14 +78,14 @@ _CLASS_APP = '''
 import sys
 from kremy import BaseApp, CommandGroup, Main, flag
 
-class App(BaseApp):
-    verbose: bool = flag(default = False)
-
-class Deploy(CommandGroup[App]):
+class Deploy(CommandGroup["App"]):
     def run(self, tag: str, /) -> str:
         return f"run {tag}"
 
-code = Main(App, [Deploy])(sys.argv[1:])
+class App(BaseApp, groups = [Deploy]):
+    verbose: bool = flag(default = False)
+
+code = Main(App)(sys.argv[1:])
 loaded = [module for module in ("rich", "kremy._help", "kremy._errors.renderer", "kremy._app.plugins") if module in sys.modules]
 print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
 sys.exit(code)

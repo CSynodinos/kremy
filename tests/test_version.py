@@ -11,6 +11,7 @@ from enforced import InvalidDataError
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, from_distribution
 from kremy._help import get_help_display
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 def greet(name: str, /, *, loud: bool = False) -> str:
@@ -50,7 +51,7 @@ def test_a_function_app_s_version(argv: list[str]) -> None:
 
 @pytest.mark.parametrize("argv", [["--version"], ["deploy", "--version"], ["deploy", "run", "v1", "--version"], ["zzz", "--version"]])
 def test_a_class_app_s_version(argv: list[str]) -> None:
-    assert run(Main(App, [Deploy], version = "2.0"), argv) == (0, "mycli 2.0\n", "")
+    assert run(Main(app_with(App, [Deploy]), version = "2.0"), argv) == (0, "mycli 2.0\n", "")
 
 
 def test_help_first_is_the_help() -> None:
@@ -128,7 +129,7 @@ def test_a_flag_typed_version_is_refused_when_the_app_has_one() -> None:
     note = "would be typed --version, which kremy keeps for the app's version (Main(..., version = ...)). Rename it"
     for app, items, owner in ((show, None, "show"), (named, None, "named"), (App, [Versioned], "Versioned")):
         with pytest.raises(KremyDefinitionError) as caught:
-            Main(app, items, version = "1")                         # type: ignore[arg-type]
+            Main(app_with(app, items) if items is not None else app, version = "1")     # type: ignore[arg-type]
         assert str(caught.value) == f"{owner}: version {note}"
 
 
@@ -137,7 +138,7 @@ def test_the_help_lists_it_with_the_flags_typed_anywhere() -> None:
 
     function_help = get_help_display(get_function_spec(greet), program = "mycli", version = True)
     assert [row.name for row in function_help.flags] == ["--loud", "--version"]
-    cli = Main(App, [Deploy], version = "2.0")
+    cli = Main(app_with(App, [Deploy]), version = "2.0")
     assert cli._app is not None
     for path in ((), ("deploy",), ("deploy", "run")):
         shown = get_help_display(cli._app.node(path), program = "mycli", version = True)

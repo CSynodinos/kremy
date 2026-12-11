@@ -184,16 +184,16 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
                 )
         case type():
             #* A class inside a class is never read as part of the tree: it is defined beside it and listed, so the
-            #* tree is said in one way (Main's list, a group's commands = [...]).
+            #* tree is said in one way (the app's or a group's groups = [...]).
             if issubclass(value, BaseApp):
                 raise KremyDefinitionError(
                     f"{label}.{name} is an app inside {label}, and an app is never inside another class: define it "
                     f"beside {label}, and run it with Main({name})"
                     )
             if issubclass(value, CommandGroup):
-                location_record = "Main's list" if kind == "app" else f"{label}'s commands = [...]"
                 raise KremyDefinitionError(
-                    f"{label}.{name} is a class inside {label}: define it beside {label}, and list it in {location_record}"
+                    f"{label}.{name} is a class inside {label}: define it beside {label}, and list it in {label}'s "
+                    "groups = [...]"
                     )
         case Field():
             #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass

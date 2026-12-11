@@ -2,12 +2,13 @@
 One word of a command line: whether it is a flag, its name and its value after `=`, a bundle of short switches,
 what can be typed by name, how a flag is spelled in a fix, and how many words a flag takes.
 """
-from .._spec import Flag, Node, Positional, forms_of, without_trailing_underscore
+from .._spec import Flag, Node, Positional, forms_of, reads_as_int, without_trailing_underscore
 from typing import Final
 import re
 
 
 __all__ = [
+    "find_glued_int_flag",
     "flag_spellings",
     "flag_table",
     "HELP",
@@ -31,6 +32,8 @@ def value_word_count(entry: Flag | Positional, value: str | None, words: list[st
     return 1 if index < len(words) and not looks_like_flag(words[index]) else 0
 
 
+#* -d5: one letter, then digits.
+_GLUED_INT: Final = re.compile(r"-(?P<letter>[A-Za-z])(?P<digits>[0-9]+)")
 HELP: Final = ("--help", "-h")
 VERSION: Final = "--version"
 #* A dash then a digit (or a dot and a digit) is a value, never a flag: a flag's name can't start with a digit. So
@@ -79,6 +82,39 @@ def switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple[
     return bundle
 
 
+def find_glued_int_flag(
+    form: str,
+    value: str | None,
+    table: dict[str, Flag | Positional],
+    ) -> tuple[Flag, str] | None:
+    """
+    The flag and the number a word glues together (`-d5` is `-d` and `5`), or `None` when it is no such word: a
+    one-letter flag that takes one value read as an integer, then only digits. Anything else (`-d5k`, `-d-5`,
+    `-d5=3`, a word flag, a list, a counted flag, a flag of another type) keeps its refusal.
+
+    Args:
+        form (str): The word's name in flag form.
+        value (str | None): What followed `=` in the word, if anything.
+        table (dict[str, Flag | Positional]): What can be typed by name, by form.
+
+    Returns:
+        tuple[Flag, str] | None: The flag and its digits.
+
+    Examples:
+        With `depth: int` as `-d`:
+
+        - `find_glued_int_flag("-d5", None, table)` is `(depth, "5")`.
+        - `find_glued_int_flag("-d5k", None, table)` and `find_glued_int_flag("-d5", "3", table)` are `None`.
+    """
+    match = _GLUED_INT.fullmatch(form)
+    if match is None or value is not None:
+        return None
+    entry = table.get(f"-{match['letter']}")
+    if not isinstance(entry, Flag) or entry.kind != "value" or not reads_as_int(entry.annotation):
+        return None
+    return entry, match["digits"]
+
+
 def typed_at(entry: Flag, spec: Node, words: list[str], start: int, end: int) -> int:
     """
     The place of the first word in `words[start:end]` that types a flag: the flag itself, or a bundle of short
@@ -110,6 +146,8 @@ def typed_at(entry: Flag, spec: Node, words: list[str], start: int, end: int) ->
             continue
         form, value = split_flag_word(words[position])
         if form in forms_of(entry):
+            return position
+        if (glued := find_glued_int_flag(form, value, table)) is not None and glued[0] is entry:
             return position
         bundle = switch_bundle(form, table) if value is None else None
         if bundle is not None and any(switch is entry for _, switch in bundle):

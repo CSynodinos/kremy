@@ -3,7 +3,7 @@ Where a name lives in a class app: every flag the app declares and whose it is, 
 for help, and the plugin a line is about (a disabled one included).
 """
 from .problems import UsageProblem
-from .words import HELP, VERSION, flag_table, is_switch, looks_like_flag, split_flag_word
+from .words import HELP, VERSION, flag_table, find_glued_int_flag, is_switch, looks_like_flag, split_flag_word
 from .meant import closest_name
 from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, command_key, forms_of
 
@@ -121,6 +121,8 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
             form, value = split_flag_word(word)
             if form in HELP or form == VERSION:
                 continue                                    # the help or the version asked for: no flag to read past
+            if find_glued_int_flag(form, value, entries) is not None:
+                continue                                    # -d5: a flag and its value in one word
             entry = entries.get(form) or (entries.get(close) if (close := closest_name(form, entries)) else None)
             follows = value is None and index < len(words) and not looks_like_flag(words[index])
             if follows and (entry is None or (form not in entries and is_switch(entry))):

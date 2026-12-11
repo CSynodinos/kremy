@@ -7,6 +7,7 @@ from .words import (
     HELP,
     flag_spellings,
     flag_table,
+    find_glued_int_flag,
     is_switch,
     looks_like_flag,
     split_flag_word,
@@ -166,8 +167,9 @@ def read_known(
     problems: list[UsageProblem],
     ) -> int | None:
     """
-    A flag word read, when it names something of `table` (`_read_named`) or is a bundle of its short switches
-    (`_read_bundle`); `None` when it is neither, so the caller says what is wrong with it.
+    A flag word read, when it names something of `table` (`_read_named`), is a bundle of its short switches
+    (`_read_bundle`) or a one-letter int flag glued to its digits (`-d5`); `None` when it is none of them, so the
+    caller says what is wrong with it.
 
     Args:
         spec (Node): What the line is read against (a problem's).
@@ -209,6 +211,21 @@ def read_known(
             problems = problems,
             )
         return index                                    # a switch takes no word: the place is kept
+    if (glued := find_glued_int_flag(form, value, table)) is not None:
+        #* -d5 is -d 5, a spelling: read as the flag typed alone, its value the digits.
+        entry, digits = glued
+        return _read_named(
+            spec = spec,
+            entry = entry,
+            word = f"-{form[1]}",
+            value = digits,
+            words = words,
+            index = index,
+            flags = flags,
+            named_positionals = named_positionals,
+            flag_forms = flag_forms,
+            problems = problems,
+            )
     return None
 
 

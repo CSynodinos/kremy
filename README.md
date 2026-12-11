@@ -906,6 +906,12 @@ from kremy import from_distribution, run
 run(Shop, version = from_distribution("shop"))
 ```
 
+Without a name, `from_distribution()` reads the distribution that provides the package the app is defined in: the
+app's class in `shop/app.py` gives the `shop` package's distribution, whichever file calls `run`. If the app's class
+lives in a package other than the one you ship (a shared `shop_core` in the `shop-cli` distribution), name yours. Both
+are read only when `--version` is typed; an app defined in the script that is run, a package no distribution
+installs, and one that several provide are refused then, each with its fix.
+
 ## Verbose output
 
 Give `Main` or `run` `verbosity = True`, and the app takes `-v`, `-vv`, `-vvv` and `--verbose` (the same as `-v`),

@@ -1,6 +1,7 @@
 """
 `--version`: kremy's flag when an app gives a version (`Main(..., version = "1.4.0")`, or
-`from_distribution("mycli")`), typed alone, anywhere before `--`; no flag of the app may be typed so.
+`from_distribution("mycli")`, or `from_distribution()` for the distribution that holds the app), typed alone, anywhere
+before `--`; no flag of the app may be typed so.
 """
 from .._scan import UsageProblem
 from .._spec import AppSpec, CommandSpec, Flag, KremyDefinitionError, Positional, describe_object, function_label
@@ -15,6 +16,7 @@ __all__ = [
     "asks_for_version",
     "check_version_free",
     "checked_version",
+    "distribution_of",
     "ensure_no_version_entries",
     "from_distribution",
     "refuse_version_value",
@@ -28,19 +30,25 @@ class FromDistribution:
     reading it. Made by `from_distribution`.
 
     Args:
-        name (str): The distribution's name, as `pip` knows it (`mycli`).
+        name (str | None): The distribution's name, as `pip` knows it (`mycli`); `None` for the one that provides the
+            package the app is defined in.
     """
-    name: str
+    name: str | None
 
 
 @validate
-def from_distribution(name: NonEmptyStr) -> FromDistribution:
+def from_distribution(name: NonEmptyStr | None = None) -> FromDistribution:
     """
     The version of an installed distribution, for `Main(..., version = from_distribution("mycli"))`: read from its
     metadata when `--version` is typed, so the version is written once, in `pyproject.toml`.
 
+    Without a name, it is the distribution that provides the package the app is defined in: the top-level package of
+    the app's class (or function), wherever in the package it is, never the file that calls `run`. An app defined in a
+    package other than the one you ship (a shared `shop_core` in the `shop-cli` distribution) gets that package's
+    distribution: name yours then.
+
     Args:
-        name (NonEmptyStr): The distribution's name (`mycli`).
+        name (NonEmptyStr | None): The distribution's name (`mycli`); `None` to find it from the app.
 
     Returns:
         FromDistribution: What `Main` reads the version from.
@@ -49,6 +57,46 @@ def from_distribution(name: NonEmptyStr) -> FromDistribution:
         InvalidDataError: A name that isn't text, or is empty or only whitespace (enforced checks it).
     """
     return FromDistribution(name)
+
+
+def distribution_of(app: object) -> str:
+    """
+    The installed distribution that provides the package an app is defined in, for `from_distribution()`: read when
+    `--version` is typed.
+
+    Args:
+        app (object): The app's class or function.
+
+    Raises:
+        KremyDefinitionError: The app is defined in the script that is run (no package); its package is installed by
+            no distribution, or by several.
+    """
+    import inspect
+    from importlib.metadata import packages_distributions
+
+    target = inspect.unwrap(app) if callable(app) else app
+    module = str(getattr(target, "__module__", "") or "")
+    name = str(getattr(target, "__qualname__", getattr(target, "__name__", "the app")))
+    called = "Main(version = from_distribution())"
+    if not module or module == "__main__":
+        raise KremyDefinitionError(
+            f"{called}: {name} is defined in the script that is run, which is no installed package, so its "
+            "distribution can't be found. Name it: from_distribution(\"mycli\")"
+            )
+    package = module.partition(".")[0]
+    found = list(dict.fromkeys(packages_distributions().get(package, [])))      # an editable install lists one twice
+    if not found:
+        raise KremyDefinitionError(
+            f"{called}: the package {package} ({name} is defined in it) isn't installed by any distribution, so its "
+            "version can't be read. Install it (pip install -e .), or give the version as text"
+            )
+    if len(found) > 1:
+        listed = ", ".join(found[:-1]) + f" and {found[-1]}"
+        raise KremyDefinitionError(
+            f"{called}: the package {package} is provided by {listed}, so which version is meant is yours to say: "
+            f'from_distribution("{found[0]}")'
+            )
+    return found[0]
 
 
 #* `--version` is kremy's when an app gives a version: typed alone, anywhere before `--`.

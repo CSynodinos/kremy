@@ -96,6 +96,74 @@ def test_a_distribution_that_isn_t_installed(capsys: pytest.CaptureFixture[str])
         )
 
 
+# ── from_distribution(): the distribution that holds the app ──────────────────────────────────
+
+def _in_module(module: str) -> Any:
+    """`greet`'s twin, defined (as far as Python can tell) in a module of that name."""
+    def hello(name: str, /) -> str:
+        """Say hello."""
+        return f"Hello {name}"
+
+    hello.__module__ = module
+    return hello
+
+
+@pytest.mark.parametrize("module", ["enforced", "enforced._validator._wrapping"])    # anywhere in the package
+def test_no_name_reads_the_distribution_that_holds_the_app(module: str) -> None:
+    from importlib.metadata import version
+
+    cli = Main(_in_module(module), version = from_distribution())
+    assert run(cli, ["--version"]) == (0, f"mycli {version('enforced')}\n", "")
+
+
+def test_no_name_for_a_class_app_reads_its_class_s_package() -> None:
+    from importlib.metadata import version
+
+    app = app_with(App, [Deploy])
+    app.__module__ = "enforced.cli"
+    assert run(Main(app, version = from_distribution()), ["--version"]) == (0, f"mycli {version('enforced')}\n", "")
+
+
+def test_a_package_listed_twice_by_one_distribution_is_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.metadata as metadata
+
+    #* An editable install lists its package once per file that names it.
+    monkeypatch.setattr(metadata, "packages_distributions", lambda: {"shop": ["shop-cli", "shop-cli"]})
+    monkeypatch.setattr(metadata, "version", lambda name: {"shop-cli": "2.1.0"}[name])
+    assert run(Main(_in_module("shop.app"), version = from_distribution()), ["--version"]) == (0, "mycli 2.1.0\n", "")
+
+
+@pytest.mark.parametrize(("module", "found", "message"), [
+    (
+        "__main__",
+        {},
+        "Main(version = from_distribution()): _in_module.<locals>.hello is defined in the script that is run, which is "
+        'no installed package, so its distribution can\'t be found. Name it: from_distribution("mycli")',
+        ),
+    (
+        "no_such_pkg_xyz.cli",
+        {},
+        "Main(version = from_distribution()): the package no_such_pkg_xyz (_in_module.<locals>.hello is defined in it) "
+        "isn't installed by any distribution, so its version can't be read. Install it (pip install -e .), or give "
+        "the version as text",
+        ),
+    (
+        "shop.app",
+        {"shop": ["shop-cli", "shop-core"]},
+        'Main(version = from_distribution()): the package shop is provided by shop-cli and shop-core, so which '
+        'version is meant is yours to say: from_distribution("shop-cli")',
+        ),
+    ])
+def test_no_name_refused(monkeypatch: pytest.MonkeyPatch, module: str, found: dict[str, list[str]], message: str) -> None:
+    import importlib.metadata as metadata
+
+    if found:
+        monkeypatch.setattr(metadata, "packages_distributions", lambda: found)
+    code, out, err = run(Main(_in_module(module), version = from_distribution()), ["--version"])
+    assert (code, out) == (1, "")
+    assert err.splitlines()[0] == f"KremyDefinitionError: {message}"
+
+
 def test_a_run_never_reads_the_distribution(capsys: pytest.CaptureFixture[str]) -> None:
     #* Read only when --version is typed: an app with no such distribution still runs.
     assert run(Main(greet, version = from_distribution("no-such-dist-xyz")), ["Ana"]) == (0, "Hello Ana\n", "")
@@ -157,7 +225,7 @@ def test_a_class_app_s_command_named_version_is_no_flag() -> None:
         )
 
 
-@pytest.mark.parametrize("name", [3, None, "", "   ", ["mycli"]])
+@pytest.mark.parametrize("name", [3, "", "   ", ["mycli"]])          # None is no name: the app's distribution
 def test_a_distribution_name_is_non_empty_text(name: Any) -> None:
     with pytest.raises(InvalidDataError) as caught:
         from_distribution(name)

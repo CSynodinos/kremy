@@ -16,6 +16,7 @@ from .._main_flags.version import (
     asks_for_version,
     check_version_free,
     checked_version,
+    distribution_of,
     ensure_no_version_entries,
     refuse_version_value,
     )
@@ -65,7 +66,8 @@ class Main:
 
     Args:
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
-        version (str | FromDistribution | None): The app's version (`"1.4.0"`, or `from_distribution("mycli")`):
+        version (str | FromDistribution | None): The app's version (`"1.4.0"`, `from_distribution("mycli")`, or
+            `from_distribution()` for the distribution that holds the app):
             `--version` typed anywhere before `--` prints `mycli 1.4.0` and exits 0, and no flag may be typed
             `--version`. `None`: no `--version`.
         verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, kremy's: the level of the run, 0 to 3,
@@ -325,13 +327,16 @@ class Main:
         if isinstance(version, FromDistribution):
             from importlib.metadata import PackageNotFoundError, version as installed
             try:
-                text = installed(version.name)
-            except PackageNotFoundError:
+                name = version.name if version.name is not None else distribution_of(self._target())
+                try:
+                    text = installed(name)
+                except PackageNotFoundError:
+                    raise KremyDefinitionError(
+                        f'Main(version = from_distribution("{name}")): the distribution {name} isn\'t installed, so its '
+                        "version can't be read. Install it (pip install -e .), or give the version as text"
+                        ) from None
+            except KremyDefinitionError as refusal:
                 from .._errors import RunContext, error_renderer
-                refusal = KremyDefinitionError(
-                    f'Main(version = from_distribution("{version.name}")): the distribution {version.name} isn\'t '
-                    "installed, so its version can't be read. Install it (pip install -e .), or give the version as text"
-                    )
                 display = error_renderer(refusal, RunContext(argv = tuple(argv), program = program, target = self._target()))
                 print(display.render(), end = "", file = sys.stderr)
                 return display.exit_code

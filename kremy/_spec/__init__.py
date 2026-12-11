@@ -8,6 +8,7 @@ name is typed, `names`; what an annotation is, `kinds`; the rules a parameter pa
 `docstrings`.
 """
 from .layers import (
+    DEEPEST,
     FLAG_DOC,
     FLAG_SHORT,
     REQUIRED,
@@ -60,6 +61,7 @@ __all__ = [
     "AppSpec",
     "BrokenPlugin",
     "CommandSpec",
+    "DEEPEST",
     "Flag",
     "FlagKind",
     "GroupSpec",

@@ -124,9 +124,10 @@ def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple
     for layer in reversed(spec.layers):
         if layer.cls is own_class:
             continue
-        #* By the name the user types (`ship flags` for name = "ship"), never a Python name: the group is the path's
-        #* first word.
-        heading = "Global flags" if layer.cls is app_class else f"{spec.command_sequence[0]} flags"
+        #* By the words the user types to reach it (`ship flags` for name = "ship", `deploy canary flags` for a group in
+        #* deploy), never a Python name: the layer at place i is reached by the path's first i words.
+        words = " ".join(spec.command_sequence[:spec.layers.index(layer)])
+        heading = "Global flags" if layer.cls is app_class else f"{words} flags"
         groups.append((heading, layer.flags))
     return own, groups
 

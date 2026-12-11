@@ -7,6 +7,7 @@ from .names import check_typed_once, describe_object, flag_form, function_label
 from .kinds import flag_kind, is_plain_switch
 from .validate import check_parameter
 from .docstrings import arg_docs_from_docstring
+from .hiding import hide_and_hide_flags_conflict_check, hidden_flag_names, is_hidden, with_hidden_flags
 from typing import Annotated, Any, NamedTuple, cast, get_args, get_origin, get_type_hints
 from types import BuiltinFunctionType, FunctionType, MethodType
 from functools import partial
@@ -39,6 +40,11 @@ def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
         refused = _describe_refused_callable(fn)
         raise KremyDefinitionError(
             f"Main takes a function written with def or async def, got {refused.kind}: {refused.fix}"
+            )
+    if is_hidden(fn):
+        raise KremyDefinitionError(
+            f"{function_label(fn)} is the app's only command, and an app with nothing to list can't hide it: remove "
+            "@hide (@hide_flags hides flags)"
             )
     all_parameters = list(inspect.signature(fn).parameters.values())
     return _build_command_spec(fn, all_parameters, command_sequence = ())
@@ -165,12 +171,14 @@ def _build_command_spec(
                 )
 
     check_typed_once(label, (*positionals, *flags))
+    hide_and_hide_flags_conflict_check(fn, label)
     return CommandSpec(
         command_sequence = command_sequence,
         target = fn,
         positionals = tuple(positionals),
-        flags = tuple(flags),
+        flags = with_hidden_flags(tuple(flags), tuple(positionals), hidden_flag_names(fn), label = label),
         doc = doc,
+        hidden = is_hidden(fn),
         )
 
 

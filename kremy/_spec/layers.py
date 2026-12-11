@@ -115,6 +115,7 @@ class Flag:
         of_class (type | None): The class whose attribute it is (its value goes to that object); `None` for a
             parameter of the command.
         short (str): Its short name's letter (`v` for `-v`), or empty.
+        hidden (bool): Typed and checked as any flag, but never listed or suggested (`hide_flags`).
     """
     name: str
     form: str
@@ -125,6 +126,7 @@ class Flag:
     doc: str = ""
     of_class: type | None = None
     short: str = ""
+    hidden: bool = False
 
 
 @dataclass(frozen = True, slots = True)
@@ -157,6 +159,7 @@ class CommandSpec:
         doc (str): Its docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): For a class app, the classes along the path, the app first; the last one's
             object is `target`'s `self`. Empty for a function app.
+        hidden (bool): Typed as any command, but never listed or suggested (`hide`).
     """
     command_sequence: tuple[str, ...]
     target: Callable[..., object]
@@ -164,6 +167,7 @@ class CommandSpec:
     flags: tuple[Flag, ...]
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
+    hidden: bool = False
 
 
 @dataclass(frozen = True, slots = True)
@@ -181,6 +185,7 @@ class GroupSpec:
         layers (tuple[LayerSpec, ...]): The app's layer, then its own.
         plugin (str): The distribution it came from, for a plugin; empty otherwise.
         positionals (tuple[Positional, ...]): None: a group takes none.
+        hidden (bool): Typed as any group, but never listed or suggested, nor its commands (`hide`).
     """
     command_sequence: tuple[str, ...]
     target: type
@@ -191,6 +196,7 @@ class GroupSpec:
     layers: tuple[LayerSpec, ...] = ()
     plugin: str = ""
     positionals: tuple[Positional, ...] = ()
+    hidden: bool = False
 
 
 @dataclass(frozen = True, slots = True)

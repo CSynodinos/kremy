@@ -35,6 +35,18 @@ from .names import (
     listed,
     without_trailing_underscore,
     )
+from .hiding import (
+    HIDE_FLAGS_MARK,
+    HIDE_MARK,
+    hide_and_hide_flags_conflict_check,
+    hidden_flag_names,
+    is_hidden,
+    word_is_displayed,
+    mark_hidden,
+    mark_hidden_flags,
+    get_displayed_entries,
+    with_hidden_flags,
+    )
 from .kinds import dict_types, flag_kind, is_transform, is_type_model, reads_as_int, transform_input, typemodel_base
 from .validate import check_parameter
 from .build import get_function_spec, get_method_spec
@@ -59,6 +71,7 @@ __all__ = [
     "Positional",
     "annotation_name",
     "arg_docs_from_docstring",
+    "hide_and_hide_flags_conflict_check",
     "check_parameter",
     "check_typed_once",
     "command_key",
@@ -71,12 +84,21 @@ __all__ = [
     "function_label",
     "get_function_spec",
     "get_method_spec",
+    "hidden_flag_names",
+    "HIDE_FLAGS_MARK",
+    "HIDE_MARK",
     "indent_of",
+    "is_hidden",
+    "word_is_displayed",
     "is_transform",
     "is_type_model",
     "listed",
+    "mark_hidden",
+    "mark_hidden_flags",
+    "get_displayed_entries",
     "reads_as_int",
     "transform_input",
     "typemodel_base",
+    "with_hidden_flags",
     "without_trailing_underscore",
     ]

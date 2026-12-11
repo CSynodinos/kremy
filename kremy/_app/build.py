@@ -27,6 +27,7 @@ from .._spec import (
     command_key,
     describe_object,
     every_command,
+    is_hidden,
     )
 from .._classes import CommandGroup, own_doc, plugins_keyword
 from collections.abc import Callable, Iterable
@@ -145,6 +146,11 @@ def _build(
     #* 2. Each class by the rules of its kind, and against the app as its parent.
     for layer in (app, *placed):
         _run_build_step(layer, lambda: check_shadowed_builtins(layer))
+    if is_hidden(app):
+        raise KremyDefinitionError(
+            f"{app.__name__} is the app, and the app is where the help starts: remove @hide (@hide_flags hides "
+            "flags, @hide a group or a command)"
+            )
     app_layer = class_layer(app)
     if check_app is not None:
         check_app(app_layer)

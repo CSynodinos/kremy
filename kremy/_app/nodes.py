@@ -20,6 +20,7 @@ from .._spec import (
     is_hidden,
     with_hidden_flags,
     )
+from collections.abc import Callable
 from dataclasses import replace
 from types import FunctionType
 from typing import Any, cast
@@ -29,6 +30,7 @@ import re
 
 __all__ = [
     "add_command_once",
+    "NestedBuilder",
     "build_group_spec",
     "class_command_name",
     "command_class",
@@ -40,8 +42,10 @@ __all__ = [
 
 
 #* A group's class, a command class: what `Main`'s list and the plugins give, once resolved.
-type GroupClass = type[CommandGroup[Any]]
-type CommandClass = type[Command[Any]]
+type GroupClass = type[CommandGroup[Any, Any]]
+type CommandClass = type[Command[Any, Any]]
+#* What builds the groups and command classes a group lists, given the group's layers and the names its methods took.
+type NestedBuilder = Callable[[tuple[LayerSpec, ...], dict[str, str]], dict[str, CommandSpec | GroupSpec]]
 
 
 def resolve_item_type(item: object, place: str) -> GroupClass | CommandClass:
@@ -97,25 +101,43 @@ def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...]) -> CommandSpec
     return replace(spec, flags = (*spec.flags, *path_flags), layers = layers)
 
 
-def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribution: str) -> GroupSpec:
+def build_group_spec(
+    cls: GroupClass,
+    path: tuple[str, ...],
+    above: tuple[LayerSpec, ...],
+    distribution: str,
+    nested: NestedBuilder,
+    ) -> GroupSpec:
     """
-    A group: its flags, its methods as commands (each with the group's and the app's flags), its private names.
+    A group: its flags, its methods as commands (each with the flags of every class along its path), the groups and
+    command classes it lists (`commands = [...]`, built by `nested`), its private names.
+
+    Args:
+        cls (GroupClass): The group.
+        path (tuple[str, ...]): The words that reach it (`("deploy", "canary")`).
+        above (tuple[LayerSpec, ...]): The layers above it: the app's, then each group's.
+        distribution (str): For a plugin, its distribution; empty otherwise.
+        nested (NestedBuilder): Builds what the group lists, given its layers and the names its methods took.
 
     Raises:
-        KremyDefinitionError: As its members and flags are refused; a group with no commands; two of its methods
-            one name.
+        KremyDefinitionError: As its members and flags are refused; a group with no commands; two of its commands
+            one name; every command hidden.
     """
     layer = class_layer(cls)
     methods, private = collect_cls_members(cls, "group")
-    if not methods:
-        raise KremyDefinitionError(f"{cls.__name__} has no commands: a group holds at least one (a public method)")
-    layers = (app_layer, layer)
-    commands: dict[str, CommandSpec] = {}
+    layers = (*above, layer)
+    commands: dict[str, CommandSpec | GroupSpec] = {}
     owners: dict[str, str] = {}
     for method_name, method in methods:
         key = command_key(method_name)
         add_command_once(cls, owners, key, f"{cls.__name__}.{method_name}")
-        commands[key] = method_command(method, (name, key), layers)
+        commands[key] = method_command(method, (*path, key), layers)
+    commands.update(nested(layers, owners))
+    if not commands:
+        raise KremyDefinitionError(
+            f"{cls.__name__} has no commands: a group holds at least one (a public method, or a class in "
+            "commands = [...])"
+            )
     if all(command.hidden for command in commands.values()):
         #* Even a hidden group lists its commands in the help the user asks of it.
         hide_group = "" if is_hidden(cls) else f", or hide the group (@hide on class {cls.__name__})"
@@ -124,9 +146,10 @@ def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribut
             f"them{hide_group}"
             )
     return GroupSpec(
-        command_sequence = (name,),
+        command_sequence = path,
         target = cls,
-        flags = (*layer.flags, *app_layer.flags),
+        # The flags of this group: its own, then those of the layers above it.
+        flags = (*layer.flags, *(flag for above_layer in reversed(above) for flag in above_layer.flags)),
         commands = commands,
         private = private,
         doc = own_doc(cls),
@@ -136,7 +159,7 @@ def build_group_spec(cls: GroupClass, name: str, app_layer: LayerSpec, distribut
         )
 
 
-def command_class(cls: CommandClass, name: str, app_layer: LayerSpec) -> CommandSpec:
+def command_class(cls: CommandClass, path: tuple[str, ...], above: tuple[LayerSpec, ...]) -> CommandSpec:
     """
     A command class: run by its `__call__`, whose signature is its inputs, read as a function's; its doc its class's
     docstring, whose `Args:` describe `__call__`'s parameters. It holds no flags: its attributes are private state.
@@ -164,7 +187,7 @@ def command_class(cls: CommandClass, name: str, app_layer: LayerSpec) -> Command
             f"{cls.__name__}"
             )
     hide_and_hide_flags_conflict_check(cls, cls.__name__, flags_of = call)
-    spec = get_method_spec(call, command_sequence = (name,))
+    spec = get_method_spec(call, command_sequence = path)
     doc = own_doc(cls)
     docs = arg_docs_from_docstring(doc)
     parameters = list(inspect.signature(call).parameters)[1:]
@@ -186,7 +209,7 @@ def command_class(cls: CommandClass, name: str, app_layer: LayerSpec) -> Command
         doc = doc,
         hidden = is_hidden(cls),
         )
-    return _along_path(spec, (app_layer, layer))
+    return _along_path(spec, (*above, layer))
 
 
 def _checked_name(cls: type, given: object) -> str | None:

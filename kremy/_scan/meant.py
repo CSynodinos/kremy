@@ -5,7 +5,7 @@ reading on past it would be a guess.
 """
 from .problems import UsageProblem
 from .words import flag_spellings, is_switch, looks_like_flag
-from .._spec import Flag, Node, Positional, flag_form
+from .._spec import Flag, Node, Positional, flag_form, get_displayed_entries
 from collections.abc import Iterable
 from typing import Final, NamedTuple
 import difflib
@@ -162,7 +162,7 @@ def unknown_flag_problem(
     positional = by_place.get(f"--{name}") or by_place.get(f"-{name}")
     if positional is not None:
         return _Misread(UsageProblem("positional_as_flag", word, spec), positional)
-    closest = closest_name(form, table)
+    closest = closest_name(form, get_displayed_entries(table))
     #* Read past by what it names elsewhere in the app, else by the flag offered: either way its value goes with it.
     meant = (elsewhere or {}).get(form) or (table[closest] if closest else None)
     problem = UsageProblem(

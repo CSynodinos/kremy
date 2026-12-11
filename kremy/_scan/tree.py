@@ -5,7 +5,7 @@ for help, and the plugin a line is about (a disabled one included).
 from .problems import UsageProblem
 from .words import HELP, VERSION, flag_table, find_glued_int_flag, is_switch, looks_like_flag, split_flag_word
 from .meant import closest_name
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, command_key, forms_of
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, command_key, forms_of, get_displayed_entries
 
 
 __all__ = [
@@ -123,7 +123,7 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
                 continue                                    # the help or the version asked for: no flag to read past
             if find_glued_int_flag(form, value, entries) is not None:
                 continue                                    # -d5: a flag and its value in one word
-            entry = entries.get(form) or (entries.get(close) if (close := closest_name(form, entries)) else None)
+            entry = entries.get(form) or (entries.get(close) if (close := closest_name(form, get_displayed_entries(entries))) else None)
             follows = value is None and index < len(words) and not looks_like_flag(words[index])
             if follows and (entry is None or (form not in entries and is_switch(entry))):
                 #* A flag that is nobody's, or misspelled near a switch, before a word: that word may be its value
@@ -144,7 +144,7 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
                 kind = "unknown_command",
                 word = word,
                 spec = node,
-                fix = closest_name(command_key(word), node.commands),
+                fix = closest_name(command_key(word), get_displayed_entries(node.commands)),
                 at = index - 1,
                 )
         path.append(command_key(word))

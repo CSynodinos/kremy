@@ -8,7 +8,7 @@ from .meant import closest_name
 from .command import read_known, scan_commandspec
 from .misplaced import read_past_misplaced
 from .tree import broken_plugin, every_entry, help_path, owners_of, plugin_on_path
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, command_key, forms_of
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, command_key, forms_of, get_displayed_entries
 from dataclasses import replace
 
 
@@ -194,7 +194,7 @@ def _read_path(
                 kind = "missing_command",
                 word = "",
                 spec = node,
-                fix = f"<{'|'.join(node.commands)}>",
+                fix = f"<{'|'.join(get_displayed_entries(node.commands))}>",
                 at = index,
                 ))
             raise first_with_rest(problems)
@@ -217,7 +217,7 @@ def _read_path(
             if (broken := broken_plugin(node, word)) is not None:
                 problems.append(UsageProblem("broken_plugin", word, node, fix = broken, at = index))
                 raise first_with_rest(problems)
-            close = closest_name(command_key(word), node.commands)
+            close = closest_name(command_key(word), get_displayed_entries(node.commands))
             problems.append(UsageProblem(
                 kind = "unknown_command",
                 word = word,

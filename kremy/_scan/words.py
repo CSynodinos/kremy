@@ -82,35 +82,36 @@ def switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple[
     return bundle
 
 
-def find_glued_int_flag(
-    form: str,
-    value: str | None,
-    table: dict[str, Flag | Positional],
-    ) -> tuple[Flag, str] | None:
+def find_glued_int_flag(word: str, table: dict[str, Flag | Positional]) -> tuple[Flag | Positional, str] | None:
     """
-    The flag and the number a word glues together (`-d5` is `-d` and `5`), or `None` when it is no such word: a
-    one-letter flag that takes one value read as an integer, then only digits. Anything else (`-d5k`, `-d-5`,
-    `-d5=3`, a word flag, a list, a counted flag, a flag of another type) keeps its refusal.
+    The flag and the number a word glues together (`-d5` is `-d` and `5`), or `None` when it is no such word: one
+    letter that names a flag taking one value read as an integer (or a positional typed by name), then only digits.
+    Anything else (`-d5k`, `-d-5`, `-d5_`, `-d5=3`, a word flag, a list, a counted flag, a flag of another type)
+    keeps its refusal.
 
     Args:
-        form (str): The word's name in flag form.
-        value (str | None): What followed `=` in the word, if anything.
+        word (str): The word as typed (never its form: `-d5_` would read as `-d5`).
         table (dict[str, Flag | Positional]): What can be typed by name, by form.
 
     Returns:
-        tuple[Flag, str] | None: The flag and its digits.
+        tuple[Flag | Positional, str] | None: The flag and its digits.
 
     Examples:
         With `depth: int` as `-d`:
 
-        - `find_glued_int_flag("-d5", None, table)` is `(depth, "5")`.
-        - `find_glued_int_flag("-d5k", None, table)` and `find_glued_int_flag("-d5", "3", table)` are `None`.
+        - `find_glued_int_flag("-d5", table)` is `(depth, "5")`.
+        - `find_glued_int_flag("-d5k", table)`, `find_glued_int_flag("-d5_", table)` and
+          `find_glued_int_flag("-d5=3", table)` are `None`.
     """
-    match = _GLUED_INT.fullmatch(form)
-    if match is None or value is not None:
+    match = _GLUED_INT.fullmatch(word)
+    if match is None:
         return None
     entry = table.get(f"-{match['letter']}")
-    if not isinstance(entry, Flag) or entry.kind != "value" or not reads_as_int(entry.annotation):
+    if isinstance(entry, Flag):
+        takes_an_int = entry.kind == "value"
+    else:
+        takes_an_int = entry is not None and not entry.variadic
+    if entry is None or not takes_an_int or not reads_as_int(entry.annotation):
         return None
     return entry, match["digits"]
 
@@ -147,7 +148,7 @@ def typed_at(entry: Flag, spec: Node, words: list[str], start: int, end: int) ->
         form, value = split_flag_word(words[position])
         if form in forms_of(entry):
             return position
-        if (glued := find_glued_int_flag(form, value, table)) is not None and glued[0] is entry:
+        if (glued := find_glued_int_flag(words[position], table)) is not None and glued[0] is entry:
             return position
         bundle = switch_bundle(form, table) if value is None else None
         if bundle is not None and any(switch is entry for _, switch in bundle):

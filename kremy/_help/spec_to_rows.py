@@ -14,6 +14,7 @@ from .._spec import (
     Node,
     Positional,
     forms_of,
+    word_is_displayed,
     without_trailing_underscore,
     )
 from typing import Final
@@ -51,7 +52,9 @@ def get_help_display(
     own, groups = _flags_by_owner(spec)
 
     def rows(flags: Iterable[Flag]) -> tuple[HelpRow, ...]:
-        return tuple(_flag_row(flag, aliases = aliases) for flag in flags)
+        return tuple(
+            _flag_row(flag, aliases = aliases) for flag in flags if word_is_displayed(flag)
+            )
 
     own_rows = rows(own)
     group_rows = [(heading, rows(flags)) for heading, flags in groups]
@@ -126,6 +129,8 @@ def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
     plugins = spec.plugins if isinstance(spec, AppSpec) else {}
     found: list[HelpRow] = []
     for name, entry in spec.commands.items():
+        if not word_is_displayed(entry):
+            continue
         found.append(HelpRow(
             name = name,
             wording = "",
@@ -179,6 +184,8 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
             words.append(f"[{token}]")
     left_out = False
     for flag in spec.flags:
+        if not word_is_displayed(flag):
+            continue
         if flag.default is not REQUIRED and not every_flag:
             left_out = True
             continue

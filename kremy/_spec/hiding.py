@@ -1,7 +1,7 @@
 """
 What is hidden: kept out of everything kremy shows or offers (the help, the usage lines, a "did you mean"), and still
 typed. `hide` marks a group or a command, `hide_flags` the flags of what it decorates; the marks are read here when the
-app is built, and `is_offered` is the one predicate every display and suggestion asks.
+app is built, and `word_is_displayed` is the one predicate every display and suggestion asks.
 """
 from .layers import REQUIRED, CommandSpec, Flag, GroupSpec, KremyDefinitionError, Positional
 from collections.abc import Mapping
@@ -10,16 +10,14 @@ from typing import Final, TypeVar
 
 
 __all__ = [
-    "hide_and_hide_flags_conflict_check",
-    "HIDE_FLAGS_MARK",
-    "HIDE_MARK",
+    "get_displayed_entries",
     "hidden_flag_names",
+    "hide_and_hide_flags_conflict_check",
     "is_hidden",
-    "word_is_displayed",
     "mark_hidden",
     "mark_hidden_flags",
-    "get_displayed_entries",
     "with_hidden_flags",
+    "word_is_displayed",
     ]
 
 
@@ -33,10 +31,10 @@ T = TypeVar("T")
 
 def word_is_displayed(entry: Flag | Positional | CommandSpec | GroupSpec) -> bool:
     """
-    Whether kremy shows or suggests an entry: every flag, positional, command and group but a hidden one. Anything
-    kremy lists, words or suggests asks this, never `hidden` itself.
+    Whether kremy shows or suggests an entry: every flag, positional, command and group but a hidden one (a
+    positional never is). Anything kremy lists, words or suggests asks this, never `hidden` itself.
     """
-    return not isinstance(entry, Positional) and not entry.hidden
+    return isinstance(entry, Positional) or not entry.hidden
 
 
 def get_displayed_entries(entries: Mapping[str, T]) -> dict[str, T]:
@@ -74,15 +72,22 @@ def hidden_flag_names(target: object) -> tuple[str, ...]:
     return tuple(found)
 
 
-def hide_and_hide_flags_conflict_check(target: object, label: str) -> None:
+def hide_and_hide_flags_conflict_check(target: object, label: str, *, flags_of: object = None) -> None:
     """
-    Refuse a class or function marked hidden that also hides flags: a hidden group or command is never listed, so
-    neither are its flags.
+    Refuse a class or function marked hidden that also hides flags of its own: a hidden group or command is never
+    listed, so neither are its flags. A base's `hide_flags` is the base's (a template's), never a conflict.
+
+    Args:
+        target (object): The class or function.
+        label (str): What a message calls it.
+        flags_of (object): Where its flags are hidden, when not on it: a `Command`'s `__call__`.
 
     Raises:
         KremyDefinitionError: Both marks on the target.
     """
-    if is_hidden(target) and hidden_flag_names(target):
+    holders = (target,) if flags_of is None else (target, flags_of)
+    own_flags = [name for holder in holders for name in vars(holder).get(HIDE_FLAGS_MARK, ())]
+    if is_hidden(target) and own_flags:
         raise KremyDefinitionError(
             f"{label} is hidden, so its flags are never listed: remove @hide_flags, or remove @hide to keep it "
             "visible and hide only some flags"

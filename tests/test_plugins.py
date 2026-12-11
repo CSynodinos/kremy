@@ -10,6 +10,7 @@ import sys
 import pytest
 
 from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag
+from kremy._help.display import _STYLE_GROUP, drawing_console
 from kremy.testing import Runner
 from kremy._app import Plugin, build_app_spec
 from kremy._help import get_help_display
@@ -84,6 +85,23 @@ def test_a_factory_plugin_is_called_once() -> None:
     assert calls == [1]
 
 
+def _styled(text: str, style: str, *, width: int) -> str:
+    """The escape codes rich writes for text in a style, in the colour system the help draws with here."""
+    from io import StringIO
+    from typing import Literal, cast
+
+    from rich.console import Console
+    from rich.text import Text
+
+    console, _, _ = drawing_console(width, True, stderr = False)
+    system = cast("Literal['standard', '256', 'truecolor', 'windows'] | None", console.color_system)
+    printed = StringIO()
+    Console(file = printed, force_terminal = True, color_system = system, width = width).print(
+        Text(text, style = style), end = ""
+        )
+    return printed.getvalue()
+
+
 def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
     #* A Plugins table after Commands, in place of a mark on each row.
     spec = build_app_spec(App, [Deploy], plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
@@ -110,9 +128,12 @@ def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
         "Global flags\n"
         "  --verbose    Print every step.\n"
         )
-    #* On a terminal, a box titled Plugins, a group's name bold blue (a command's is bold).
+    #* On a terminal, a box titled Plugins, a group's name in the group's style: the escape codes rich writes for it
+    #* in the colour system the help draws with (8 colours here, 256 on a terminal), so the test is the same on each.
     coloured = shown.render(width = 80, colour = True)
-    assert "Plugins" in coloured and "\x1b[1;34mcache \x1b[0m" in coloured
+    assert "Plugins" in coloured
+    opened, _, _ = _styled("cache", _STYLE_GROUP, width = 80).partition("cache")
+    assert opened + "cache " in coloured                # padded to the column, inside the style
 
 
 def test_an_app_without_plugins_has_no_plugins_box() -> None:

@@ -331,8 +331,9 @@ class Main:
                 try:
                     text = installed(name)
                 except PackageNotFoundError:
+                    written = f'"{name}"' if version.name is not None else ""
                     raise KremyDefinitionError(
-                        f'Main(version = from_distribution("{name}")): the distribution {name} isn\'t installed, so its '
+                        f"Main(version = from_distribution({written})): the distribution {name} isn't installed, so its "
                         "version can't be read. Install it (pip install -e .), or give the version as text"
                         ) from None
             except KremyDefinitionError as refusal:

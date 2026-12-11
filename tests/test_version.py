@@ -2,7 +2,9 @@
 `Main(..., version = ...)`: `--version` typed alone, anywhere before `--`, prints the version and gives 0, as `--help`
 does; for a function app and a class app alike.
 """
+from pathlib import Path
 from typing import Any
+import json
 import sys
 
 import pytest
@@ -133,35 +135,141 @@ def test_a_package_listed_twice_by_one_distribution_is_one(monkeypatch: pytest.M
     assert run(Main(_in_module("shop.app"), version = from_distribution()), ["--version"]) == (0, "mycli 2.1.0\n", "")
 
 
-@pytest.mark.parametrize(("module", "found", "message"), [
+class _Dist:
+    """An installed distribution as `importlib.metadata` gives one: its name, its files, its `direct_url.json`."""
+
+    def __init__(self, name: str, *, root: Path, files: tuple[str, ...] = (), editable: Path | None = None) -> None:
+        from importlib.metadata import PackagePath
+
+        self.metadata = {"Name": name}
+        self.files = [PackagePath(file) for file in files]
+        self._root, self._editable = root, editable
+
+    def locate_file(self, path: object) -> Path:
+        return self._root / str(path)
+
+    def read_text(self, filename: str) -> str | None:
+        if filename != "direct_url.json" or self._editable is None:
+            return None
+        return json.dumps({"url": self._editable.as_uri(), "dir_info": {"editable": True}})
+
+
+def _installed(monkeypatch: pytest.MonkeyPatch, dists: list[_Dist], by_package: dict[str, list[str]]) -> None:
+    """The environment as `importlib.metadata` reads it: these distributions, and the top-level map."""
+    import importlib.metadata as metadata
+
+    monkeypatch.setattr(metadata, "distributions", lambda: iter(dists))
+    monkeypatch.setattr(metadata, "packages_distributions", lambda: by_package)
+    monkeypatch.setattr(metadata, "version", lambda name: {dist.metadata["Name"]: "3.0.0" for dist in dists}[name])
+
+
+def _module(monkeypatch: pytest.MonkeyPatch, name: str, file: Path) -> None:
+    """A module of that name, loaded from that file."""
+    import types
+
+    loaded = types.ModuleType(name)
+    loaded.__file__ = str(file)
+    monkeypatch.setitem(sys.modules, name, loaded)
+
+
+def test_an_editable_install_of_any_backend_is_found_by_its_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    #* hatchling, uv_build, flit and pdm write no top-level names for an editable install: the folder says it.
+    _module(monkeypatch, "shop.app", tmp_path / "src" / "shop" / "app.py")
+    _installed(monkeypatch, [_Dist("other", root = tmp_path / "x"), _Dist("shop-cli", root = tmp_path / "site", editable = tmp_path)], {})
+    assert run(Main(_in_module("shop.app"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")
+
+
+def test_a_namespace_package_is_found_by_the_file_its_distribution_installed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+    #* Every acme-* distribution provides acme: the file says which one holds the app.
+    site = tmp_path / "site"
+    _module(monkeypatch, "acme.shop.cli", site / "acme" / "shop" / "cli.py")
+    dists = [
+        _Dist("acme-billing", root = site, files = ("acme/billing/cli.py",)),
+        _Dist("acme-shop", root = site, files = ("acme/shop/__init__.py", "acme/shop/cli.py")),
+        ]
+    _installed(monkeypatch, dists, {"acme": ["acme-billing", "acme-shop"]})
+    assert run(Main(_in_module("acme.shop.cli"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")
+
+
+def test_an_app_run_with_python_m_is_found_by_its_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.machinery
+    import types
+
+    main = types.ModuleType("__main__")
+    main.__spec__ = importlib.machinery.ModuleSpec("shop.__main__", None)
+    monkeypatch.setitem(sys.modules, "__main__", main)
+    _installed(monkeypatch, [], {"shop": ["shop-cli", "shop-cli"]})              # an editable install lists one twice
+    import importlib.metadata as metadata
+    monkeypatch.setattr(metadata, "version", lambda name: {"shop-cli": "2.1.0"}[name])
+    assert run(Main(_in_module("__main__"), version = from_distribution()), ["--version"]) == (0, "mycli 2.1.0\n", "")
+
+
+@pytest.mark.parametrize(("module", "by_package", "message"), [
     (
         "__main__",
         {},
-        "Main(version = from_distribution()): _in_module.<locals>.hello is defined in the script that is run, which is "
-        'no installed package, so its distribution can\'t be found. Name it: from_distribution("mycli")',
+        "Main(version = from_distribution()): _in_module.<locals>.hello is defined in a script that is no installed "
+        'package, so its distribution can\'t be found. Name it: from_distribution("mycli")',
         ),
     (
-        "no_such_pkg_xyz.cli",
+        "shop.cli",
         {},
-        "Main(version = from_distribution()): the package no_such_pkg_xyz (_in_module.<locals>.hello is defined in it) "
-        "isn't installed by any distribution, so its version can't be read. Install it (pip install -e .), or give "
-        "the version as text",
+        "Main(version = from_distribution()): no installed distribution provides shop (_in_module.<locals>.hello is "
+        "defined in it), so its version can't be read. Install the project (pip install -e .), or name its "
+        'distribution: from_distribution("mycli")',
         ),
     (
         "shop.app",
         {"shop": ["shop-cli", "shop-core"]},
-        'Main(version = from_distribution()): the package shop is provided by shop-cli and shop-core, so which '
-        'version is meant is yours to say: from_distribution("shop-cli")',
+        "Main(version = from_distribution()): shop is provided by shop-cli and shop-core, so which version is meant is "
+        'yours to say: from_distribution("shop-cli") or from_distribution("shop-core")',
         ),
     ])
-def test_no_name_refused(monkeypatch: pytest.MonkeyPatch, module: str, found: dict[str, list[str]], message: str) -> None:
-    import importlib.metadata as metadata
+def test_no_name_refused(monkeypatch: pytest.MonkeyPatch, module: str, by_package: dict[str, list[str]], message: str) -> None:
+    import types
 
-    if found:
-        monkeypatch.setattr(metadata, "packages_distributions", lambda: found)
+    monkeypatch.setitem(sys.modules, "__main__", types.ModuleType("__main__"))      # a script: no spec
+    _installed(monkeypatch, [], by_package)
     code, out, err = run(Main(_in_module(module), version = from_distribution()), ["--version"])
     assert (code, out) == (1, "")
     assert err.splitlines()[0] == f"KremyDefinitionError: {message}"
+
+
+def test_a_broken_environment_is_a_refusal_never_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.metadata as metadata
+
+    def broken() -> object:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(metadata, "distributions", broken)
+    _module(monkeypatch, "shop.app", Path("/nowhere/shop/app.py"))
+    code, out, err = run(Main(_in_module("shop.app"), version = from_distribution()), ["--version"])
+    assert (code, out) == (1, "")
+    assert err.splitlines()[0] == (
+        "KremyDefinitionError: Main(version = from_distribution()): the installed packages' metadata can't be read "
+        "(UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte). Name the "
+        'distribution: from_distribution("mycli"), or give the version as text'
+        )
+
+
+def test_an_inferred_distribution_not_installed_quotes_what_was_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.metadata as metadata
+
+    _installed(monkeypatch, [], {"shop": ["shop-cli"]})
+
+    def missing(name: str) -> str:
+        raise metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(metadata, "version", missing)
+    code, out, err = run(Main(_in_module("shop.app"), version = from_distribution()), ["--version"])
+    assert (code, out) == (1, "")
+    assert err.splitlines()[0] == (
+        "KremyDefinitionError: Main(version = from_distribution()): the distribution shop-cli isn't installed, so its "
+        "version can't be read. Install it (pip install -e .), or give the version as text"
+        )
 
 
 def test_a_run_never_reads_the_distribution(capsys: pytest.CaptureFixture[str]) -> None:

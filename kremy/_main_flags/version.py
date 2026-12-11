@@ -62,41 +62,92 @@ def from_distribution(name: NonEmptyStr | None = None) -> FromDistribution:
 def distribution_of(app: object) -> str:
     """
     The installed distribution that provides the package an app is defined in, for `from_distribution()`: read when
-    `--version` is typed.
+    `--version` is typed. Found by the app's module file first (a file a distribution installed, or the folder of an
+    editable install), so an editable install of any build backend and a namespace package are found; else by its
+    top-level package's name.
 
     Args:
         app (object): The app's class or function.
 
     Raises:
-        KremyDefinitionError: The app is defined in the script that is run (no package); its package is installed by
-            no distribution, or by several.
+        KremyDefinitionError: The app is defined in a script that is no package; no installed distribution provides
+            it, or several do; the installed packages' metadata can't be read.
     """
     import inspect
-    from importlib.metadata import packages_distributions
+    import sys
 
     target = inspect.unwrap(app) if callable(app) else app
     module = str(getattr(target, "__module__", "") or "")
     name = str(getattr(target, "__qualname__", getattr(target, "__name__", "the app")))
     called = "Main(version = from_distribution())"
+    loaded = sys.modules.get(module)
+    if module == "__main__":
+        #* `python -m shop` runs shop/__main__.py as __main__: its spec still says which package it is.
+        spec = getattr(loaded, "__spec__", None)
+        module = str(getattr(spec, "name", "") or "")
     if not module or module == "__main__":
         raise KremyDefinitionError(
-            f"{called}: {name} is defined in the script that is run, which is no installed package, so its "
-            "distribution can't be found. Name it: from_distribution(\"mycli\")"
+            f"{called}: {name} is defined in a script that is no installed package, so its distribution can't be "
+            'found. Name it: from_distribution("mycli")'
             )
     package = module.partition(".")[0]
-    found = list(dict.fromkeys(packages_distributions().get(package, [])))      # an editable install lists one twice
+    file = getattr(loaded, "__file__", None)
+    try:
+        found = _distributions_with(file) if isinstance(file, str) else []
+        if not found:
+            from importlib.metadata import packages_distributions
+
+            found = packages_distributions().get(package, [])
+    except Exception as error:                          # a broken environment: never a traceback for --version
+        raise KremyDefinitionError(
+            f"{called}: the installed packages' metadata can't be read ({type(error).__name__}: {error}). Name the "
+            'distribution: from_distribution("mycli"), or give the version as text'
+            ) from None
+    found = list(dict.fromkeys(entry for entry in found if entry))      # an editable install lists one twice
     if not found:
         raise KremyDefinitionError(
-            f"{called}: the package {package} ({name} is defined in it) isn't installed by any distribution, so its "
-            "version can't be read. Install it (pip install -e .), or give the version as text"
+            f"{called}: no installed distribution provides {package} ({name} is defined in it), so its version "
+            'can\'t be read. Install the project (pip install -e .), or name its distribution: from_distribution("mycli")'
             )
     if len(found) > 1:
         listed = ", ".join(found[:-1]) + f" and {found[-1]}"
+        choices = " or ".join(f'from_distribution("{entry}")' for entry in found)
         raise KremyDefinitionError(
-            f"{called}: the package {package} is provided by {listed}, so which version is meant is yours to say: "
-            f'from_distribution("{found[0]}")'
+            f"{called}: {package} is provided by {listed}, so which version is meant is yours to say: {choices}"
             )
     return found[0]
+
+
+def _distributions_with(file: str) -> list[str]:
+    """
+    The installed distributions a module file belongs to: one of the files a distribution installed, or under the
+    folder an editable install points at (`direct_url.json`, which every build backend writes).
+    """
+    import json
+    from importlib.metadata import distributions
+    from pathlib import Path
+    from urllib.parse import unquote, urlparse
+
+    wanted = Path(file).resolve()
+    found: list[str] = []
+    for dist in distributions():
+        dist_name = dist.metadata["Name"]
+        if not dist_name:
+            continue
+        files = dist.files or []
+        if any(entry.name == wanted.name and Path(str(dist.locate_file(entry))).resolve() == wanted for entry in files):
+            found.append(dist_name)
+            continue
+        direct = dist.read_text("direct_url.json")
+        if not direct:
+            continue
+        data = json.loads(direct)
+        url = str(data.get("url", ""))
+        if data.get("dir_info", {}).get("editable") and url.startswith("file:"):
+            root = Path(unquote(urlparse(url).path)).resolve()
+            if wanted.is_relative_to(root):
+                found.append(dist_name)
+    return found
 
 
 #* `--version` is kremy's when an app gives a version: typed alone, anywhere before `--`.

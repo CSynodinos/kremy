@@ -229,3 +229,10 @@ def test_no_factory_is_none_and_leaves_the_flag_required() -> None:
 
     with pytest.raises(TypeError):
         Needs()                                                    # type: ignore[call-arg]
+
+
+def test_a_class_that_is_no_group_declares_no_generic() -> None:
+    class Plain:
+        pass
+
+    assert declared_generic(Plain) is None

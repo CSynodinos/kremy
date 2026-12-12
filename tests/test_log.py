@@ -742,3 +742,67 @@ def test_a_thread_whose_run_has_ended_writes_to_no_other_run_s_log() -> None:
     Runner(Main(first, log = True), program = "app").invoke("--log first.log")
     Runner(Main(second, log = True), program = "app").invoke("--log second.log")
     assert (_log_text("first.log"), _log_text("second.log")) == ("", "")
+
+
+# ── the log's parts, where no command reaches them ───────────────────────────
+
+def test_a_log_closed_from_another_context_and_twice_is_closed() -> None:
+    import contextvars
+    from kremy._main_flags.log import _close_run_log, any_run_has_a_log, open_run_log
+
+    run = contextvars.copy_context().run(open_run_log, Path("app.log"))
+    _close_run_log(run)
+    _close_run_log(run)
+    run.token = None                                    # never marked a context
+    _close_run_log(run)
+    assert not any_run_has_a_log()
+
+
+def test_a_line_from_no_run_goes_to_every_open_log_as_one_record() -> None:
+    import contextvars
+    from kremy._main_flags.log import _close_run_log, log_echo, log_kremy_note, open_run_log
+
+    log_kremy_note("no log open")
+    log_echo("no log open", to_stderr = False, verbose = False, printed = True)
+    runs = [contextvars.copy_context().run(open_run_log, Path(name)) for name in ("a.log", "b.log")]
+    try:
+        log_kremy_note("to both")
+    finally:
+        for run in runs:
+            _close_run_log(run)
+    assert (_log_text("a.log"), _log_text("b.log")) == ("INFO kremy.log: to both\n", "INFO kremy.log: to both\n")
+
+
+def test_a_root_record_below_the_file_s_level_is_left_out() -> None:
+    def work() -> None:
+        logging.getLogger("shop").warning("left out")
+        logging.getLogger("shop").error("kept")
+
+    kremy.log.set_level("ERROR")
+    Runner(Main(work, log = True), program = "app").invoke("--log app.log")
+    assert _log_text() == "ERROR shop: kept\n"
+
+
+def test_kremy_s_logger_is_set_up_once() -> None:
+    from kremy._main_flags.log import get_kremy_logger
+
+    assert get_kremy_logger() is get_kremy_logger() is kremy.log.logger
+    assert len(kremy.log.logger.handlers) == len(get_kremy_logger().handlers)
+
+
+def test_the_file_handler_ignores_what_it_can_t_write() -> None:
+    from kremy._main_flags.log import _make_quiet_file_handler
+
+    handler = _make_quiet_file_handler(Path("app.log"))
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    handler.emit(logging.LogRecord("shop", logging.ERROR, __file__, 0, "%d", ("x",), None))  # can't be formatted
+    handler.handleError(logging.LogRecord("shop", logging.ERROR, __file__, 0, "x", None, None))
+    handler.write_line("kept", logging.ERROR)
+    handler.close()                                     # dictConfig's close: flushed, still open
+    handler.write_line("still kept", logging.ERROR)
+    assert handler.stream is not None
+    handler.stream.close()                              # its file closed under it
+    handler.write_line("lost", logging.ERROR)
+    handler.close_for_good()
+    handler.write_line("after the end", logging.ERROR)  # no stream left
+    assert _log_text() == "kept\nstill kept\n"

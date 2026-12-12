@@ -229,7 +229,7 @@ def open_run_log(path: Path) -> RunLog:
     handler.setLevel(_log_settings["file_level"])
     run = RunLog(handler, message_only = _log_settings["format"] == _MESSAGE_ONLY)
     with _OPEN_RUNS_LOCK:
-        if not _call_handlers_before_wrapping:          # kremy's wrapper isn't installed (anywhere in the chain)
+        if _call_handlers_needs_wrapping():
             _wrap_call_handlers_to_copy_records()
         _open_runs.append(run)
     run.token = _run_of_this_context.set(run)
@@ -250,6 +250,18 @@ def _close_run_log(run: RunLog) -> None:
             _restore_call_handlers()
     run.handler.close_for_good()                        # type: ignore[attr-defined]  # pyright: ignore[reportAttributeAccessIssue]
     return
+
+
+def _call_handlers_needs_wrapping() -> bool:
+    """
+    Whether kremy's wrapper is missing: never installed, or taken out with what was over it (the original put back by
+    whoever hooked logging over kremy's).
+    """
+    import logging
+
+    if not _call_handlers_before_wrapping:
+        return True
+    return logging.Logger.callHandlers is _call_handlers_before_wrapping[0]
 
 
 def _wrap_call_handlers_to_copy_records() -> None:

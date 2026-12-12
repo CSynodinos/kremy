@@ -194,3 +194,33 @@ def test_a_plugin_command_s_public_staticmethod_is_refused() -> None:
         "Odd.helper is a public method, and a PluginCommand is one command, its __call__. Make it private (_helper), "
         "or make Odd a PluginGroup",
         ]
+
+
+def test_a_flag_of_a_mixin_that_is_no_dataclass_is_refused_for_a_group() -> None:
+    class Retries:
+        retries: int = flag(default = 0)
+
+    class Odd(Retries, CommandGroup):
+        def go(self) -> None: ...
+
+    class Host(BaseApp, groups = [Odd]):
+        pass
+
+    assert _refused(lambda: Main(Host)) == (
+        "Odd.retries is a flag of Retries, a mixin that isn't a dataclass, so Odd can't take its flags. "
+        "Write @flags above class Retries"
+        )
+
+
+def test_an_attribute_without_an_annotation_is_refused_for_a_group() -> None:
+    class Odd(CommandGroup):
+        depth = 3
+
+        def go(self) -> None: ...
+
+    class Host(BaseApp, groups = [Odd]):
+        pass
+
+    assert _refused(lambda: Main(Host)) == (
+        "Odd.depth has no annotation, and a flag must say its type: depth: int = 3 (or _depth, if it is no flag)"
+        )

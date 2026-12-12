@@ -338,3 +338,15 @@ def test_a_distribution_name_is_non_empty_text(name: Any) -> None:
     with pytest.raises(InvalidDataError) as caught:
         from_distribution(name)
     assert "name" in str(caught.value) and "<Function from_distribution>" in str(caught.value)
+
+
+def test_a_distribution_without_a_name_and_an_editable_one_elsewhere_are_passed_over(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+    _module(monkeypatch, "shop.app", tmp_path / "src" / "shop" / "app.py")
+    nameless = _Dist("", root = tmp_path / "x")
+    elsewhere = _Dist("far-away", root = tmp_path / "y", editable = tmp_path / "other")       # an editable install, but not of this file
+    holder = _Dist("shop-cli", root = tmp_path / "site", editable = tmp_path)
+    _installed(monkeypatch, [nameless, elsewhere, holder], {})
+    assert run(Main(_in_module("shop.app"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")

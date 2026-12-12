@@ -315,3 +315,53 @@ def test_a_plugin_disabled_for_a_taken_name_is_listed_by_its_entry_point(monkeyp
     out = cli.invoke("--help").stdout
     assert "p0 (shop_p0)" in out and "deploy (shop_p0)" not in out
     assert cli.invoke("deploy run").stdout == "ran\n"
+
+
+def test_a_flag_of_a_mixin_that_is_no_dataclass_is_refused_as_a_parameter_to_write() -> None:
+    class Retries:
+        retries: int = flag(default = 0)
+
+    class Odd(Retries, PluginCommand[Verbose]):
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.retries is a flag of Retries, and a PluginCommand takes no flags as attributes: its inputs are __call__'s "
+        "parameters (def __call__(self, ..., *, retries: int = 0)). Or make Odd a PluginGroup, which takes them"
+        )
+
+
+def test_a_class_inside_a_plugin_command_is_refused() -> None:
+    class Odd(PluginCommand[Verbose]):
+        class Inner(CommandGroup):
+            def go(self) -> None: ...
+
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.Inner is a class inside Odd, and a PluginCommand holds nothing: define it beside Odd, in a package of its "
+        "own if it is a plugin too"
+        )
+
+
+def test_an_attribute_whose_annotation_can_t_be_resolved_is_still_refused() -> None:
+    class Odd(PluginCommand[Verbose]):
+        jobs: "Missing" = 3                             # type: ignore[name-defined]  # noqa: F821
+
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.jobs is an attribute, and a PluginCommand takes its inputs in __call__: def __call__(self, ..., *, jobs = 3). "
+        "Or make it private (_jobs)"
+        )
+
+
+def test_an_attribute_without_an_annotation_is_refused() -> None:
+    class Odd(PluginCommand[Verbose]):
+        jobs = 3
+
+        def __call__(self) -> None: ...
+
+    assert _reason(Odd) == (
+        "Odd.jobs is an attribute, and a PluginCommand takes its inputs in __call__: def __call__(self, ..., *, jobs: int = 3). "
+        "Or make it private (_jobs)"
+        )

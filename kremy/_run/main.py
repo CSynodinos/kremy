@@ -31,6 +31,7 @@ from .._main_flags.verbosity import (
 from .._spec import (
     DEEPEST,
     AppSpec,
+    BrokenPlugin,
     GroupSpec,
     LayerSpec,
     CommandSpec,
@@ -41,12 +42,15 @@ from .._spec import (
     )
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Final, NoReturn, cast
+from typing import TYPE_CHECKING, Final, NoReturn, cast
 from enforced import validate
 import sys
 
+if TYPE_CHECKING:
+    from .._app import Plugin
 
-__all__ = ["Main", "run"]
+
+__all__ = ["Main", "disabled_plugins", "run"]
 
 
 #* The exit codes: what ran, the app refused (the developer's mistake), a wrong command line, the shell's for Ctrl-C.
@@ -106,6 +110,7 @@ class Main:
             #* pass everything the app does, on its own: one that doesn't is disabled, never the app.
             self._app = build_app_spec(
                 app,
+                plugins = self._given_plugins(),
                 check_app = self._app_checker(verbosity),
                 check = self._checker(verbosity),
                 depth = depth if depth is not None else 3,
@@ -159,6 +164,13 @@ class Main:
             check_version_free(command)
         check_return(command.target)
         return
+
+    def _given_plugins(self) -> "tuple[Plugin, ...] | None":
+        """
+        The plugins to add instead of the entry points' (`kremy.testing.plugin_runner` gives them, so a plugin is tested
+        with nothing installed); `None` reads the entry points.
+        """
+        return None
 
     def _app_checker(self, verbosity: bool) -> Callable[[LayerSpec], None]:
         """What the app's own class must pass (its flags' defaults, `--version`, verbosity), before any plugin."""
@@ -401,6 +413,11 @@ def run(
         sys.exit(display.exit_code)
     cli()
     raise AssertionError("unreachable: Main()() exits")    # for a type checker: Main.__call__ returns when given argv
+
+
+def disabled_plugins(cli: "Main") -> tuple[BrokenPlugin, ...]:
+    """The plugins `Main` disabled, each with its reason; none for a function app."""
+    return cli._app.broken if cli._app is not None else ()      # pyright: ignore[reportPrivateUsage]
 
 
 def _validate_depth_range(depth: int) -> None:

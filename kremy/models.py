@@ -7,8 +7,8 @@ makes it), `ExistingDir`, `Pipe` and `Sock` (not on Windows: an app taking one i
 text, the command reading `.value`: `DataSize` (`10MB`, held as bytes), `Regex` (held compiled). Text kept as typed:
 `Glob`.
 
-enforced's data types, worded by kremy: `Email`, `Port`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, and the checked
-numbers and text (`PositiveInt`, `Probability`, `NonEmptyStr`, ...).
+enforced's data types, worded by kremy: `Email`, `Port`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`,
+and the checked numbers and text (`PositiveInt`, `Probability`, `NonEmptyStr`, ...).
 
     >>> from kremy.models import DataSize, Dir, ExistingFile
     >>> def backup(source: ExistingFile, *, to: Dir, limit: DataSize | None = None) -> str: ...
@@ -32,9 +32,9 @@ __all__ = [
     # values read from text
     "DataSize", "Glob", "Regex",
     # enforced's, worded by kremy
-    "AlphabeticStr", "AlphanumericStr", "AwareDatetime", "Email", "NegativeFloat", "NegativeInt", "NonEmptyStr",
-    "NonNegativeFloat", "NonNegativeInt", "Number", "NumericalStr", "Percentage", "PhoneNumber", "Port",
-    "PositiveFloat", "PositiveInt", "Probability", "SecretStr", "Slug", "Url",
+    "AlphabeticStr", "AlphanumericStr", "AwareDatetime", "Email", "HostPort", "IpAddress", "NegativeFloat",
+    "NegativeInt", "NonEmptyStr", "NonNegativeFloat", "NonNegativeInt", "Number", "NumericalStr", "Percentage",
+    "PhoneNumber", "Port", "PositiveFloat", "PositiveInt", "Probability", "SecretStr", "Slug", "Url",
     # wording a type of your own
     "Worded", "Words",
     ]
@@ -412,6 +412,16 @@ class Email(_enforced.Email):
 class Port(_enforced.Port):
     __doc__ = _enforced.Port.__doc__
     words = ("port", "a port (1-65535)")
+
+
+class IpAddress(_enforced.IpAddress):
+    __doc__ = _enforced.IpAddress.__doc__
+    words = ("ip", "an IP address (10.0.0.1, ::1)")
+
+
+class HostPort(_enforced.HostPort):
+    __doc__ = _enforced.HostPort.__doc__
+    words = ("host:port", "a host and port (db.local:5432)")
 
 
 class Url(_enforced.Url):

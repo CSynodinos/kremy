@@ -314,6 +314,23 @@ def test_bytes_go_to_the_standard_output_or_the_file(monkeypatch: pytest.MonkeyP
     assert written.getvalue() == "text"
 
 
+def test_bytes_come_after_the_text_printed_before_them(tmp_path: Path) -> None:
+    script = tmp_path / "order.py"
+    script.write_text(
+        "from kremy import run\n"
+        "from kremy.models import FileOrStdout\n"
+        "def save(target: FileOrStdout) -> str:\n"
+        "    print('header')\n"
+        "    target.write_bytes(b'BYTES\\n')\n"
+        "    with target.open('wb') as stream:\n"
+        "        stream.write(b'MORE\\n')\n"
+        "    return 'footer'\n"
+        "run(save)\n"
+        )
+    done = subprocess.run([sys.executable, str(script), "-"], capture_output = True, timeout = 60)
+    assert (done.returncode, done.stdout.replace(b"\r\n", b"\n")) == (0, b"header\nBYTES\nMORE\nfooter\n")
+
+
 def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     import io
 

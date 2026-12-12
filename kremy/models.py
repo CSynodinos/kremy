@@ -226,7 +226,10 @@ class FileOrStdout(_CheckedPath):
     def write_bytes(self, data: Any) -> int:
         if self.is_stdout:
             buffer = getattr(sys.stdout, "buffer", None)
-            return buffer.write(data) if buffer is not None else sys.stdout.write(bytes(data).decode())
+            if buffer is None:
+                return sys.stdout.write(bytes(data).decode())
+            sys.stdout.flush()                              # what was printed first comes first
+            return buffer.write(data)
         return super().write_bytes(data)
 
     def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
@@ -234,6 +237,8 @@ class FileOrStdout(_CheckedPath):
             return super().open(mode, *args, **kwargs)
         if "r" in mode or "+" in mode:
             raise ValueError(f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}")
+        if "b" in mode:
+            sys.stdout.flush()                              # what was printed first comes first
         stream = getattr(sys.stdout, "buffer", sys.stdout) if "b" in mode else sys.stdout
         return _Borrowed(stream)
 

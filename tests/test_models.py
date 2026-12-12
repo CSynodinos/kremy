@@ -20,6 +20,7 @@ from kremy._help import type_wording
 from kremy._values.text_transform import words_of
 from kremy.models import (
     AlphabeticStr, AlphanumericStr, AwareDatetime, DataSize, Dir, Email, Executable, ExistingDir, ExistingFile, File,
+    HostPort, IpAddress,
     FileOrStdin, Glob, NegativeFloat, NegativeInt, NewFile, NonEmptyStr, NonNegativeFloat, NonNegativeInt, Number,
     NumericalStr, Percentage, PhoneNumber, Pipe, Port, PositiveFloat, PositiveInt, Probability, Regex, SecretStr, Slug,
     Sock, Url, Words,
@@ -333,6 +334,7 @@ def test_a_glob_is_text_kept_as_typed() -> None:
 
 _MODELS: dict[str, type] = {
     "Email": Email, "Port": Port, "Url": Url, "Slug": Slug, "PhoneNumber": PhoneNumber, "SecretStr": SecretStr,
+    "IpAddress": IpAddress, "HostPort": HostPort,
     }
 _ALIASES: dict[str, object] = {
     "Number": Number, "PositiveInt": PositiveInt, "NegativeInt": NegativeInt, "NonNegativeInt": NonNegativeInt,
@@ -383,6 +385,8 @@ def test_every_type_of_the_module_is_worded() -> None:
     (NumericalStr, "12a", 'error: --value: "12a" is not text of digits only'),
     (Email, "x", 'error: --value: "x" is not an email address: must contain exactly one \'@\''),
     (Port, "0", 'error: --value: "0" is not a port (1-65535): must be between 1 and 65535'),
+    (IpAddress, "10.0.0.0/8", 'error: --value: "10.0.0.0/8" is not an IP address (10.0.0.1, ::1): must be one address, not a network (10.0.0.0/8)'),
+    (HostPort, "db.local", 'error: --value: "db.local" is not a host and port (db.local:5432): must have a port (host:port)'),
     ])
 def test_a_wrapped_type_is_refused_in_kremy_s_words(annotation: object, word: str, message: str) -> None:
     assert _refusal(annotation, word) == message
@@ -393,6 +397,14 @@ def test_a_wrapped_type_is_taken() -> None:
         3, 8080, "Ana@example.com"
         )
     assert type(_taken(Port, "8080")) is Port
+
+
+def test_an_address_and_an_endpoint_are_taken_in_their_canonical_form() -> None:
+    address, endpoint = _taken(IpAddress, "::0001"), _taken(HostPort, "DB.local:5432")
+    assert (address, address.version, address.is_private) == ("::1", 6, True)
+    assert (endpoint, endpoint.host, endpoint.port) == ("db.local:5432", "db.local", 5432)
+    assert (type(address), type(endpoint)) == (IpAddress, HostPort)
+    assert str(_taken(HostPort, "[::0001]:080")) == "[::1]:80"
 
 
 @pytest.mark.parametrize(("annotation", "short", "long"), [

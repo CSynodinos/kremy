@@ -65,7 +65,7 @@ def test_a_function_app_reads_a_number_glued_to_a_one_letter_int_flag(argv: str,
     ("show -d5", "5 x 1 None 1.0 [] 0\n"),              # after the command
     ("-d5 show", "5 x 1 None 1.0 [] 0\n"),              # before the path: the app's own flag
     ("show -d5 -c7", "5 x 7 None 1.0 [] 0\n"),          # an Annotated int (PositiveInt)
-    ("show -p8080", "0 x 1 Port(8080) 1.0 [] 0\n"),     # a TypeModel made from int, in a union with None
+    ("show -p8080", "0 x 1 8080 1.0 [] 0\n"),          # a TypeModel made from int, in a union with None
     ("deploy run -g3", "3 1\n"),                        # a group's flag
     ("deploy run -j4", "0 4\n"),                        # a command's flag
     ("deploy run -g3 -j4 -d2", "3 4\n"),

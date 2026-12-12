@@ -845,7 +845,7 @@ and is imported only by an app that uses it.
   exist, its folder must), `FileOrStdin` (`-` is the standard input), `Executable` (a path, or a name on `PATH`),
   `Dir` (a folder, existing or not, made by the command), `ExistingDir`, `Pipe` and `Sock`. Each is a `Path`.
 - **Values**: `DataSize` (`10MB`, `2GiB`, held as bytes), `Regex` (held compiled), `Glob` (kept as typed, with
-  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, and the checked numbers and text
+  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`, and the checked numbers and text
   (`PositiveInt`, `Probability`, `NonEmptyStr`, ...), as enforced has them, worded by kremy.
 
 `Dir` makes nothing when the value is read, so a typo makes no folder. The command makes it, with `pathlib`:

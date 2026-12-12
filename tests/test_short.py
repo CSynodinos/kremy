@@ -13,6 +13,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._help import get_help_display
 from kremy._spec import get_function_spec
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 @pytest.fixture(autouse = True)
@@ -79,7 +80,7 @@ def test_the_help_shows_both() -> None:
     (["Ana", "-l=yes"], "error: -l is a switch: typing it sets it, so it takes no value\nwrite: app Ana -l"),
     (["Ana", "--l"], "error: --l has one letter, so it takes one dash\nwrite: app Ana -l"),
     (["Ana", "--t=3"], "error: --t has one letter, so it takes one dash\nwrite: app Ana -t=3"),
-    (["Ana", "-t5"], "error: -t5: a flag's value is a word of its own\nwrite: app Ana -t 5"),
+    (["Ana", "-t5k"], "error: -t5k: a flag's value is a word of its own\nwrite: app Ana -t 5k"),
     (["Ana", "-l", "--loud"], "error: --loud is given twice: type it once"),
     ])
 def test_a_mistake_s_fix_keeps_the_form_typed(argv: list[str], expected: str) -> None:
@@ -100,7 +101,7 @@ class Deploy(CommandGroup[App]):
 
 
 def test_a_class_app_s_short_names() -> None:
-    cli = Main(App, [Deploy])
+    cli = Main(app_with(App, [Deploy]))
     assert run(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"]) == (0, "v1 us verbose=True dry=True\n", "")
     assert run(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
     code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"])
@@ -147,7 +148,7 @@ def test_a_short_name_is_unique_along_the_path() -> None:
         verbose: bool = flag(default = False, short = "v")
         vast: bool = flag(default = False, short = "v")
 
-    assert refused(lambda: Main(App, [Quiet])) == "-v is declared by App and by Quiet.go. Rename one of them"
+    assert refused(lambda: Main(app_with(App, [Quiet]))) == "-v is declared by App and by Quiet.go. Rename one of them"
     assert refused(lambda: Main(Twice)) == "Twice: verbose and vast would both be typed -v. Rename one of them"
 
 
@@ -181,7 +182,7 @@ def test_a_value_problem_names_the_form_typed(
     argv: list[str],
     expected: list[str],
     ) -> None:
-    code, _, err = run(Main(Shop, [Stock]), argv)
+    code, _, err = run(Main(app_with(Shop, [Stock])), argv)
     assert code == 2
     assert err.splitlines()[:len(expected)] == expected
 
@@ -227,7 +228,7 @@ def test_a_group_s_short_name_clashes_with_the_apps() -> None:
 
         def run(self) -> None: ...
 
-    assert refused(lambda: Main(Global, [Queue])) == "-q is declared by Global and by Queue. Rename one of them"
+    assert refused(lambda: Main(app_with(Global, [Queue]))) == "-q is declared by Global and by Queue. Rename one of them"
 
 
 def test_a_command_s_short_name_clashes_with_its_groups_one_letter_flag() -> None:
@@ -236,31 +237,29 @@ def test_a_command_s_short_name_clashes_with_its_groups_one_letter_flag() -> Non
 
         def run(self, *, zero: Annotated[bool, flag(short = "z")] = False) -> None: ...
 
-    assert refused(lambda: Main(Global, [Tidy])) == "-z is declared by Tidy and by Tidy.run. Rename one of them"
+    assert refused(lambda: Main(app_with(Global, [Tidy]))) == "-z is declared by Tidy and by Tidy.run. Rename one of them"
 
 
-def test_a_command_class_s_short_name_clashes_with_the_apps() -> None:
-    from kremy import Command
+def test_a_group_method_s_short_name_clashes_with_the_apps() -> None:
+    class Build(CommandGroup[Global]):
+        def site(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
-    class Build(Command[Global]):
-        def __call__(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
-
-    assert refused(lambda: Main(Global, [Build])) == (
-        "-q is declared by Global and by Build.__call__. Rename one of them"
+    assert refused(lambda: Main(app_with(Global, [Build]))) == (
+        "-q is declared by Global and by Build.site. Rename one of them"
         )
 
 
 def test_a_plugin_s_short_name_clashes_with_the_apps() -> None:
-    from kremy import Command
     from kremy._app import Plugin, build_app_spec
+    from kremy.plugins import PluginGroup
 
-    class Build(Command[Global]):
-        def __call__(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
+    class Build(PluginGroup[Global]):
+        def site(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
     spec = build_app_spec(Global, plugins = [Plugin(name = "build", distribution = "mycli_build", loaded = Build)])
     assert list(spec.commands) == ["ping"]
     assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [
-        ("build", '-q is declared by Global and by Build.__call__. Rename one of them'),
+        ("build", '-q is declared by Global and by Build.site. Rename one of them'),
         ]
 
 
@@ -273,7 +272,7 @@ def test_the_same_short_name_in_branches_that_never_meet_is_fine() -> None:
         def go(self, *, exact: Annotated[bool, flag(short = "x")] = False) -> str:
             return f"right {exact}"
 
-    cli = Main(Global, [Left, Right])
+    cli = Main(app_with(Global, [Left, Right]))
     assert run(cli, ["left", "go", "-x"]) == (0, "left True\n", "")
     assert run(cli, ["right", "go", "-x"]) == (0, "right True\n", "")
 
@@ -327,7 +326,7 @@ def test_three_levels_sharing_a_short_name_are_all_named() -> None:
 
         def run(self, *, quest: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
-    assert refused(lambda: Main(Global, [Mid])) == (
+    assert refused(lambda: Main(app_with(Global, [Mid]))) == (
         "-q is declared by Global, by Mid and by Mid.run. Rename them, so each form is typed once"
         )
 

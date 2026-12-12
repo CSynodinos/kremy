@@ -4,14 +4,16 @@
 """
 from dataclasses import dataclass, fields
 from datetime import timedelta
+from pathlib import Path
 from typing import Annotated, Any
 
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag, flags
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
 from kremy._app import build_app_spec, flag_fields
 from kremy._spec import UNANNOTATED
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 @flags
@@ -46,7 +48,7 @@ class Backup(Retries, CommandGroup[App]):
         return f"backup {self.retries}"
 
 
-runner = Runner(Main(App, [Deploy, Backup]), program = "app")
+runner = Runner(Main(app_with(App, [Deploy, Backup])), program = "app")
 
 
 # ── a mixin of flags ─────────────────────────────────────────────────────────
@@ -107,7 +109,7 @@ def test_a_plain_dataclass_mixin_is_documented_by_its_args_too() -> None:
         def check(self) -> str:
             return "x"
 
-    assert "How long to wait." in Runner(Main(App, [Probe]), program = "app").invoke("probe --help").stdout
+    assert "How long to wait." in Runner(Main(app_with(App, [Probe])), program = "app").invoke("probe --help").stdout
 
 
 def test_the_class_is_a_keyword_only_dataclass() -> None:
@@ -153,7 +155,7 @@ def test_a_plain_keyword_dataclass_mixin_is_still_accepted() -> None:
         def check(self) -> str:
             return str(self.timeout.total_seconds())
 
-    assert Runner(Main(App, [Probe])).invoke("probe check --timeout 5s").stdout == "5.0\n"
+    assert Runner(Main(app_with(App, [Probe]))).invoke("probe check --timeout 5s").stdout == "5.0\n"
 
 
 def test_a_mixin_declared_before_its_type_is_read_when_mixed_in() -> None:
@@ -171,7 +173,7 @@ def test_a_mixin_declared_before_its_type_is_read_when_mixed_in() -> None:
 
 def _refused(source: str) -> KremyDefinitionError:
     namespace: dict[str, Any] = {
-        "flags": flags, "flag": flag, "BaseApp": BaseApp, "Command": Command, "CommandGroup": CommandGroup,
+        "flags": flags, "flag": flag, "BaseApp": BaseApp, "CommandGroup": CommandGroup,
         "Annotated": Annotated, "Retries": Retries,
         }
     with pytest.raises(KremyDefinitionError) as caught:
@@ -246,18 +248,6 @@ def test_flag_given_anything_else_by_place_is_a_type_error() -> None:
         flag(False)                                             # type: ignore[call-overload]
 
 
-def test_a_flags_class_on_a_command_is_refused_as_any_mixin_of_flags() -> None:
-    class Build(Retries, Command[App]):
-        def __call__(self) -> None: ...
-
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(App, [Build])
-    assert str(caught.value) == (
-        "Build.retries is a flag of Retries, and a Command takes no flags as attributes: its inputs are __call__'s "
-        "parameters (def __call__(self, ..., *, retries: int = 0)). Mix Retries into the app or a group instead"
-        )
-
-
 # ── the seam every kind of flag set is read through ──────────────────────────
 
 def test_flag_fields_gives_what_the_class_layer_reads() -> None:
@@ -269,3 +259,25 @@ def test_flag_fields_gives_what_the_class_layer_reads() -> None:
     assert (found["patience"].default, found["patience"].doc, found["patience"].short) == (1.5, "Seconds to wait.", "p")
     assert found["_used"].default is None and found["_used"].doc == ""          # private: only that it has a default
     assert flag_fields(Retries, {})[0].annotation is UNANNOTATED
+
+
+@pytest.mark.parametrize(("decorated", "message"), [
+    (
+        "@flags\nclass Retries:\n    n: int = 0\n    def go(self): ...\n",
+        "Retries has a method, go(): a @flags class holds flags only. Put the method in a plain class and mix both in",
+        ),
+    (
+        "@flag\nclass Retries:\n    n: int = 0\n",
+        "flag declares one flag; a class of flags is written @flags: @flags above class Retries",
+        ),
+    ])
+def test_a_refusal_at_import_shows_as_run_shows_one(tmp_path: Path, decorated: str, message: str) -> None:
+    import subprocess
+    import sys
+
+    script = tmp_path / "app.py"
+    script.write_text(f"from kremy import flag, flags\n\n\n{decorated}")
+    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True, cwd = tmp_path, timeout = 60)
+    line = 4
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr == f"KremyDefinitionError: {message}\n  at app.py:{line}, in Retries\n"

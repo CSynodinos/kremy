@@ -24,7 +24,7 @@ writes the help. The name is short for κρεμμύδι, Greek for onion: an app
 from kremy import run
 
 
-def greet(name: str, /, *, times: int = 1, loud: bool = False) -> str:
+def greet(name: str, times: int = 1, loud: bool = False) -> str:
     """
     Say hello.
 
@@ -43,7 +43,7 @@ run(greet)
 <!-- render: hero -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-dark.svg">
-  <img alt="greet --help shows the usage, the argument and the flags with their types and docs; greet Ana --tims 2 says: error: --tims is not a flag of greet, write: greet Ana --times 2" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-light.svg">
+  <img alt="greet --help shows the usage, the arguments name and times, which can also be typed by name, and the flag --loud, with their types and docs; greet Ana --tims 2 says: error: --tims is not a flag of greet, write: greet Ana --times 2" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-light.svg">
 </picture>
 
 <details>
@@ -51,20 +51,20 @@ run(greet)
 
 ```console
 $ greet --help
-usage: greet <name: text> [--times <int>] [--loud]
+usage: greet <name: text> [<times: int>] [--loud]
 
 Say hello.
 
 Arguments
-  <name>  text  Who to greet. (required)
+  <name>, --name    text  Who to greet. (required)
+  <times>, --times  int   How many times to say it. (default: 1)
 
 Flags
-  --times  int  How many times to say it. (default: 1)
-  --loud        Shout it.
+  --loud    Shout it.
 $ greet Ana --tims 2
 error: --tims is not a flag of greet
 write: greet Ana --times 2
-usage: greet <name: text> [--times <int>] [--loud]
+usage: greet <name: text> [<times: int>] [--loud]
 see: greet --help
 ```
 
@@ -104,7 +104,6 @@ import kremy as km
 class Shop(km.BaseApp):
     verbose: bool = km.flag(default = False)
 
-ShopGroup = km.CommandGroup[Shop]
 ```
 
 The examples below are shown as installed scripts (`greet`); a file run by hand is `python3 greet.py`, and kremy
@@ -154,7 +153,7 @@ from collections.abc import Iterator
 from kremy import JsonOut, run
 
 
-def stats(*, by_day: bool = False) -> JsonOut[dict[str, int]] | Iterator[JsonOut[dict[str, object]]]:
+def stats(by_day: bool = False) -> JsonOut[dict[str, int]] | Iterator[JsonOut[dict[str, object]]]:
     """
     Count the tasks.
 
@@ -187,29 +186,20 @@ the code: `sys.exit(code)` sets it, as anywhere in Python.
 ## A class app
 
 For more than one command, each part of the app is a class. **`BaseApp`** is the app: its attributes are global
-flags, its methods top-level commands. A **`CommandGroup`** is a group of commands, its methods; a **`Command`** is
-one command, run by its `__call__`, whose parameters are its arguments and flags, as a function's. Each reaches the
-app as `self.kremy.root`, typed (the app's own `root` is itself).
+flags, its methods top-level commands. A **`CommandGroup`** is a group of commands: its attributes are its flags, its
+methods its commands. **Every command is a method**, whose parameters are its arguments and flags, as a function's.
+The app lists the groups under it, `groups = [...]`, so they are written first; `Main` and `run` take the app alone.
+Each class reaches the app as `self.kremy.root` (the app's own `root` is itself), typed when a group names the app:
+as text, `CommandGroup["Shop"]`, since the app comes after it.
 
 <!-- file: shop -->
 ```python
 from pathlib import Path
 from typing import Literal
-
-from kremy import BaseApp, Command, CommandGroup, flag, run
-
-
-class Shop(BaseApp, plugins = "shop"):
-    """Run the shop's services."""
-
-    verbose: bool = flag(default = False, doc = "Print every step.")
-
-    def status(self) -> str:
-        """Show what is running."""
-        return "web: up, api: up"
+from kremy import BaseApp, CommandGroup, flag, run
 
 
-class Deploy(CommandGroup[Shop]):
+class Deploy(CommandGroup["Shop"]):
     """Put a release on the servers."""
 
     region: Literal["eu", "us"] = flag(default = "eu", doc = "Where to deploy.")
@@ -232,20 +222,27 @@ class Deploy(CommandGroup[Shop]):
         return f"rolled {self.region} back by {steps}"
 
 
-class Build(Command[Shop]):
-    """
-    Build the site.
+class Shop(BaseApp, groups = [Deploy], plugins = "shop"):
+    """Run the shop's services."""
 
-    Args:
-        target: Where the site is written.
-        fast: Skip the image optimisation.
-    """
+    verbose: bool = flag(default = False, doc = "Print every step.")
 
-    def __call__(self, target: Path = Path("site"), /, *, fast: bool = False) -> str:
+    def status(self) -> str:
+        """Show what is running."""
+        return "web: up, api: up"
+
+    def build(self, target: Path = Path("site"), /, *, fast: bool = False) -> str:
+        """
+        Build the site.
+
+        Args:
+            target: Where the site is written.
+            fast: Skip the image optimisation.
+        """
         return f"built {target}" + (" (fast)" if fast else "")
 
 
-run(Shop, [Deploy, Build], version = "1.4.0")
+run(Shop, version = "1.4.0")
 ```
 
 ```console
@@ -291,38 +288,32 @@ Global flags
 
 The rules, each checked when the app is built:
 
-- **Two levels at most:** `shop deploy run`. Nothing is both a group and a command.
+- **Groups nest,** to three command words by default (`shop deploy run`; below, [Groups inside groups](#groups-inside-groups)).
+  Nothing is both a group and a command.
 - **A command's flags go after it, in any order.** The app's global flags may also come before the command.
 - **Every flag is unique along its path**, so `--verbose` always means one thing.
-- **Names are lowercase,** `_` typed as `-`: the method `roll_back` is `roll-back`, the class `Build` is `build`.
-  A class takes another name with `name = ...` (`class Build(Command[Shop], name = "make")`). A command named like
-  a builtin is written with a trailing `_`, which isn't typed: `def list_(self) -> list[str]` is `list`, where `def
-  list` would make `list[str]` in the class's annotations mean the method.
-- **A `Command` takes its inputs in `__call__`,** as a function does, and its doc is its class's docstring (whose
-  `Args:` describe `__call__`'s parameters). It has no flags as attributes: the app's and a group's flags are state
-  shared by everything under them, a command's are the inputs of one call. Its private attributes and methods are
-  its own, for the steps of a longer job.
+- **Names are lowercase,** `_` typed as `-`: the method `roll_back` is `roll-back`, the class `Deploy` is `deploy`.
+  A group takes another name with `name = ...` (`class Deploy(CommandGroup[Shop], name = "ship")`). A command named
+  like a builtin is written with a trailing `_`, which isn't typed: `def list_(self) -> list[str]` is `list`, where
+  `def list` would make `list[str]` in the class's annotations mean the method.
+- **Every path ends at a method.** A group is never run itself (`__call__` on it is refused): its flags are state
+  shared by every command under it, a method's parameters the inputs of one call.
+  A `staticmethod` is a command too, called without the object (its group is still made, its flags checked); a
+  `classmethod` is refused, since a command runs on the objects kremy makes.
 - A name starting with `_` is never on the command line: keep the app's own state and helpers there.
 - `async def` commands are run, too.
 
 ### Naming the app once
 
-With several groups, `CommandGroup[Shop]` is written in each. Name it once, as an alias, and every group and command
-reads as part of the app; `self.kremy.root` is still typed:
+With several groups, `CommandGroup["Shop"]` is written in each. Name it once, as an alias, and every group reads as
+part of the app; `self.kremy.root` is still typed:
 
 <!-- file: store -->
 ```python
-from kremy import BaseApp, Command, CommandGroup, flag, run
+from kremy import BaseApp, CommandGroup, flag, run
 
 
-class Store(BaseApp):
-    """Run the store."""
-
-    verbose: bool = flag(default = False, doc = "Print every step.")
-
-
-StoreGroup = CommandGroup[Store]
-StoreCommand = Command[Store]
+StoreGroup = CommandGroup["Store"]
 
 
 class Orders(StoreGroup):
@@ -341,14 +332,17 @@ class Stock(StoreGroup):
         return ["onions", "garlic"]
 
 
-class Ping(StoreCommand):
-    """Check that the store answers."""
+class Store(BaseApp, groups = [Orders, Stock]):
+    """Run the store."""
 
-    def __call__(self) -> str:
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+    def ping(self) -> str:
+        """Check that the store answers."""
         return "pong"
 
 
-run(Store, [Orders, Stock, Ping])
+run(Store)
 ```
 
 ```console
@@ -362,9 +356,9 @@ pong
 ```
 
 When the groups share more than their parent, make the alias a class of its own, and put what they share there:
-`class StoreGroup(CommandGroup[Store])`, with a private helper (`def _say(self, text: str) -> str`) every group can
-call. Write the alias as a plain assignment: one made with `type` (`type StoreGroup = CommandGroup[Store]`) can't be
-a base class, and Python says so with an unhelpful `TypeError`.
+`class StoreGroup(CommandGroup["Store"])`, with a private helper (`def _say(self, text: str) -> str`) every group can
+call. Write the alias as a plain assignment: one made with `type` (`type StoreGroup = CommandGroup["Store"]`) can't
+be a base class, and Python says so with an unhelpful `TypeError`.
 
 ### Sharing with mixins
 
@@ -388,11 +382,7 @@ class Retries:
     retries: int = flag(default = 0, doc = "How often to retry a failed step.")
 
 
-class Ops(BaseApp):
-    """Run the services."""
-
-
-class Deploy(Retries, Health, CommandGroup[Ops]):
+class Deploy(Retries, Health, CommandGroup):
     """Put a release on the servers."""
 
     def run(self, release: str, /) -> str:
@@ -400,7 +390,7 @@ class Deploy(Retries, Health, CommandGroup[Ops]):
         return f"deployed {release} with {self.retries} retries"
 
 
-class Backup(Retries, Health, CommandGroup[Ops]):
+class Backup(Retries, Health, CommandGroup):
     """Back up the database."""
 
     def now(self) -> str:
@@ -408,7 +398,11 @@ class Backup(Retries, Health, CommandGroup[Ops]):
         return f"backed up with {self.retries} retries"
 
 
-run(Ops, [Deploy, Backup])
+class Ops(BaseApp, groups = [Deploy, Backup]):
+    """Run the services."""
+
+
+run(Ops)
 ```
 
 ```console
@@ -434,8 +428,7 @@ line, not when the app is built: a flag kremy refuses, a public method (put it i
 both in), a base that is already a `@flags` class. A flag is documented by `flag(doc = ...)`, else by the class's
 `Args:`. A plain `@dataclass(kw_only = True)` mixin still works.
 
-A flag is still unique along its path: mix `Retries` into sibling groups, as here, not into the app as well. A
-`Command` takes no flags from a mixin (its inputs are `__call__`'s): mix them into the app or a group.
+A flag is still unique along its path: mix `Retries` into sibling groups, as here, not into the app as well.
 
 ### Setting up and tearing down
 
@@ -452,13 +445,7 @@ from typing import Self
 from kremy import BaseApp, CommandGroup, flag, run
 
 
-class Notes(BaseApp):
-    """Keep notes."""
-
-    verbose: bool = flag(default = False, doc = "Print every step.")
-
-
-class Db(CommandGroup[Notes]):
+class Db(CommandGroup["Notes"]):
     """The notes' database."""
 
     path: str = flag(default = "notes.db", doc = "Where it is.")
@@ -479,7 +466,13 @@ class Db(CommandGroup[Notes]):
         return self._rows
 
 
-run(Notes, [Db])
+class Notes(BaseApp, groups = [Db]):
+    """Keep notes."""
+
+    verbose: bool = flag(default = False, doc = "Print every step.")
+
+
+run(Notes)
 ```
 
 ```console
@@ -491,6 +484,98 @@ opening notes.db
 buy onions
 water the basil
 closing notes.db
+```
+
+### Groups inside groups
+
+A group lists the groups under it as the app does, `groups = [...]`, so the classes are written innermost first, the
+app last. Every level's flags are typed after the command, the app's also before it. `self.kremy.find(Deploy)` reaches
+the nearest group above that is that class, typed. Three command words are allowed by default; `Main(Shop, depth = 4)`
+allows more (up to 8).
+
+<!-- file: ship -->
+```python
+from typing import Any
+
+from kremy import BaseApp, CommandGroup, flag, run
+
+
+ShipGroup = CommandGroup["Ship", Any]       # types self.kremy.root; the parent is where the class is listed
+
+
+class Canary(ShipGroup):
+    """Send a release to part of the servers first."""
+
+    percent: int = flag(default = 10, doc = "How much of the traffic.")
+
+    def start(self) -> str:
+        """Start a canary."""
+        return f"canary of {self.percent}% in {self.kremy.find(Deploy).region}"
+
+
+class Deploy(ShipGroup, groups = [Canary]):
+    """Put a release on the servers."""
+
+    region: str = flag(default = "eu", doc = "Where to deploy.")
+
+    def plan(self) -> str:
+        """Show what a deploy would do."""
+        return f"plan for {self.region}"
+
+
+class Ship(BaseApp, groups = [Deploy]):
+    """Ship the shop."""
+
+
+run(Ship)
+```
+
+```console
+$ ship deploy plan --region us
+plan for us
+$ ship deploy canary start --percent 20 --region us
+canary of 20% in us
+```
+
+A larger app keeps each group in a module of its own, and the app in one that imports them; a group names the app as
+text, or as a `Protocol` of what it needs, so no module imports the app's. `examples/project_layout/` in the repository
+is that layout.
+
+### Hidden commands and flags
+
+`@hide` keeps a group or a command out of the help, the usage lines and every "did you mean"; `@hide_flags("trace")`
+does the same for flags of what it decorates. They are typed and checked as any other. `--help-all` lists them too,
+each marked.
+
+<!-- file: tidy -->
+```python
+from kremy import BaseApp, hide, hide_flags, run
+
+
+@hide_flags("trace")
+class Tidy(BaseApp):
+    """Tidy the servers."""
+
+    trace: bool = False
+
+    def status(self) -> str:
+        """Show what is deployed."""
+        return f"all good (trace {self.trace})"
+
+    @hide
+    def reset(self) -> str:
+        """Put the servers back as they were."""
+        return "servers reset"
+
+
+run(Tidy)
+```
+
+```console
+$ tidy reset
+servers reset
+$ tidy --trace status
+all good (trace True)
 ```
 
 ## Flags
@@ -911,8 +996,14 @@ An installed app reads it from its own package, so it is written once, in `pypro
 ```python
 from kremy import from_distribution, run
 
-run(Shop, [Deploy, Build], version = from_distribution("shop"))
+run(Shop, version = from_distribution("shop"))
 ```
+
+Without a name, `from_distribution()` reads the distribution that provides the package the app is defined in: the
+app's class in `shop/app.py` gives the `shop` package's distribution, whichever file calls `run`. If the app's class
+lives in a package other than the one you ship (a shared `shop_core` in the `shop-cli` distribution), name yours. Both
+are read only when `--version` is typed; an app defined in the script that is run, a package no distribution
+installs, and one that several provide are refused then, each with its fix.
 
 ## Verbose output
 
@@ -961,30 +1052,37 @@ synced docs
 ## Plugins
 
 An app that names its plugins, `class Shop(BaseApp, plugins = "shop")`, takes commands from other installed
-packages: every entry point of the group `shop.plugins`. A plugin is a `CommandGroup` or a `Command`, or a function
-that returns one. It doesn't need to import the app: its parent can be a `Protocol` of what it uses.
+packages: every entry point of the group `shop.plugins`. A plugin is a class from **`kremy.plugins`**: a
+**`PluginGroup`**, a group of commands as any other, or a **`PluginCommand`**, one command run by its `__call__` (its
+inputs `__call__`'s parameters, its doc the class's docstring, whose `Args:` describe them). An entry point names the
+class, or a function with no arguments that returns one. A plugin is never listed in a `groups = [...]`, and it
+doesn't need to import the app: its root can be a `Protocol` of what it uses.
 
 <!-- file: shop_cache.py -->
 ```python
 from typing import Protocol
 
-from kremy import CommandGroup, flag
+from kremy import flag
+from kremy.plugins import PluginGroup
 
 
-class Verbose(Protocol):
-    """What the cache needs of the app it is added to."""
+class AppInterface(Protocol):
+    """What the cache uses of the app it plugs into: kremy checks the app has it."""
 
     verbose: bool
 
+    def status(self) -> str: ...
 
-class Cache(CommandGroup[Verbose]):
+
+class Cache(PluginGroup[AppInterface]):
     """Manage the shop's cache."""
 
     size: int = flag(default = 64, doc = "Its size, in MB.")
 
     def clear(self) -> str:
         """Empty it."""
-        return "cache cleared"
+        loud = " (verbose)" if self.kremy.root.verbose else ""
+        return f"cache cleared{loud} | status: {self.kremy.root.status()}"     # the app's method, typed
 
     def stats(self) -> str:
         """Show how full it is."""
@@ -1008,7 +1106,7 @@ Once it is installed, the app has a `cache` group, listed in the help under **Pl
 <!-- render: plugins -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-dark.svg">
-  <img alt="shop --help lists the commands status, deploy and build, and under Plugins the cache group" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-light.svg">
+  <img alt="shop --help lists the commands status, build and deploy, and under Plugins the cache group" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/plugins-light.svg">
 </picture>
 
 <details>
@@ -1022,8 +1120,8 @@ Run the shop's services.
 
 Commands
   status    Show what is running.
-  deploy    Put a release on the servers.
   build     Build the site.
+  deploy    Put a release on the servers.
 
 Plugins
   cache    Manage the shop's cache.
@@ -1033,9 +1131,14 @@ Global flags
   --version    Print the version.
 $ shop cache stats --size 128
 12 of 128 MB used
+$ shop --verbose cache clear
+cache cleared (verbose) | status: web: up, api: up
 ```
 
 </details>
+
+A single job done in steps is a `PluginCommand`: `class Warm(PluginCommand[AppInterface])` with
+`def __call__(self, *, size: int = 64) -> str` and its steps as private methods is `shop warm --size 128`.
 
 A plugin is checked as your own commands are, each on its own, and added to the app's top level only, never into one
 of the app's groups. **A broken plugin never breaks the app:** one that can't be imported, or breaks any rule (a name

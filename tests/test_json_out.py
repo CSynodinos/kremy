@@ -15,6 +15,7 @@ from enforced.data_types import Port, SecretStr
 
 from kremy import BaseApp, CommandGroup, JsonOut, KremyDefinitionError, Main
 from kremy.testing import Runner, plain_text
+from app_cases import app_with
 
 
 class Colour(Enum):
@@ -113,7 +114,7 @@ def test_a_class_app_s_command() -> None:
         def stats(self) -> JsonOut[dict[str, int]]:
             return JsonOut({"apples": 3})
 
-    assert Runner(Main(Shop, [Stock])).invoke("stock stats").stdout == '{"apples": 3}\n'
+    assert Runner(Main(app_with(Shop, [Stock]))).invoke("stock stats").stdout == '{"apples": 3}\n'
 
 
 @pytest.mark.parametrize("annotation", [

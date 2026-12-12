@@ -10,6 +10,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy import verbosity_level
 from kremy._main_flags.verbosity import restore, set_level
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 def greet(name: str = "world", *, loud: Annotated[bool, flag(short = "l")] = False) -> str:
@@ -29,7 +30,7 @@ class Deploy(CommandGroup[App]):
 
 
 function_app = Runner(Main(greet, verbosity = True), program = "app")
-class_app = Runner(Main(App, [Deploy], verbosity = True), program = "app")
+class_app = Runner(Main(app_with(App, [Deploy]), verbosity = True), program = "app")
 
 
 def _out(runner: Runner, argv: str) -> str:
@@ -114,9 +115,10 @@ def test_a_counted_flag_typed_twice_is_refused() -> None:
 
 # ── what clashes ──────────────────────────────────────────────────────────────────────────────
 
-def _refused(app: object, commands: list[object] | None = None) -> str:
+def _refused(app: object, groups: list[object] | None = None) -> str:
     with pytest.raises(KremyDefinitionError) as caught:
-        Main(app, commands, verbosity = True)  # type: ignore[arg-type]
+        made = app_with(app, groups) if isinstance(app, type) and groups is not None else app
+        Main(made, verbosity = True)  # type: ignore[arg-type]
     return str(caught.value)
 
 

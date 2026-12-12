@@ -12,6 +12,7 @@ from enforced.data_types import SecretStr
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._spec import dict_types, flag_kind, get_function_spec
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 def deploy(
@@ -358,7 +359,7 @@ class Stock(CommandGroup[Shop]):
         return f"limits={self.limits} labels={self.kremy.root.labels}"
 
 
-shop = Runner(Main(Shop, [Stock]), program = "shop")
+shop = Runner(Main(app_with(Shop, [Stock])), program = "shop")
 
 
 def test_a_dict_flag_of_the_app() -> None:

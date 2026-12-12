@@ -14,6 +14,7 @@ from kremy._scan import UsageProblem, scan_app, scan_commandspec
 from kremy._app import build_app_spec
 from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, get_function_spec
 from kremy.testing import Runner
+from app_cases import app_with
 
 
 def tool(
@@ -41,7 +42,7 @@ class Deploy(CommandGroup[App]):
 
 
 function_app = Runner(Main(tool), program = "app")
-class_app = Runner(Main(App, [Deploy]), program = "app")
+class_app = Runner(Main(app_with(App, [Deploy])), program = "app")
 
 
 @pytest.mark.parametrize(("argv", "printed"), [
@@ -85,9 +86,9 @@ def test_a_value_flag_ends_a_bundle_and_the_fix_writes_it_apart() -> None:
 
 
 def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
-    assert _first_lines(function_app, "-n3") == [
-        "error: -n3: a flag's value is a word of its own",
-        "write: app -n 3",
+    assert _first_lines(function_app, "-n3k") == [
+        "error: -n3k: a flag's value is a word of its own",
+        "write: app -n 3k",
         ]
 
 
@@ -100,6 +101,55 @@ def test_a_switch_typed_twice_is_refused_in_a_bundle_too() -> None:
     assert _first_lines(function_app, "-qq", 1) == ["error: -q is given twice: type it once"]
     assert _first_lines(function_app, "-q -lq", 1) == ["error: -q is given twice: type it once"]
     assert _first_lines(function_app, "-lq --long", 1) == ["error: --long is given twice: type it once"]
+
+
+@pytest.mark.parametrize(("argv", "flags"), [
+    ("-q ping -lq", ["-q"]),                            # a switch before the path, bundled again after the command
+    ("-ql ping -ql", ["-q", "-l"]),
+    ("-ql ping -lq", ["-q", "-l"]),
+    ("-l ping -ql", ["-l"]),
+    ("--quiet ping -lq", ["-q"]),                       # typed by its word before, by its letter after
+    ])
+def test_an_app_switch_typed_before_the_path_and_bundled_after_the_command_is_given_twice(
+    argv: str,
+    flags: list[str],
+    ) -> None:
+    result = class_app.invoke(argv)
+    assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
+        *(f"error: {name} is given twice: type it once" for name in flags),
+        "usage: app ping [--loud] [--quiet]",
+        "see: app ping --help",
+        ])
+
+
+def test_a_counted_flag_typed_before_the_path_and_bundled_after_the_command_is_given_twice() -> None:
+    app = Runner(Main(App, verbosity = True), program = "app")
+    result = app.invoke("-v ping -lv")
+    assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
+        "error: -v is given twice: type it once, as -vv to count two",
+        "usage: app ping [--loud] [--quiet] [--verbose]",
+        "see: app ping --help",
+        ])
+
+
+@pytest.mark.parametrize("argv", ["-ql deploy --help", "-q -l deploy --help", "deploy -ql --help"])
+def test_the_help_of_a_path_is_found_past_a_bundle_of_switches(argv: str) -> None:
+    result = class_app.invoke(argv)
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert result.stdout == "\n".join([
+        "usage: app deploy <command> [--dry] [--loud] [--quiet]",
+        "",
+        "Commands",
+        "  run",
+        "",
+        "Flags",
+        "  -d, --dry",
+        "",
+        "Global flags",
+        "  -l, --loud",
+        "  -q, --quiet",
+        "",
+        ])
 
 
 def test_a_bundle_of_the_app_s_switches_typed_too_early_is_moved_whole() -> None:
@@ -182,7 +232,7 @@ def _counted(flags: tuple[Flag, ...]) -> tuple[Flag, ...]:
 
 def _counting_app() -> AppSpec:
     """The class app with its `quiet` made a counted flag, wherever the spec holds it."""
-    app = build_app_spec(App, [Deploy])
+    app = build_app_spec(app_with(App, [Deploy]))
     commands: dict[str, CommandSpec | GroupSpec] = {}
     for name, node in app.commands.items():
         if isinstance(node, GroupSpec):

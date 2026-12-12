@@ -2,18 +2,13 @@
 What an app raises to end a command on purpose: `Fail`, an expected failure (exit 1), and `UsageError`, a command
 line only the app can see is wrong (exit 2). Neither is a crash, so neither shows a traceback.
 
-Kept apart from the displays, which load rich: an app imports these at start-up, and a command that runs never pays
-for a display.
+Kept apart from the displays, which load rich: an app imports these at start-up (the package loads only this module
+until a display is asked for), and a command that runs never pays for a display.
 """
-
 from enforced import validate
 from enforced.data_types import NonEmptyStr
 
-
-__all__ = [
-    "Fail",
-    "UsageError",
-    ]
+__all__ = ["Fail", "UsageError"]
 
 
 class Fail(Exception):

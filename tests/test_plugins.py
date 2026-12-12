@@ -1,5 +1,5 @@
 """
-Plugins: loaded through one function, a `Command` or a `CommandGroup` (or a factory of either), checked as `Main`'s
+Plugins: loaded through one function, a `CommandGroup` (or a factory of one), checked as `Main`'s
 list is, named by their distribution in every message and in the help. Most tests give the plugins to
 `build_app_spec` directly; those further down read them through `entry_points`, patched.
 """
@@ -9,13 +9,16 @@ import sys
 
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy._help.display import _STYLE_GROUP, drawing_console
+from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner
 from kremy._app import Plugin, build_app_spec
 from kremy._help import get_help_display
 from kremy._spec import GroupSpec
 import kremy._app.plugins as plugins_module
 from kremy._app.plugins import load_plugins
+from app_cases import app_with
 
 
 class App(BaseApp):
@@ -34,7 +37,7 @@ class Deploy(CommandGroup[App]):
         """Deploy."""
 
 
-class Cache(CommandGroup[App]):
+class Cache(PluginGroup[App]):
     """Manage the cache."""
     size: int = flag(default = 10, doc = "How big.")
 
@@ -45,8 +48,13 @@ class Cache(CommandGroup[App]):
         """Show its numbers."""
 
 
-class Notify(Command[App]):
-    """Send a message."""
+class Notify(PluginCommand[App]):
+    """
+    Send a message.
+
+    Args:
+        text: The message.
+    """
 
     def __call__(self, text: str, /) -> None: ...
 
@@ -57,15 +65,15 @@ def plugin(loaded: object, name: str = "cache", distribution: str = "mycli_cache
 
 def refused(*found: Plugin, items: list[object] | None = None) -> str:
     """Why the plugin was disabled (the app is built, never refused for a plugin's fault)."""
-    broken = build_app_spec(App, items or [Deploy], plugins = found).broken
+    broken = build_app_spec(app_with(App, items or [Deploy]), plugins = found).broken
     assert [plugin.name for plugin in broken] == [plugin.name for plugin in found]
     return broken[0].reason
 
 
-# ── a plugin is a Command or a group, after Main's list ──────────────────────────────────────
+# ── a plugin is a group, after the app's groups ──────────────────────────────────────────────
 
-def test_a_group_plugin_and_a_command_plugin() -> None:
-    spec = build_app_spec(App, [Deploy], plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
+def test_two_plugins_after_the_app_s_groups() -> None:
+    spec = build_app_spec(app_with(App, [Deploy]), plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
     assert list(spec.commands) == ["version", "deploy", "cache", "notify"]
     assert spec.plugins == {"cache": "mycli_cache", "notify": "mycli_notify"}
     cache = spec.commands["cache"]
@@ -84,9 +92,26 @@ def test_a_factory_plugin_is_called_once() -> None:
     assert calls == [1]
 
 
+def _styled(text: str, style: str, *, width: int) -> str:
+    """The escape codes rich writes for text in a style, in the colour system the help draws with here."""
+    from io import StringIO
+    from typing import Literal, cast
+
+    from rich.console import Console
+    from rich.text import Text
+
+    console, _, _ = drawing_console(width, True, stderr = False)
+    system = cast("Literal['standard', '256', 'truecolor', 'windows'] | None", console.color_system)
+    printed = StringIO()
+    Console(file = printed, force_terminal = True, color_system = system, width = width).print(
+        Text(text, style = style), end = ""
+        )
+    return printed.getvalue()
+
+
 def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
     #* A Plugins table after Commands, in place of a mark on each row.
-    spec = build_app_spec(App, [Deploy], plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
+    spec = build_app_spec(app_with(App, [Deploy]), plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
     shown = get_help_display(spec, program = "mycli")
     assert [(row.name, row.doc) for row in shown.commands] == [
         ("version", "Print the version."), ("deploy", "Put a release on the servers."),
@@ -110,31 +135,34 @@ def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
         "Global flags\n"
         "  --verbose    Print every step.\n"
         )
-    #* On a terminal, a box titled Plugins, its names bold as the commands' are.
+    #* On a terminal, a box titled Plugins, a group's name in the group's style: the escape codes rich writes for it
+    #* in the colour system the help draws with (8 colours here, 256 on a terminal), so the test is the same on each.
     coloured = shown.render(width = 80, colour = True)
-    assert "Plugins" in coloured and "\x1b[1mcache \x1b[0m" in coloured
+    assert "Plugins" in coloured
+    opened, _, _ = _styled("cache", _STYLE_GROUP, width = 80).partition("cache")
+    assert opened + "cache " in coloured                # padded to the column, inside the style
 
 
 def test_an_app_without_plugins_has_no_plugins_box() -> None:
-    shown = get_help_display(build_app_spec(App, [Deploy]), program = "mycli")
+    shown = get_help_display(build_app_spec(app_with(App, [Deploy])), program = "mycli")
     assert shown.plugins == () and "Plugins" not in shown.render(width = 80, colour = False)
 
 
 # ── refused, naming the plugin and its distribution ──────────────────────────────────────────
 
 def test_a_plugin_refused() -> None:
-    class Loud(CommandGroup[App]):
+    class Loud(PluginGroup[App]):
         verbose: bool = False
 
         def go(self) -> None: ...
 
-    class InGroup(Command[Deploy]):                 # type: ignore[type-var]  # a plugin can't enter a group
+    class InGroup(PluginGroup[Deploy]):            # type: ignore[type-var]  # a plugin can't enter a group
+        def go(self) -> None: ...
+
+    class Runnable(PluginGroup[App]):
         def __call__(self) -> None: ...
 
-    class Runnable(CommandGroup[App]):
-        def __call__(self) -> None: ...
-
-    class Taken(CommandGroup[App], name = "deploy"):    # the command's name is its class's, never the entry point's
+    class Taken(PluginGroup[App], name = "deploy"):    # the command's name is its class's, never the entry point's
         def go(self) -> None: ...
 
     def boom() -> type:
@@ -142,23 +170,26 @@ def test_a_plugin_refused() -> None:
 
     assert refused(plugin(Loud)) == '--verbose is declared by App and by plugin "cache" (mycli_cache). Rename one of them'
     assert refused(plugin(Taken, "ship", "other")) == (
-        'App: the command deploy is both the group Deploy and plugin "ship" (other). Rename one of them (a group or '
-        "a Command class takes name = ...)"
+        'App: the command deploy is both the group Deploy and plugin "ship" (other). Rename one of them (a group '
+        "takes name = ...)"
         )
-    assert refused(plugin(InGroup)) == "InGroup's parent is Deploy, and the app is App: class InGroup(Command[App])"
-    assert refused(plugin(Runnable)).startswith("Runnable has __call__")
-    assert refused(plugin(3)) == (
-        "it is an object of type int: give a CommandGroup or Command class, or a function that returns one"
+    assert refused(plugin(InGroup)) == (
+        "InGroup's generic names Deploy as its app, and the app is App: class InGroup(PluginGroup[App])"
         )
+    assert refused(plugin(Runnable)) == (
+        "Runnable has __call__, and a group is never run itself: every command is a method. Name it as one "
+        "(def run(self, ...))"
+        )
+    assert refused(plugin(3)) == "it is an object of type int: give a PluginGroup or PluginCommand class, or a function that returns one"
     assert refused(plugin(boom)) == "boom() raised RuntimeError: no config"
     assert refused(plugin(App)) == (
-        "App is a BaseApp, and the app is Main's first argument. The list takes groups and Command classes"
+        "App is a BaseApp, and an app is what Main is given, never a group: Main(App), or remove it from here"
         )
 
 
 def test_a_plugin_with_no_known_distribution() -> None:
     assert refused(plugin(3, distribution = "")) == (
-        "it is an object of type int: give a CommandGroup or Command class, or a function that returns one"
+        "it is an object of type int: give a PluginGroup or PluginCommand class, or a function that returns one"
         )
 
 
@@ -170,9 +201,9 @@ class _Dist:
 
 def test_load_plugins_reads_the_group_sorted_by_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "shop_plugins.py").write_text(
-        "from kremy import Command\n"
-        "class Hello(Command['object']):\n"
-        "    def __call__(self) -> None: ...\n"
+        "from kremy import CommandGroup\n"
+        "class Hello(CommandGroup['object']):\n"
+        "    def go(self) -> None: ...\n"
         "def make() -> type:\n"
         "    return Hello\n"
         )
@@ -257,9 +288,9 @@ def test_the_plugins_found_are_added_after_the_list(monkeypatch: pytest.MonkeyPa
         return [plugin(Cache)]
 
     monkeypatch.setattr(plugins_module, "load_plugins", load)
-    spec = build_app_spec(Named, [Notify])
+    spec = build_app_spec(app_with(Named, [Deploy]))
     assert (asked, list(spec.commands), spec.plugins) == (
-        ["mycli.plugins"], ["version", "notify", "cache"], {"cache": "mycli_cache"},
+        ["mycli.plugins"], ["version", "deploy", "cache"], {"cache": "mycli_cache"},
         )
 
 
@@ -300,9 +331,10 @@ def test_a_refusal_carries_its_class() -> None:
         pass
 
     for app, items, about in ((App, [Loud], Loud), (App, [Runnable], Runnable), (Empty, [], Empty), (App, [3], App)):
+        made = app_with(app, items)
         with pytest.raises(KremyDefinitionError) as caught:
-            build_app_spec(app, items, plugins = ())
-        assert caught.value.about is about
+            build_app_spec(made, plugins = ())
+        assert caught.value.about is (made if about is app else about)       # the app's fault: the app made
 
 
 def test_the_display_points_at_that_class_s_line() -> None:
@@ -313,7 +345,7 @@ def test_the_display_points_at_that_class_s_line() -> None:
         def __call__(self) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(App, [Runnable], plugins = ())
+        build_app_spec(app_with(App, [Runnable]), plugins = ())
     display = error_renderer(caught.value, RunContext(argv = (), program = "mycli", target = App))
     assert isinstance(display, LibTracebackDisplay)
     line = inspect.getsourcelines(Runnable)[1]
@@ -322,7 +354,7 @@ def test_the_display_points_at_that_class_s_line() -> None:
 
 # ── a broken plugin is disabled whole, and the app goes on ────────────────────────────────────
 
-class Loud(CommandGroup[App]):
+class Loud(PluginGroup[App]):
     verbose: bool = False
 
     def go(self) -> None: ...
@@ -346,7 +378,8 @@ def _app(
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: list(found))
     #* An app with no flag of its own, so that kremy's verbosity flag is free.
     app = Plain if verbosity else Named
-    return Runner(Main(app, None if verbosity else [Deploy], verbosity = verbosity, version = version), program = "app")
+    made = app if verbosity else app_with(app, [Deploy])
+    return Runner(Main(made, verbosity = verbosity, version = version), program = "app")
 
 
 def test_the_app_runs_without_a_broken_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -384,8 +417,8 @@ def test_a_broken_plugin_is_found_by_its_name_as_a_command_is(monkeypatch: pytes
     result = _app(monkeypatch, plugin(3, "my_cache")).invoke("my-cache")
     assert (result.exit_code, _said(result)) == (
         2,
-        'error: plugin "my_cache" (mycli_cache) is disabled: it is an object of type int: give a CommandGroup or '
-        "Command class, or a function that returns one. If it is not yours, update or uninstall mycli_cache",
+        'error: plugin "my_cache" (mycli_cache) is disabled: it is an object of type int: give a PluginGroup or '
+        "PluginCommand class, or a function that returns one. If it is not yours, update or uninstall mycli_cache",
         )
 
 
@@ -411,13 +444,13 @@ def test_a_second_plugin_with_a_taken_name_is_disabled_not_the_first() -> None:
     assert list(spec.commands) == ["version", "cache"]
     assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [(
         "cache2",
-        'App: the command cache is both plugin "cache" (a) and plugin "cache2" (b). Rename one of them (a group or '
-        "a Command class takes name = ...)",
+        'App: the command cache is both plugin "cache" (a) and plugin "cache2" (b). Rename one of them (a group '
+        "takes name = ...)",
         )]
 
 
 def test_a_plugin_that_clashes_with_verbosity_is_disabled_when_it_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Chatty(CommandGroup[Plain], name = "chat"):
+    class Chatty(PluginGroup[Plain], name = "chat"):
         def go(self, *, v: bool = False) -> None: ...
 
     cli = _app(monkeypatch, plugin(Chatty, "chat", "mycli_chat"), verbosity = True)
@@ -430,7 +463,7 @@ def test_a_plugin_that_clashes_with_verbosity_is_disabled_when_it_is_on(monkeypa
 
 
 def test_a_plugin_that_would_be_typed_version_is_disabled_when_the_app_has_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Versioned(CommandGroup[App], name = "ver"):
+    class Versioned(PluginGroup[App], name = "ver"):
         def go(self, *, version: bool = False) -> None: ...
 
     cli = _app(monkeypatch, plugin(Versioned, "ver", "mycli_ver"), version = "1.0")
@@ -442,7 +475,7 @@ def test_a_plugin_that_would_be_typed_version_is_disabled_when_the_app_has_one(m
 
 
 def test_a_plugin_whose_default_does_not_fit_its_annotation_is_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Odd(CommandGroup[App], name = "odd"):
+    class Odd(PluginGroup[App], name = "odd"):
         def go(self, *, count: int = "x") -> None: ...  # type: ignore[assignment]
 
     cli = _app(monkeypatch, plugin(Odd, "odd", "mycli_odd"))
@@ -462,9 +495,8 @@ def test_an_app_of_plugins_all_disabled_still_runs_its_help(monkeypatch: pytest.
     cli = Runner(Main(OnlyPlugins), program = "app")
     assert cli.invoke("--help").stdout == (
         "usage: app <command>\n\nEverything is a plugin.\n\nPlugins\n"
-        "  cache (mycli_cache)    broken: it is an object of type int: give a\n"
-        "                         CommandGroup or Command class, or a function that\n"
-        "                         returns one\n"
+        "  cache (mycli_cache)    broken: it is an object of type int: give a PluginGroup\n"
+        "                         or PluginCommand class, or a function that returns one\n"
         )
     assert _said(cli.invoke("")) == (
         "error: app has no command to run: every plugin is broken and disabled. See app --help"
@@ -506,7 +538,7 @@ def _versioned(monkeypatch: pytest.MonkeyPatch, *, app_version: str | None = "9.
         Plugin(name = "notify", distribution = "mycli-notify", loaded = Notify),            # no version in its metadata
         ]
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: list(found))
-    return Runner(Main(Named, [Deploy], version = app_version), program = "app")
+    return Runner(Main(app_with(Named, [Deploy]), version = app_version), program = "app")
 
 
 @pytest.mark.parametrize(
@@ -558,13 +590,13 @@ def test_the_help_of_a_plugin_lists_its_version_flag(monkeypatch: pytest.MonkeyP
 
 
 def test_a_plugin_flag_typed_version_is_refused_whatever_the_metadata_says(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Versioned(CommandGroup[Named], name = "ver"):
+    class Versioned(PluginGroup[Named], name = "ver"):
         def go(self, *, version: bool = False) -> None: ...
 
     for version in ("0.1", ""):
         found = [Plugin(name = "ver", distribution = "mycli_ver", loaded = Versioned, version = version)]
         monkeypatch.setattr(plugins_module, "load_plugins", lambda group, found = found: found)
-        cli = Runner(Main(Named, [Deploy]), program = "app")           # the app has no version of its own
+        cli = Runner(Main(app_with(Named, [Deploy])), program = "app")           # the app has no version of its own
         result = cli.invoke("ver go")
         assert (result.exit_code, "keeps for a plugin's version" in _said(result)) == (2, True)
 
@@ -572,6 +604,6 @@ def test_a_plugin_flag_typed_version_is_refused_whatever_the_metadata_says(monke
 def test_version_on_a_disabled_plugin_is_refused_never_the_apps(monkeypatch: pytest.MonkeyPatch) -> None:
     found = [Plugin(name = "loud", distribution = "mycli_loud", loaded = Loud, version = "1.0")]
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: found)
-    result = Runner(Main(Named, [Deploy], version = "9.9"), program = "app").invoke("loud --version")
+    result = Runner(Main(app_with(Named, [Deploy]), version = "9.9"), program = "app").invoke("loud --version")
     assert (result.exit_code, result.stdout) == (2, "")
     assert _said(result).startswith('error: plugin "loud" (mycli_loud 1.0) is disabled:')

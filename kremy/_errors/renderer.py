@@ -15,18 +15,23 @@ from .usage import usage_problem_line, word_problem
 from .fixes import apply_edits, reads_clean, shell_line
 from .values import value_problem_line
 from .tracebacks import app_traceback, code_place, definition_place
-from .._failures import Fail, UsageError
+from .failures import Fail, UsageError
 from .._spec import KremyDefinitionError, Node
 from .._scan import UsageProblem
 from .._values.bind import ValueProblems
 from .._help import named_aliases, usage_line
 from enforced import dispatch
+from types import TracebackType
+import sys
 
 
 __all__ = [
     "error_renderer",
+    "show_uncaught_refusals",
     "traceback_display",
     ]
+
+_hooked = False
 
 
 def traceback_display(error: BaseException, ctx: RunContext) -> TracebackDisplay:
@@ -119,3 +124,35 @@ def _error_display(problems: tuple[ErrorLine, ...], spec: Node, ctx: RunContext)
         usage_short = usage_line(spec, ctx.program, every_flag = False, aliases = aliases),
         program = " ".join((ctx.program, *spec.command_sequence)),
         )
+
+
+def show_uncaught_refusals() -> None:
+    """
+    Make a refusal raised while a module is imported (`@flags` above a class with a method) show as `run` shows one,
+    when nothing catches it: `sys.excepthook` draws a `KremyDefinitionError` that knows its class, and leaves every
+    other exception to the hook it replaced. Installed once, by the decorator that is about to raise, so a program
+    with no refusal never has it.
+    """
+    global _hooked
+    if _hooked:
+        return
+    _hooked = True
+    previous = sys.excepthook
+
+    def hook(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
+        if isinstance(error, KremyDefinitionError) and error.about is not None:
+            from .._kremy_env import KremyEnv, env_flag
+            from .._run.program import program_name
+
+            context = RunContext(
+                argv = tuple(sys.argv[1:]),
+                program = program_name(),
+                target = error.about,
+                debug = env_flag(KremyEnv.DEBUG),
+                )
+            print(error_renderer(error, context).render(), end = "", file = sys.stderr)
+            return
+        previous(kind, error, trace)
+
+    sys.excepthook = hook
+    return

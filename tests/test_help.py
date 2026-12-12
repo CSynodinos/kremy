@@ -179,15 +179,15 @@ def test_the_version_row_of_an_app_with_no_global_flags_of_its_own() -> None:
     from kremy import BaseApp, CommandGroup, Main
     from kremy.testing import Runner
 
-    class Bare(BaseApp):
-        def go(self) -> str:
-            return "x"
-
-    class Shelf(CommandGroup[Bare]):
+    class Shelf(CommandGroup):
         def run(self) -> str:
             return "y"
 
-    cli = Runner(Main(Bare, [Shelf], version = "1.0"), program = "app")
+    class Bare(BaseApp, groups = [Shelf]):
+        def go(self) -> str:
+            return "x"
+
+    cli = Runner(Main(Bare, version = "1.0"), program = "app")
     assert cli.invoke("--help").stdout == (
         "usage: app <command>\n\nCommands\n  go\n  shelf\n\nGlobal flags\n  --version    Print the version.\n"
         )

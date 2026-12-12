@@ -14,11 +14,12 @@ import sys
 import pytest
 from enforced.data_types import Port
 
-from kremy import BaseApp, Command, CommandGroup, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import build_app_spec
 from kremy._errors import ErrorLine, RunContext, usage_problem_line
 from kremy._help import get_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
+from app_cases import app_with
 
 
 PROGRAM = "python3 app.py"
@@ -38,6 +39,16 @@ class App(BaseApp):
     def version(self) -> str:
         """Print the version."""
         return f"mycli {self._version}"
+
+    def make(self, target: str = "site", /, *, fast: bool = False) -> str:
+        """
+        Build the site.
+
+        Args:
+            target: Where the site is written.
+            fast: Skip the images.
+        """
+        return f"built {target} fast={fast} verbose={self.verbose}"
 
 
 class Deploy(CommandGroup[App]):
@@ -88,21 +99,8 @@ class Status(CommandGroup[App]):
         return f"{' '.join(services) or 'all'} on {int(self.port)}"
 
 
-class Build(Command[App], name = "make"):
-    """
-    Build the site.
-
-    Args:
-        target: Where the site is written.
-        fast: Skip the images.
-    """
-
-    def __call__(self, target: str = "site", /, *, fast: bool = False) -> str:
-        return f"built {target} fast={fast} verbose={self.kremy.root.verbose}"
-
-
-cli = Main(App, [Deploy, Status, Build])
-SPEC = build_app_spec(App, [Deploy, Status, Build])
+cli = Main(app_with(App, [Deploy, Status]))
+SPEC = build_app_spec(app_with(App, [Deploy, Status]))
 
 
 @pytest.fixture(autouse = True)
@@ -249,8 +247,8 @@ class Problem:
 
 
 @pytest.mark.parametrize(("argv", "expected"), [
-    ([], Problem("missing_command", "", 0, "<version|deploy|status|make>")),
-    (["--verbose"], Problem("missing_command", "", 1, "<version|deploy|status|make>")),
+    ([], Problem("missing_command", "", 0, "<version|make|deploy|status>")),
+    (["--verbose"], Problem("missing_command", "", 1, "<version|make|deploy|status>")),
     (["deploy"], Problem("missing_command", "", 1, "<run|rollback|fail|assign>")),
     (["deploy", "--", "run"], Problem("missing_command", "", 1, "<run|rollback|fail|assign>")),
     (["deplo", "run"], Problem("unknown_command", "deplo", 0, "deploy")),
@@ -302,7 +300,7 @@ def worded(argv: list[str]) -> ErrorLine:
 
 
 @pytest.mark.parametrize(("argv", "text", "fix"), [
-    ([], "app.py needs a command: version, deploy, status, make", "python3 app.py <version|deploy|status|make>"),
+    ([], "app.py needs a command: version, make, deploy, status", "python3 app.py <version|make|deploy|status>"),
     (["--verbose", "deploy", "--", "x"], '"app.py deploy" needs a command: run, rollback, fail, assign',
      "python3 app.py --verbose deploy <run|rollback|fail|assign> -- x"),
     (["deplo", "run", "v1"], '"deplo" is not a command of app.py', "python3 app.py deploy run v1"),
@@ -422,9 +420,9 @@ def test_the_app_s_help() -> None:
         "\n"
         "Commands\n"
         "  version    Print the version.\n"
+        "  make       Build the site.\n"
         "  deploy     Put a release on the servers.\n"
         "  status     See how the services are doing.\n"
-        "  make       Build the site.\n"
         "\n"
         f"{GLOBALS}"
         )
@@ -470,7 +468,7 @@ def test_a_command_s_help_groups_its_flags_by_owner() -> None:
         )
 
 
-def test_a_command_class_s_help() -> None:
+def test_an_app_command_s_help() -> None:
     assert helped(("make",)) == (
         "usage: python3 app.py make [<target: text>] [flags]\n"
         "\n"
@@ -581,12 +579,12 @@ def test_an_app_whose_module_isn_t_in_sys_modules(tmp_path: object, capsys: pyte
     source = tmp_path / "ran.py"
     source.write_text(
         "from kremy import BaseApp, CommandGroup, Main, flag\n"
-        "class App(BaseApp):\n"
-        "    verbose: bool = flag(default = False)\n"
         "class Deploy(CommandGroup['App']):\n"
         "    def run(self, tag: str, /) -> str:\n"
         "        return tag\n"
-        "cli = Main(App, [Deploy])\n"
+        "class App(BaseApp, groups = [Deploy]):\n"
+        "    verbose: bool = flag(default = False)\n"
+        "cli = Main(App)\n"
         )
     ran = runpy.run_path(str(source), run_name = "ran_by_runpy")["cli"]
     assert (ran(["deploy"]), ran(["deploy", "-h"]), ran(["deploy", "run", "v1"])) == (2, 0, 0)
@@ -601,7 +599,7 @@ def test_a_group_s_flags_are_headed_by_its_name_as_typed() -> None:
 
         def go(self) -> None: ...
 
-    spec = build_app_spec(App, [Deploy2])
+    spec = build_app_spec(app_with(App, [Deploy2]))
     shown = get_help_display(spec.node(("ship", "go")), program = PROGRAM)
     assert [heading for heading, _ in shown.flag_groups] == ["ship flags", "Global flags"]
 
@@ -626,12 +624,8 @@ def test_root_is_one_app_object_everywhere(capsys: pytest.CaptureFixture[str]) -
         def list(self) -> None:
             self._note()
 
-    class Make(Command[Root]):
-        def __call__(self) -> None:
-            seen.append(self.kremy.root)
-
-    root_cli = Main(Root, [Jobs, Make])
-    for argv in (["check"], ["jobs", "list"], ["make"]):
+    root_cli = Main(app_with(Root, [Jobs]))
+    for argv in (["check"], ["jobs", "list"]):
         seen.clear()
         assert root_cli(argv) == 0
         assert len(seen) >= 1 and all(isinstance(app, Root) for app in seen)

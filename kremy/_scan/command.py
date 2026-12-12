@@ -5,8 +5,10 @@ place counted against the positionals.
 from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, first_with_rest
 from .words import (
     HELP,
+    HELP_ALL,
     flag_spellings,
     flag_table,
+    find_glued_int_flag,
     is_switch,
     looks_like_flag,
     split_flag_word,
@@ -56,7 +58,11 @@ def scan_commandspec(
     #* Help anywhere before `--` wins: nothing else on the line is read.
     help_boundary = words.index("--") if "--" in words else len(words)
     if any(word in HELP for word in words[:help_boundary]):
-        return ScannedCommand(command_sequence = spec.command_sequence, help = True)
+        return ScannedCommand(
+            command_sequence = spec.command_sequence,
+            help = True,
+            help_all = HELP_ALL in words[:help_boundary],
+            )
 
     positionals: list[str] = []
     flags: dict[str, FlagText] = {}
@@ -82,7 +88,7 @@ def scan_commandspec(
             #* Help typed as written was found before the loop: here it is --help_ (help, as from_ is --from), or
             #* it has a value, which help never takes.
             if value is None:
-                return ScannedCommand(command_sequence = spec.command_sequence, help = True)
+                return ScannedCommand(command_sequence = spec.command_sequence, help = True, help_all = form == HELP_ALL)
             problems.append(UsageProblem(
                 kind = "help_value",
                 word = word,
@@ -166,8 +172,9 @@ def read_known(
     problems: list[UsageProblem],
     ) -> int | None:
     """
-    A flag word read, when it names something of `table` (`_read_named`) or is a bundle of its short switches
-    (`_read_bundle`); `None` when it is neither, so the caller says what is wrong with it.
+    A flag word read, when it names something of `table` (`_read_named`), is a bundle of its short switches
+    (`_read_bundle`) or a one-letter int flag glued to its digits (`-d5`); `None` when it is none of them, so the
+    caller says what is wrong with it.
 
     Args:
         spec (Node): What the line is read against (a problem's).
@@ -209,6 +216,21 @@ def read_known(
             problems = problems,
             )
         return index                                    # a switch takes no word: the place is kept
+    if (glued := find_glued_int_flag(word, table)) is not None:
+        #* -d5 is -d 5, a spelling: read as the flag typed alone, its value the digits.
+        entry, digits = glued
+        return _read_named(
+            spec = spec,
+            entry = entry,
+            word = f"-{form[1]}",
+            value = digits,
+            words = words,
+            index = index,
+            flags = flags,
+            named_positionals = named_positionals,
+            flag_forms = flag_forms,
+            problems = problems,
+            )
     return None
 
 

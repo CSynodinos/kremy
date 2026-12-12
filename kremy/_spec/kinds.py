@@ -27,6 +27,7 @@ __all__ = [
     "is_repeated",
     "is_transform",
     "is_type_model",
+    "reads_as_int",
     "READABLE_FROM_TEXT",
     "the_mapping",
     "transform_input",
@@ -61,6 +62,28 @@ def typemodel_base(model: type) -> type | None:
             ),
         None,
         )
+
+
+def reads_as_int(annotation: object) -> bool:
+    """
+    Whether a command line types an annotation as an integer: `int`, a `TypeModel` made from it (`Port`), an
+    `Annotated` or alias over one (`PositiveInt`), or one of them or `None` in a union (`int | None`). A `bool`, an
+    `IntEnum` and a union of two types that aren't `None` don't.
+    """
+    if isinstance(annotation, TypeAliasType):
+        return reads_as_int(annotation.__value__)
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return reads_as_int(get_args(annotation)[0])
+    if origin in (Union, UnionType):
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        return len(members) == 1 and reads_as_int(members[0])
+    if annotation is int:
+        return True
+    if isinstance(annotation, type) and is_type_model(annotation):
+        made_from = typemodel_base(annotation)
+        return made_from is not None and reads_as_int(made_from)
+    return False
 
 
 def transform_input(transform: type) -> object | None:

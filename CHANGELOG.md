@@ -5,6 +5,46 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- **Groups nest to any depth.** The app and each group list the groups under them, `groups = [...]` (a class, or a
+  function with no arguments that returns one), so groups are written before the class that lists them. Three command
+  words are allowed by default; `Main(app, depth = ...)` (1 to 8) sets the limit. Each level's flags are typed after
+  the command and listed in its help under the path that owns them.
+- `CommandGroup[RootT, ParentT]`: the second type parameter types `self.kremy.parent`; both are optional
+  (`CommandGroup[Shop, Any]` leaves the parent to where the class is listed). One that disagrees with where the class
+  is placed is refused. `self.kremy.find(Deploy)` reaches the nearest group above of that class, typed.
+  `typing_extensions` is a dependency on Python 3.12.
+- **Hidden commands, groups and flags:** `@hide` and `@hide_flags("name", ...)`. They are typed and checked as any
+  other, and never listed in the help, the usage lines or a "did you mean". `--help-all` lists them, each marked.
+- A `staticmethod` of the app or a group is a command, called without the object (the objects along its path are
+  still made, their flags checked, their context managers entered). A `classmethod` is refused, with the fix.
+- `-d5` is read as `-d 5` for a one-letter `int` flag.
+- `from_distribution()` with no argument finds the distribution that holds the app, by its module's file (an editable
+  install too, and `python -m`); a script outside any distribution, or one held by several, is refused with the fix.
+- **`kremy.plugins`**, public: `PluginGroup`, a group added by an entry point, and `PluginCommand`, one command run by
+  its `__call__` (its inputs are `__call__`'s parameters, its doc the class's docstring).
+- Groups are shown bold blue in the help, commands as before.
+
+### Changed
+
+- **breaking:** `Main(App, [Deploy, Status])` and `run(App, [...])` are gone: `Main` and `run` take the app alone, and
+  the app lists its groups, `class App(BaseApp, groups = [Deploy, Status])`. Every option of `Main` and `run` is
+  passed by keyword.
+- **breaking:** `Command` and a group's `__call__` are removed: every path ends at a method. `__call__` on a
+  `BaseApp` or a `CommandGroup` is refused, its fix a method.
+- **breaking:** a plugin is a `PluginGroup` or a `PluginCommand`, from `kremy.plugins`. A plain `CommandGroup` from an
+  entry point is disabled, with the fix; a plugin class in a `groups = [...]` is refused.
+
+### Fixed
+
+- A bundled switch typed twice (`-q status -lq`) let a `StopIteration` escape; it is the usage error it should be.
+- A disabled plugin is found by the command word its class gives it (`name = ...`, else its class name), not only by
+  its entry point's name, and is listed by it in the help (by its entry point's name when its word is taken by
+  another command); a disabled plugin marked `@hide` is listed only by `--help-all`.
+
 ## [0.4.1] - 2026-12-11
 
 ### Added
@@ -20,7 +60,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   (`_spec/`), putting a class app together (`_app/`, plugin loading included), and the help (`_help/`). The rest are
   grouped by what they do: running a line (`_run/`), the values (`_values/`), the output (`_output/`), and the flags
   kremy adds to every app (`_main_flags/`: `--version`, `-v`). An app that imports only from `kremy`,
-  `kremy.models` and `kremy.testing` is unaffected; one that imported kremy's private modules must follow them.
+  `kremy.models` and `kremy.testing` is unaffected; one that imported kremy's private modules must follow them. `Fail` and `UsageError` now live in the errors package (`_errors/failures.py`), imported from `kremy` as before.
 - What kremy reads of `typing` goes through public names (`typing.is_protocol` on 3.13 and later,
   `types.get_original_bases`).
 

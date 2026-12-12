@@ -163,3 +163,14 @@ def test_typing_names_of_sets_and_tuples_are_repeated() -> None:
     def command(*, a: Set[int] = set(), b: FrozenSet[int] = frozenset(), c: Tuple[int, ...] = ()) -> None: ...
 
     assert [f.kind for f in get_function_spec(command).flags] == ["list", "list", "list"]
+
+
+type _Count = int
+type _Label = str
+type _Jobs = Annotated[int, "how many"]
+
+
+def test_a_type_alias_reads_as_what_it_names() -> None:
+    from kremy._spec.kinds import reads_as_int
+
+    assert (reads_as_int(_Count), reads_as_int(_Jobs), reads_as_int(_Label)) == (True, True, False)

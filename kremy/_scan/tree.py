@@ -3,14 +3,35 @@ Where a name lives in a class app: every flag the app declares and whose it is, 
 for help, and the plugin a line is about (a disabled one included).
 """
 from .problems import UsageProblem
-from .words import HELP, VERSION, flag_table, is_switch, looks_like_flag, split_flag_word
+from .words import (
+    HELP,
+    VERSION,
+    find_glued_int_flag,
+    flag_table,
+    is_switch,
+    looks_like_flag,
+    split_flag_word,
+    switch_bundle,
+    )
 from .meant import closest_name
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, command_key, forms_of
+from .._spec import (
+    AppSpec,
+    CommandSpec,
+    Flag,
+    GroupSpec,
+    Node,
+    Positional,
+    command_key,
+    forms_of,
+    get_displayed_entries,
+    word_is_displayed,
+    )
 
 
 __all__ = [
     "broken_plugin",
     "every_entry",
+    "glued_anywhere",
     "help_path",
     "owners_of",
     "plugin_on_path",
@@ -32,12 +53,13 @@ def plugin_on_path(app: AppSpec, words: list[str]) -> str:
 def broken_plugin(node: AppSpec | GroupSpec, word: str) -> str | None:
     """
     The sentence for a word that names a disabled plugin (its label, and why), or `None` when it names none: only the
-    app has plugins, and a name is matched as a command's is (`my-cache` is `my_cache`).
+    app has plugins, and a name is matched as a command's is (`my-cache` is `my_cache`): its command word, or its entry
+    point's name.
     """
     if not isinstance(node, AppSpec):
         return None
     key = command_key(word)
-    found = next((plugin for plugin in node.broken if command_key(plugin.name) == key), None)
+    found = next((plugin for plugin in node.broken if key in (command_key(plugin.typed), command_key(plugin.name))), None)
     if found is None:
         return None
     #* The reason's fix is the plugin author's; the user of the app can update or remove the plugin.
@@ -54,14 +76,32 @@ def every_entry(app: AppSpec) -> dict[str, Flag | Positional]:
     return entries
 
 
-def _every_node(app: AppSpec) -> list[Node]:
-    """The app, then each group and each command, in the order declared."""
+def _every_node(app: AppSpec, *, displayed: bool = False) -> list[Node]:
+    """
+    The app, then each group and each command, in the order declared, each group's own under it. With `displayed`,
+    what kremy may name: a hidden group or command is left out, and so is everything under a hidden group.
+    """
     nodes: list[Node] = [app]
-    for entry in app.commands.values():
-        nodes.append(entry)
-        if isinstance(entry, GroupSpec):
-            nodes.extend(entry.commands.values())
+    pending: list[CommandSpec | GroupSpec] = list(reversed(app.commands.values()))
+    while pending:
+        node = pending.pop()
+        if displayed and not word_is_displayed(node):
+            continue
+        nodes.append(node)
+        if isinstance(node, GroupSpec):
+            pending.extend(reversed(node.commands.values()))
     return nodes
+
+
+def glued_anywhere(app: AppSpec, word: str) -> Flag | Positional | None:
+    """
+    What a word glued to its number (`-d5`) names anywhere in the app, or `None`. Every place is asked, never one
+    table of the app's names: one letter may be an int flag in one command and a text flag in another.
+    """
+    for node in _every_node(app):
+        if (glued := find_glued_int_flag(word, flag_table(node))) is not None:
+            return glued[0]
+    return None
 
 
 def owners_of(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
@@ -72,10 +112,13 @@ def owners_of(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
     """
     form = split_flag_word(word)[0]
     owners: list[str] = []
-    for node in _every_node(app):
+    #* Never a hidden group or command: the user typed the flag, not where it lives.
+    for node in _every_node(app, displayed = True):
         if node is command or isinstance(node, AppSpec):
             continue
-        if any(form in forms_of(entry) for entry in _own_entries(node)):
+        own = _own_entries(node)
+        table = {typed: entry for entry in own for typed in forms_of(entry)}
+        if form in table or find_glued_int_flag(word, table) is not None:
             owners.append(" ".join(node.command_sequence))
     return tuple(dict.fromkeys(owners))
 
@@ -83,17 +126,13 @@ def owners_of(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
 def _own_entries(node: CommandSpec | GroupSpec) -> list[Flag | Positional]:
     """
     What a group or a command declares itself, typed by name: a group's attributes; a command's keyword-only
-    parameters, its positionals typed by name, and a command class's attributes.
+    parameters and its positionals typed by name.
     """
-    from .._classes import is_command_class
-
     if isinstance(node, GroupSpec):
         return [flag for flag in node.flags if flag.of_class is node.target]
-    inner = node.layers[-1].cls if node.layers else None
-    own_class = inner if inner is not None and is_command_class(inner) else None
     return [
         *(positional for positional in node.positionals if positional.form),
-        *(flag for flag in node.flags if flag.of_class is None or flag.of_class is own_class),
+        *(flag for flag in node.flags if flag.of_class is None),
         ]
 
 
@@ -121,7 +160,12 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
             form, value = split_flag_word(word)
             if form in HELP or form == VERSION:
                 continue                                    # the help or the version asked for: no flag to read past
-            entry = entries.get(form) or (entries.get(close) if (close := closest_name(form, entries)) else None)
+            if glued_anywhere(app, word) is not None:
+                continue                                    # -d5: a flag and its value in one word
+            if value is None and switch_bundle(form, entries) is not None:
+                continue                                    # -ql: switches, which take no word
+            displayed = get_displayed_entries(entries)
+            entry = entries.get(form) or (entries.get(close) if (close := closest_name(form, displayed)) else None)
             follows = value is None and index < len(words) and not looks_like_flag(words[index])
             if follows and (entry is None or (form not in entries and is_switch(entry))):
                 #* A flag that is nobody's, or misspelled near a switch, before a word: that word may be its value
@@ -142,7 +186,7 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
                 kind = "unknown_command",
                 word = word,
                 spec = node,
-                fix = closest_name(command_key(word), node.commands),
+                fix = closest_name(command_key(word), get_displayed_entries(node.commands)),
                 at = index - 1,
                 )
         path.append(command_key(word))

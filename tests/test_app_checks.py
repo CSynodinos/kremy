@@ -1,14 +1,14 @@
 """
-`kremy._app.checks`: a class's parent checked against the app; every flag unique along every path.
+`kremy._app.checks`: a class's generic checked against the app; every flag unique along every path.
 """
 from dataclasses import field
 from typing import Protocol, runtime_checkable
 
 import pytest
 
-from kremy import BaseApp, Command, CommandGroup, KremyDefinitionError, Main
+from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
 from kremy._app import build_app_spec
-from app_cases import App, Deploy, Status, Clean, refused
+from app_cases import App, Deploy, Status, Clean, refused, app_with
 
 
 class Like(Protocol):
@@ -30,24 +30,31 @@ def test_the_parent_checked_against_the_app() -> None:
     class Other(BaseApp):
         def check(self) -> None: ...
 
-    class Bare(CommandGroup):                       # type: ignore[type-arg]
-        def go(self) -> None: ...
-
     class Elsewhere(CommandGroup[Other]):
         def go(self) -> None: ...
 
     class Lost(CommandGroup["Nope"]):              # type: ignore[name-defined]  # noqa: F821
         def go(self) -> None: ...
 
-    class Missing(Command[Needs]):                  # type: ignore[type-var]
-        def __call__(self) -> None: ...
+    class Missing(CommandGroup[Needs]):             # type: ignore[type-var]
+        def go(self) -> None: ...
 
-    assert refused(App, [Bare]) == "Bare names no parent: class Bare(CommandGroup[App])"
     assert refused(App, [Elsewhere]) == (
-        "Elsewhere's parent is Other, and the app is App: class Elsewhere(CommandGroup[App])"
+        "Elsewhere's generic names Other as its app, and the app is App: class Elsewhere(CommandGroup[App])"
         )
-    assert refused(App, [Lost]) == "Lost's parent Nope can't be found where Lost is defined. Import it there"
-    assert refused(App, [Missing]) == "Missing's parent Needs needs config and token, which App doesn't have"
+    assert refused(App, [Lost]) == (
+        "Lost's generic names Nope, which can't be found where Lost is defined. Import it there"
+        )
+    assert refused(App, [Missing]) == (
+        "Missing's generic names Needs as its app, which needs config and token: App doesn't have them"
+        )
+
+
+def test_a_class_with_no_generic_goes_where_it_is_listed() -> None:
+    class Bare(CommandGroup):
+        def go(self) -> None: ...
+
+    assert list(build_app_spec(app_with(App, [Bare])).commands)[-1] == "bare"
 
 
 def test_protocol_itself_is_no_parent() -> None:
@@ -55,7 +62,9 @@ def test_protocol_itself_is_no_parent() -> None:
     class Vague(CommandGroup[Protocol]):            # type: ignore[type-var]
         def go(self) -> None: ...
 
-    assert refused(App, [Vague]) == "Vague's parent is Protocol, and the app is App: class Vague(CommandGroup[App])"
+    assert refused(App, [Vague]) == (
+        "Vague's generic names Protocol as its app, and the app is App: class Vague(CommandGroup[App])"
+        )
 
 
 def test_a_parent_the_app_fits() -> None:
@@ -68,8 +77,8 @@ def test_a_parent_the_app_fits() -> None:
     class Plain(CommandGroup[Like]):                # a plain Protocol: its members are read, no isinstance
         def go(self) -> None: ...
 
-    assert list(build_app_spec(App, [Status, Fits, Plain]).commands) == ["version", "status", "fits", "plain"]
-    assert "deploy" in build_app_spec(Sub, [Deploy]).commands               # an app derived from the parent
+    assert list(build_app_spec(app_with(App, [Status, Fits, Plain])).commands) == ["version", "status", "fits", "plain"]
+    assert "deploy" in build_app_spec(app_with(Sub, [Deploy])).commands               # an app derived from the parent
 
 
 def test_a_clash_along_a_path_names_both_owners() -> None:
@@ -86,17 +95,13 @@ def test_a_clash_along_a_path_names_both_owners() -> None:
     class Named(CommandGroup[App]):
         def go(self, verbose: str) -> None: ...
 
-    class Fast(Command[App]):
-        def __call__(self, *, verbose: bool = False) -> None: ...
-
     assert refused(App, [Loud]) == "--verbose is declared by App and by Loud. Rename one of them"
     assert refused(App, [Region]) == "--region is declared by Region and by Region.go. Rename one of them"
     assert refused(App, [Named]) == "--verbose is declared by App and by Named.go. Rename one of them"
-    assert refused(App, [Fast]) == "--verbose is declared by App and by Fast.__call__. Rename one of them"
 
 
 def test_siblings_may_share_a_flag() -> None:
-    assert list(build_app_spec(App, [Status, Clean]).commands) == ["version", "status", "clean"]
+    assert list(build_app_spec(app_with(App, [Status, Clean])).commands) == ["version", "status", "clean"]
 
 
 def test_a_flag_spelled_with_a_dash_clashes_too() -> None:
@@ -143,5 +148,16 @@ def test_a_bad_default_points_at_its_class() -> None:
         def go(self) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        Main(App, [Bad])
+        Main(app_with(App, [Bad]))
     assert caught.value.about is Bad
+
+
+def test_a_root_that_is_no_class_is_refused() -> None:
+    from typing import Literal
+
+    class Odd(CommandGroup[Literal["app"]]):        # type: ignore[type-var]
+        def go(self) -> None: ...
+
+    assert refused(App, [Odd]) == (
+        "Odd's generic names typing.Literal['app'] as its app, which is no class: class Odd(CommandGroup[App])"
+        )

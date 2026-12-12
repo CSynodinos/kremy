@@ -28,15 +28,6 @@ def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
 
 # ── building ──────────────────────────────────────────────────────────────────────────────────
 
-def test_a_list_with_a_function_is_refused() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(greet, [])
-    assert str(caught.value) == (
-        "Main(greet, [...]): a list of groups and commands is for a class app; a function is a single command. "
-        "Remove the list, or make the app a class"
-        )
-
-
 def test_what_isnt_a_function_is_refused() -> None:
     with pytest.raises(KremyDefinitionError) as caught:
         Main(print)
@@ -401,17 +392,6 @@ def test_run_prints_a_refusal_without_a_traceback(
         "",
         "KremyDefinitionError: main_app: cache is a switch, and a switch's default must be False (typing it always "
         f"sets True): no_cache: bool = False\n  at {place}, in {main_app.__qualname__}\n",
-        )
-
-
-def test_run_refuses_a_list_as_main_refuses(capsys: pytest.CaptureFixture[str]) -> None:
-    from kremy import run
-
-    with pytest.raises(SystemExit) as caught:
-        run(greet, [])
-    assert caught.value.code == EXIT_DEFINITION
-    assert capsys.readouterr().err.startswith(
-        "KremyDefinitionError: Main(greet, [...]): a list of groups and commands is for a class app"
         )
 
 

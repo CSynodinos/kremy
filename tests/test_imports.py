@@ -20,7 +20,7 @@ def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
     return " ".join([f"Hello {name}"] * times)
 
 code = Main(greet)(sys.argv[1:])
-loaded = [module for module in ("rich", "kremy._help", "kremy._errors") if module in sys.modules]
+loaded = [module for module in ("rich", "kremy._help", "kremy._errors.renderer") if module in sys.modules]
 print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
 sys.exit(code)
 '''
@@ -34,9 +34,20 @@ def _run(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
 
 
 def test_import_kremy_loads_no_rich() -> None:
-    code = "import sys, kremy; print([m for m in ('rich', 'kremy._help', 'kremy._errors') if m in sys.modules])"
+    code = "import sys, kremy; print([m for m in ('rich', 'kremy._help', 'kremy._errors.renderer') if m in sys.modules])"
     done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
     assert (done.returncode, done.stdout) == (0, "[]\n")
+
+
+def test_the_errors_package_loads_only_what_an_app_raises() -> None:
+    #* Fail and UsageError are the package's start-up; a display is loaded when first asked for.
+    code = (
+        "import sys, kremy._errors as e; "
+        "print(sorted(m for m in sys.modules if m.startswith('kremy._errors'))); "
+        "e.ErrorDisplay; print('kremy._errors.displays' in sys.modules, 'rich' in sys.modules)"
+        )
+    done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
+    assert (done.returncode, done.stdout) == (0, "['kremy._errors', 'kremy._errors.failures']\nTrue False\n")
 
 
 def test_import_kremy_loads_no_test_runner() -> None:
@@ -52,7 +63,7 @@ def test_a_command_that_runs_loads_no_rich(tmp_path: Path) -> None:
 def test_a_usage_problem_loads_rich_for_its_display(tmp_path: Path) -> None:
     #* ErrorDisplay draws it: rich then, and the help's wording, which the errors share.
     code, _, err = _run(tmp_path, "Ana", "--regoin")
-    assert (code, err.splitlines()[-1]) == (2, "loaded: rich,kremy._help,kremy._errors")
+    assert (code, err.splitlines()[-1]) == (2, "loaded: rich,kremy._help,kremy._errors.renderer")
     assert err.splitlines()[0] == "error: --regoin is not a flag of app.py"
 
 
@@ -67,15 +78,15 @@ _CLASS_APP = '''
 import sys
 from kremy import BaseApp, CommandGroup, Main, flag
 
-class App(BaseApp):
-    verbose: bool = flag(default = False)
-
-class Deploy(CommandGroup[App]):
+class Deploy(CommandGroup["App"]):
     def run(self, tag: str, /) -> str:
         return f"run {tag}"
 
-code = Main(App, [Deploy])(sys.argv[1:])
-loaded = [module for module in ("rich", "kremy._help", "kremy._errors", "kremy._app.plugins") if module in sys.modules]
+class App(BaseApp, groups = [Deploy]):
+    verbose: bool = flag(default = False)
+
+code = Main(App)(sys.argv[1:])
+loaded = [module for module in ("rich", "kremy._help", "kremy._errors.renderer", "kremy._app.plugins") if module in sys.modules]
 print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
 sys.exit(code)
 '''
@@ -83,8 +94,8 @@ sys.exit(code)
 
 def test_a_function_app_never_loads_the_class_app_s_builder(tmp_path: Path) -> None:
     script = tmp_path / "app.py"
-    script.write_text(_APP.replace('loaded = [module for module in ("rich", "kremy._help", "kremy._errors")',
-                                   'loaded = [module for module in ("rich", "kremy._help", "kremy._errors", "kremy._app")'))
+    script.write_text(_APP.replace('loaded = [module for module in ("rich", "kremy._help", "kremy._errors.renderer")',
+                                   'loaded = [module for module in ("rich", "kremy._help", "kremy._errors.renderer", "kremy._app")'))
     done = subprocess.run([sys.executable, str(script), "Ana"], capture_output = True, text = True, timeout = 60)
     assert (done.returncode, done.stderr.strip()) == (0, "loaded: -")
 

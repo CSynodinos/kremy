@@ -14,6 +14,7 @@ from .._spec import (
     Node,
     Positional,
     forms_of,
+    word_is_displayed,
     without_trailing_underscore,
     )
 from typing import Final
@@ -32,6 +33,7 @@ def get_help_display(
     program: str,
     version: bool = False,
     plugin_version: bool = False,
+    show_hidden: bool = False,
     ) -> HelpDisplay:
     """
     Word the help of what a line reached: a command, or for a class app the app or a group.
@@ -45,13 +47,16 @@ def get_help_display(
         version (bool): The app has a version: `--version` is listed with the flags typed anywhere.
         plugin_version (bool): The path is a plugin's, whose distribution has a version: `--version` is listed among
             its flags, printing the plugin's.
+        show_hidden (bool): List what is hidden too, each marked (`--help-all`). The usage lines are unchanged.
     """
     summary, description, sections = docstring_parts(spec.doc)
     aliases = named_aliases(spec)
     own, groups = _flags_by_owner(spec)
 
     def rows(flags: Iterable[Flag]) -> tuple[HelpRow, ...]:
-        return tuple(_flag_row(flag, aliases = aliases) for flag in flags)
+        return tuple(
+            _flag_row(flag, aliases = aliases) for flag in flags if show_hidden or word_is_displayed(flag)
+            )
 
     own_rows = rows(own)
     group_rows = [(heading, rows(flags)) for heading, flags in groups]
@@ -66,7 +71,8 @@ def get_help_display(
             own_rows = (*own_rows, _VERSION_ROW)
     if plugin_version:
         own_rows = (*own_rows, _PLUGIN_VERSION_ROW)
-    next_rows = _command_rows(spec)
+    next_rows = _command_rows(spec, show_hidden = show_hidden)
+    every_row = (*own_rows, *(row for _, entries in group_rows for row in entries), *next_rows)
     return HelpDisplay(
         usage = usage_line(spec, program, every_flag = True, aliases = aliases),
         usage_short = usage_line(spec, program, every_flag = False, aliases = aliases),
@@ -78,7 +84,13 @@ def get_help_display(
         commands = tuple(row for row in next_rows if not row.plugin),
         plugins = tuple(row for row in next_rows if row.plugin),
         flag_groups = tuple((heading, entries) for heading, entries in group_rows if entries),
+        note = _HIDDEN_NOTE if any(row.hidden for row in every_row) else "",
         )
+
+
+#* What `--help-all` says under the help when it listed something hidden.
+_HIDDEN_NOTE: Final = "(hidden) marks what the help leaves out without --help-all."
+
 
 
 #* `--version`, when the app has one: kremy's, typed alone, anywhere.
@@ -104,28 +116,33 @@ def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple
         return (), [("Global flags", spec.flags)]
     if not spec.layers:
         return spec.flags, []                           # a function app: every flag is its own
-    from .._classes import is_command_class
+    from .._classes import is_plugin_command
+
     app_class, inner = spec.layers[0].cls, spec.layers[-1].cls
-    own_class = inner if isinstance(spec, GroupSpec) or is_command_class(inner) else None
+    #* A method's own flags are its parameters; a plugin command's class is its own too (its inputs are __call__'s).
+    own_class = inner if isinstance(spec, GroupSpec) or is_plugin_command(inner) else None
     own = tuple(flag for flag in spec.flags if flag.of_class is None or flag.of_class is own_class)
     groups: list[tuple[str, tuple[Flag, ...]]] = []
     for layer in reversed(spec.layers):
         if layer.cls is own_class:
             continue
-        #* By the name the user types (`ship flags` for name = "ship"), never a Python name: the group is the path's
-        #* first word.
-        heading = "Global flags" if layer.cls is app_class else f"{spec.command_sequence[0]} flags"
+        #* By the words the user types to reach it (`ship flags` for name = "ship", `deploy canary flags` for a group in
+        #* deploy), never a Python name: the layer at place i is reached by the path's first i words.
+        words = " ".join(spec.command_sequence[:spec.layers.index(layer)])
+        heading = "Global flags" if layer.cls is app_class else f"{words} flags"
         groups.append((heading, layer.flags))
     return own, groups
 
 
-def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
+def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
     """What can be typed after the app or a group: each command and group, with its summary. None for a command."""
     if isinstance(spec, CommandSpec):
         return ()
     plugins = spec.plugins if isinstance(spec, AppSpec) else {}
     found: list[HelpRow] = []
     for name, entry in spec.commands.items():
+        if not show_hidden and not word_is_displayed(entry):
+            continue
         found.append(HelpRow(
             name = name,
             wording = "",
@@ -133,6 +150,8 @@ def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
             required = False,
             doc = docstring_parts(entry.doc)[0],
             plugin = plugins.get(name, ""),
+            hidden = not word_is_displayed(entry),
+            group = isinstance(entry, GroupSpec),
             ))
     if isinstance(spec, AppSpec):
         #* A disabled plugin is listed too, with why: the user installed it and expects to see it.
@@ -140,15 +159,17 @@ def _command_rows(spec: Node) -> tuple[HelpRow, ...]:
             HelpRow(
                 #* With its package, which is what the user acts on (update, uninstall), and what tells it from a command of
                 #* the same name.
-                name = f"{plugin.name} ({plugin.distribution})" if plugin.distribution else plugin.name,
+                name = f"{plugin.typed} ({plugin.distribution})" if plugin.distribution else plugin.typed,
                 wording = "",
                 default = "",
                 required = False,
                 doc = "",
-                plugin = plugin.distribution or plugin.name,    # any non-empty text: the row is in Plugins
+                plugin = plugin.distribution or plugin.typed,    # any non-empty text: the row is in Plugins
                 broken = plugin.reason,
+                hidden = plugin.hidden,
                 )
             for plugin in spec.broken
+            if show_hidden or not plugin.hidden
             )
     return tuple(found)
 
@@ -179,6 +200,8 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
             words.append(f"[{token}]")
     left_out = False
     for flag in spec.flags:
+        if not word_is_displayed(flag):
+            continue
         if flag.default is not REQUIRED and not every_flag:
             left_out = True
             continue
@@ -219,4 +242,5 @@ def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
         default = "" if flag.kind in ("switch", "count") else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
         doc = flag.doc,
+        hidden = not word_is_displayed(flag),
         )

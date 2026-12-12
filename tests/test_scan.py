@@ -136,7 +136,7 @@ def test_only_typed_flags_are_in_scanned() -> None:
         (["v1", "-dry_run=yes"], "dash_count", "-dry_run=yes", "--dry-run or --dry_run"),
         (["v1", "--q=1"], "dash_count", "--q=1", "-q"),
         (["v1", "-qn"], "bundled_value", "-qn", "-q -n"),
-        (["v1", "-n3"], "glued_value", "-n3", "-n 3"),
+        (["v1", "-n3k"], "glued_value", "-n3k", "-n 3k"),
         #* the glued value as typed: its _ kept, = when it starts with a dash
         (["v1", "-nmy_file"], "glued_value", "-nmy_file", "-n my_file"),
         (["v1", "-nfoo_"], "glued_value", "-nfoo_", "-n foo_"),
@@ -308,7 +308,7 @@ def test_random_argv_is_scanned_or_refused(seed: int) -> None:
         assert _outcome(spec, list(argv)) == first, f"seed {seed}: {argv} scanned two ways"
 
 
-@pytest.mark.parametrize("argv", [["v1", "-n3"], ["v1", "-nmy_file"], ["v1", "-nfoo_"], ["v1", "-n-x"], ["v1", "-n-5"]])
+@pytest.mark.parametrize("argv", [["v1", "-n3k"], ["v1", "-nmy_file"], ["v1", "-nfoo_"], ["v1", "-n-x"], ["v1", "-n-5"]])
 def test_glued_value_fix_is_accepted_and_keeps_the_value(argv: list[str]) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(DEPLOY, argv)
@@ -463,7 +463,7 @@ def test_a_positional_typed_by_name(fn: object, argv: list[str], expected: Scann
         (greet, ["-name", "Ana"], "dash_count", "-name", "--name"),
         (greet, ["-name=Ana"], "dash_count", "-name=Ana", "--name=Ana"),
         (calc, ["--x", "1"], "dash_count", "--x", "-x"),
-        (calc, ["-x5"], "glued_value", "-x5", "-x 5"),
+        (calc, ["-x5k"], "glued_value", "-x5k", "-x 5k"),
         (copy, ["a", "--rest", "b"], "positional_as_flag", "--rest", ""),
         (DEPLOY.target, ["--tag", "v1"], "positional_as_flag", "--tag", ""),
         ],
@@ -476,3 +476,16 @@ def test_a_positional_typed_by_name_problems(fn: object, argv: list[str], kind: 
 
 def test_help_wins_over_a_positional_typed_by_name() -> None:
     assert scan_commandspec(GREET, ["--name", "--help"]).help
+
+
+def test_typed_at_finds_a_bundled_switch_and_a_glued_int() -> None:
+    from kremy._scan.words import typed_at
+
+    def ping(host: str = "x", /, *, q: bool = False, l: bool = False, d: int = 1) -> None: ...
+
+    spec = get_function_spec(ping)
+    entry = {flag.name: flag for flag in spec.flags}
+    assert typed_at(entry["q"], spec, ["ping", "-lq"], 0, 2) == 1     # inside a bundle
+    assert typed_at(entry["d"], spec, ["ping", "-d5"], 0, 2) == 1     # glued to its value
+    with pytest.raises(ValueError):
+        typed_at(entry["d"], spec, ["ping", "-lq"], 0, 2)

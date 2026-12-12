@@ -1,5 +1,5 @@
 """
-Plugins: `Command` or `CommandGroup` classes from other packages, found through entry points.
+Plugins: `CommandGroup` classes from other packages, found through entry points.
 
 All loading goes through one function, `load_plugins`, so that a cache of each plugin's names and flags can stand in
 front of it without changing the contract. What it loads is checked by `build_app_spec` as anything in `Main`'s list

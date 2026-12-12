@@ -8,6 +8,7 @@ name is typed, `names`; what an annotation is, `kinds`; the rules a parameter pa
 `docstrings`.
 """
 from .layers import (
+    DEEPEST,
     FLAG_DOC,
     FLAG_SHORT,
     REQUIRED,
@@ -35,7 +36,17 @@ from .names import (
     listed,
     without_trailing_underscore,
     )
-from .kinds import dict_types, flag_kind, is_transform, is_type_model, transform_input, typemodel_base
+from .hiding import (
+    get_displayed_entries,
+    hidden_flag_names,
+    hide_and_hide_flags_conflict_check,
+    is_hidden,
+    mark_hidden,
+    mark_hidden_flags,
+    with_hidden_flags,
+    word_is_displayed,
+    )
+from .kinds import dict_types, flag_kind, is_transform, is_type_model, reads_as_int, transform_input, typemodel_base
 from .validate import check_parameter
 from .build import get_function_spec, get_method_spec
 from .docstrings import ARG_HEADINGS, arg_docs_from_docstring, indent_of
@@ -50,6 +61,7 @@ __all__ = [
     "AppSpec",
     "BrokenPlugin",
     "CommandSpec",
+    "DEEPEST",
     "Flag",
     "FlagKind",
     "GroupSpec",
@@ -69,13 +81,22 @@ __all__ = [
     "flag_kind",
     "forms_of",
     "function_label",
+    "get_displayed_entries",
     "get_function_spec",
     "get_method_spec",
+    "hidden_flag_names",
+    "hide_and_hide_flags_conflict_check",
     "indent_of",
+    "is_hidden",
     "is_transform",
     "is_type_model",
     "listed",
+    "mark_hidden",
+    "mark_hidden_flags",
+    "reads_as_int",
     "transform_input",
     "typemodel_base",
+    "with_hidden_flags",
     "without_trailing_underscore",
+    "word_is_displayed",
     ]

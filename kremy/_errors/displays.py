@@ -47,10 +47,13 @@ class ErrorLine:
         fix (str): The whole command line to write, quoted for the shell, a placeholder (`<name>`) where the value is
             the user's to choose; empty when there is nothing to offer. Shown as `write: ...` under the sentence.
         typed (str): The line as typed, quoted as `fix` is: what `fix` changes in it is drawn bold.
+        marks (tuple[tuple[int, int, str], ...]): Parts of `text` drawn in a style (`(start, end, "bold")`), where a type
+            words its own reason and knows which parts matter (a place, the value found there); never in the text itself.
     """
     text: str
     fix: str = ""
     typed: str = field(default = "", compare = False)
+    marks: tuple[tuple[int, int, str], ...] = field(default = (), compare = False)
 
 
 @dataclass(frozen = True, slots = True)
@@ -105,13 +108,20 @@ class ErrorDisplay:
             #* A quoted name ("mycli deploy run") is never split by a wrap: it is read, and searched for, whole.
             return re.sub(r'"[^"]*"', lambda match: match.group().replace(" ", KEPT_SPACE), text)
 
+        def said(problem: ErrorLine) -> Text:
+            #* The sentence, with the parts its type marked in their style (same length: `sentence` swaps characters).
+            line = Text(sentence(problem.text))
+            for start, end, style in problem.marks:
+                line.stylize(style, start, end)
+            return line
+
         if terminal:
             #* A fix line wider than the box goes under it, whole (the terminal wraps it, a copy keeps it one line):
             #* all of them, in order, so none is read as another problem's.
             inside = all(len(f"write: {problem.fix}") <= console.width - 4 for problem in self.problems)
             lines: list[Text] = []
             for problem in self.problems:
-                lines.append(Text(sentence(problem.text)))
+                lines.append(said(problem))
                 if problem.fix and inside:
                     lines.append(written(problem))
             console.print(
@@ -129,7 +139,7 @@ class ErrorDisplay:
                     console.print(written(problem), soft_wrap = True)
         else:
             for problem in self.problems:
-                console.print(Text.assemble(("error:", _STYLE_ERROR), " ", sentence(problem.text)))
+                console.print(Text.assemble(("error:", _STYLE_ERROR), " ", said(problem)))
                 if problem.fix:
                     console.print(written(problem), soft_wrap = True)
         #* The width decides, as in the help: every flag while the line fits, else [flags].

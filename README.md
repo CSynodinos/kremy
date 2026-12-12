@@ -24,7 +24,7 @@ writes the help. The name is short for κρεμμύδι, Greek for onion: an app
 from kremy import run
 
 
-def greet(name: str, /, *, times: int = 1, loud: bool = False) -> str:
+def greet(name: str, times: int = 1, loud: bool = False) -> str:
     """
     Say hello.
 
@@ -43,7 +43,7 @@ run(greet)
 <!-- render: hero -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-dark.svg">
-  <img alt="greet --help shows the usage, the argument and the flags with their types and docs; greet Ana --tims 2 says: error: --tims is not a flag of greet, write: greet Ana --times 2" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-light.svg">
+  <img alt="greet --help shows the usage, the arguments name and times, which can also be typed by name, and the flag --loud, with their types and docs; greet Ana --tims 2 says: error: --tims is not a flag of greet, write: greet Ana --times 2" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/hero-light.svg">
 </picture>
 
 <details>
@@ -51,20 +51,20 @@ run(greet)
 
 ```console
 $ greet --help
-usage: greet <name: text> [--times <int>] [--loud]
+usage: greet <name: text> [<times: int>] [--loud]
 
 Say hello.
 
 Arguments
-  <name>  text  Who to greet. (required)
+  <name>, --name    text  Who to greet. (required)
+  <times>, --times  int   How many times to say it. (default: 1)
 
 Flags
-  --times  int  How many times to say it. (default: 1)
-  --loud        Shout it.
+  --loud    Shout it.
 $ greet Ana --tims 2
 error: --tims is not a flag of greet
 write: greet Ana --times 2
-usage: greet <name: text> [--times <int>] [--loud]
+usage: greet <name: text> [<times: int>] [--loud]
 see: greet --help
 ```
 
@@ -104,7 +104,6 @@ import kremy as km
 class Shop(km.BaseApp):
     verbose: bool = km.flag(default = False)
 
-ShopGroup = km.CommandGroup[Shop]
 ```
 
 The examples below are shown as installed scripts (`greet`); a file run by hand is `python3 greet.py`, and kremy
@@ -154,7 +153,7 @@ from collections.abc import Iterator
 from kremy import JsonOut, run
 
 
-def stats(*, by_day: bool = False) -> JsonOut[dict[str, int]] | Iterator[JsonOut[dict[str, object]]]:
+def stats(by_day: bool = False) -> JsonOut[dict[str, int]] | Iterator[JsonOut[dict[str, object]]]:
     """
     Count the tasks.
 
@@ -197,7 +196,6 @@ as text, `CommandGroup["Shop"]`, since the app comes after it.
 ```python
 from pathlib import Path
 from typing import Literal
-
 from kremy import BaseApp, CommandGroup, flag, run
 
 

@@ -2,7 +2,7 @@
 Types for what a command line types, each worded by the help and refused with its reason.
 
 Paths, checked when the word is read and held as a `pathlib.Path` (what is made from one, `path.parent`, is a plain
-`Path`): `File`, `ExistingFile`, `NewFile`, `FileOrStdin`, `Executable`, `Dir` (existing or not; the command
+`Path`): `File`, `ExistingFile`, `NewFile`, `FileOrStdin`, `FileOrStdout`, `Executable`, `Dir` (existing or not; the command
 makes it), `ExistingDir`, `Pipe` and `Sock` (not on Windows: an app taking one is refused there). Values read from
 text, the command reading `.value`: `DataSize` (`10MB`, held as bytes), `Regex` (held compiled). Text kept as typed:
 `Glob`.
@@ -28,7 +28,7 @@ import sys
 
 __all__ = [
     # paths
-    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "NewFile", "Pipe", "Sock",
+    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "FileOrStdout", "NewFile", "Pipe", "Sock",
     # values read from text
     "DataSize", "Glob", "Regex",
     # enforced's, worded by kremy
@@ -139,7 +139,7 @@ class NewFile(_CheckedPath):
 
 
 class _Borrowed:
-    """The standard input lent to a `with` block: everything the stream does, but closing it leaves it open."""
+    """A standard stream lent to a `with` block: everything the stream does, but closing it leaves it open."""
     __slots__ = ("_stream",)
 
     def __init__(self, stream: IO[Any]) -> None:
@@ -200,6 +200,41 @@ class FileOrStdin(_CheckedPath):
         if any(letter in mode for letter in "wax+"):
             raise ValueError(f"- is the standard input, which is only read: open it with mode 'r' or 'rb', not {mode!r}")
         stream = getattr(sys.stdin, "buffer", sys.stdin) if "b" in mode else sys.stdin
+        return _Borrowed(stream)
+
+
+class FileOrStdout(_CheckedPath):
+    """
+    A file to write, existing or not, or `-` for the standard output, as many tools take it. `write_text`,
+    `write_bytes` and `open` (to write) write to the standard output for `-`, and `with path.open("w")` leaves it open.
+    """
+    words = ("file|-", "a file, or - for the standard output")
+
+    def problem(self) -> str | None:
+        return "it is a folder" if not self.is_stdout and _kind(self) == "a folder" else None
+
+    @property
+    def is_stdout(self) -> bool:
+        """Whether it is `-`, the standard output."""
+        return str(self) == "-"
+
+    def write_text(self, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> int:
+        if self.is_stdout:
+            return sys.stdout.write(data)
+        return super().write_text(data, encoding = encoding, errors = errors, newline = newline)
+
+    def write_bytes(self, data: Any) -> int:
+        if self.is_stdout:
+            buffer = getattr(sys.stdout, "buffer", None)
+            return buffer.write(data) if buffer is not None else sys.stdout.write(bytes(data).decode())
+        return super().write_bytes(data)
+
+    def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
+        if not self.is_stdout:
+            return super().open(mode, *args, **kwargs)
+        if "r" in mode or "+" in mode:
+            raise ValueError(f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}")
+        stream = getattr(sys.stdout, "buffer", sys.stdout) if "b" in mode else sys.stdout
         return _Borrowed(stream)
 
 

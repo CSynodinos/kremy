@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path, PurePath
 from typing import Annotated, Any
 import os
+import re
 import socket
 import stat
 import subprocess
@@ -21,7 +22,7 @@ from kremy._values.text_transform import words_of
 from kremy.models import (
     AlphabeticStr, AlphanumericStr, AwareDatetime, DataSize, Dir, Email, Executable, ExistingDir, ExistingFile, File,
     HostPort, IpAddress,
-    FileOrStdin, Glob, NegativeFloat, NegativeInt, NewFile, NonEmptyStr, NonNegativeFloat, NonNegativeInt, Number,
+    FileOrStdin, FileOrStdout, Glob, NegativeFloat, NegativeInt, NewFile, NonEmptyStr, NonNegativeFloat, NonNegativeInt, Number,
     NumericalStr, Percentage, PhoneNumber, Pipe, Port, PositiveFloat, PositiveInt, Probability, Regex, SecretStr, Slug,
     Sock, Url, Words,
     )
@@ -83,6 +84,7 @@ def _taken(annotation: object, word: str) -> Any:
     (FileOrStdin, "nope", 'error: --value: "nope" is not an existing file, or - for the standard input: there is no '
                           'such file'),
     (FileOrStdin, "d", 'error: --value: "d" is not an existing file, or - for the standard input: it is a folder'),
+    (FileOrStdout, "d", 'error: --value: "d" is not a file, or - for the standard output: it is a folder'),
     ])
 def test_a_path_is_refused_with_its_reason(annotation: object, word: str, message: str) -> None:
     assert _refusal(annotation, word) == message
@@ -111,7 +113,7 @@ def test_a_new_file_needs_its_folder() -> None:
 
 @pytest.mark.parametrize(("annotation", "word"), [
     (File, "a.txt"), (File, "later.txt"), (ExistingFile, "a.txt"), (NewFile, "fresh.txt"), (ExistingDir, "d"),
-    (FileOrStdin, "a.txt"), (FileOrStdin, "-"),
+    (FileOrStdin, "a.txt"), (FileOrStdin, "-"), (FileOrStdout, "a.txt"), (FileOrStdout, "new.txt"), (FileOrStdout, "-"),
     ])
 def test_a_path_taken_is_its_class_and_a_path(annotation: type, word: str) -> None:
     value = _taken(annotation, word)
@@ -281,6 +283,62 @@ def test_the_standard_input_as_bytes_and_open_to_write_refused(monkeypatch: pyte
     monkeypatch.setattr(sys, "stdin", io.StringIO("one\ntwo\n"))
     assert list(FileOrStdin("-").open()) == ["one\n", "two\n"]
     assert FileOrStdin("a.txt").read_bytes() == b"hello\n"
+
+
+# ── FileOrStdout ─────────────────────────────────────────────────────────────
+
+def test_a_file_or_the_standard_output() -> None:
+    def save(target: FileOrStdout) -> str:
+        target.write_text("text\n")
+        with target.open("a" if not target.is_stdout else "w") as stream:
+            stream.write("more\n")
+        return f"{target.is_stdout}"
+
+    runner = Runner(Main(save), program = "app")
+    assert runner.invoke(["-"]).stdout == "text\nmore\nTrue\n"
+    assert runner.invoke(["out.txt"]).stdout == "False\n"
+    assert Path("out.txt").read_text() == "text\nmore\n"
+
+
+def test_bytes_go_to_the_standard_output_or_the_file(monkeypatch: pytest.MonkeyPatch, capsysbinary: pytest.CaptureFixture[bytes]) -> None:
+    assert FileOrStdout("-").write_bytes(b"raw") == 3
+    sys.stdout.flush()
+    assert capsysbinary.readouterr().out == b"raw"
+    FileOrStdout("out.bin").write_bytes(b"\x00\x01")
+    assert Path("out.bin").read_bytes() == b"\x00\x01"
+    import io
+
+    written = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", written)                    # no buffer: written as text
+    assert FileOrStdout("-").write_bytes(b"text") == 4
+    assert written.getvalue() == "text"
+
+
+def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    written = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", written)
+    stdout = FileOrStdout("-")
+    for mode in ("r", "r+", "w+"):
+        with pytest.raises(ValueError, match = re.escape(
+            f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not '{mode}'"
+            )):
+            stdout.open(mode)
+    with stdout.open("w") as stream:
+        stream.write("one")
+        stream.close()
+    assert not written.closed
+    assert stdout.write_text("two") == 3
+    assert written.getvalue() == "onetwo"
+
+
+def test_a_file_written_by_open_and_a_new_line_chosen() -> None:
+    target = FileOrStdout("out.txt")
+    assert target.write_text("a\nb", newline = "\n") == 3
+    with target.open("a") as stream:
+        stream.write("\nc")
+    assert Path("out.txt").read_bytes() == b"a\nb\nc"
 
 
 # ── values read from text ────────────────────────────────────────────────────

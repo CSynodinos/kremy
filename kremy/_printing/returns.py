@@ -127,8 +127,8 @@ def _is_iterable_abc(cls: object) -> bool:
 
 def print_result(result: object, target: Callable[..., object]) -> None:
     """
-    Print what a command returned: nothing for `None`, a `str` as it is, anything else by `wording`'s rules, a line
-    at a time (a generator's as it yields).
+    Print what a command returned: nothing for `None`, a `str` as it is, a result with a `__kremy_print__` as it prints
+    itself, anything else by `wording`'s rules, a line at a time (a generator's as it yields).
 
     Raises:
         KremyDefinitionError: A result whose text would be its repr, or a collection holding a collection.
@@ -137,6 +137,9 @@ def print_result(result: object, target: Callable[..., object]) -> None:
         return
     if isinstance(result, str):
         print(result)
+        return
+    if (print_itself := getattr(result, "__kremy_print__", None)) is not None:
+        print_itself()                                  # a result that draws itself (`kremy.display.TableOut`)
         return
     from .wording import printed_lines
 

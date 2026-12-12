@@ -9,9 +9,9 @@ key written twice is refused (JSON allows it and Python keeps the last, silently
 from .text_transform import TextTransform
 from typing import TYPE_CHECKING, Any, Final, TypeVar as AnyTypeVar, cast
 from types import new_class
+from threading import Lock
 import json
 import sys
-import threading
 
 if sys.version_info >= (3, 13):
     from typing import TypeVar
@@ -112,7 +112,7 @@ def _make_jsonin_with_generic(out: object) -> type:
 
 
 _CACHED_JSONIN_CLASS_DEFINITIONS: Final[dict[object, type]] = {}
-_MAKING_JSONIN_LOCK: Final = threading.Lock()
+_MAKING_JSONIN_LOCK: Final[Lock] = Lock()
 def _cached_jsonin_with_generic(out: object) -> type:
     """
     The class behind `JsonIn[out]`, the one that reads JSON text as `out`, taken from a cache: made the first time `out`
@@ -201,7 +201,8 @@ def _shape_problems(value: object, out: object) -> list[dict[str, Any]]:
         validate(check_return = True, convert = False, deep = True)(read)()
     except InvalidDataError as error:
         return error.errors()
-    return []
+    else:
+        return []
 
 
 def _worded(problems: list[dict[str, Any]]) -> tuple[str, tuple[tuple[int, int, str], ...]]:

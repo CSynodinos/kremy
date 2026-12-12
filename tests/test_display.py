@@ -4,6 +4,7 @@ terminal and tab-separated text anywhere else.
 """
 from collections.abc import Iterator
 from datetime import timedelta
+from decimal import Decimal
 import subprocess
 import sys
 
@@ -53,8 +54,10 @@ def test_columns_given_choose_which_keys_of_a_dict_are_shown() -> None:
 
 
 def test_a_cell_is_worded_as_a_result_is() -> None:
-    table = TableOut([["a", None, timedelta(seconds = 90), True, 1.5]], columns = ["a", "b", "c", "d", "e"])
-    assert str(table) == "a\tb\tc\td\te\na\t\t1m30s\tTrue\t1.5"
+    table = TableOut(
+        [["a", None, timedelta(seconds = 90), True, 1.5, Decimal("1.50")]], columns = ["a", "b", "c", "d", "e", "f"],
+        )
+    assert str(table) == "a\tb\tc\td\te\tf\na\t\t1m30s\tTrue\t1.5\t1.50"
 
 
 def test_a_tab_or_a_line_break_in_a_cell_becomes_a_space() -> None:
@@ -264,6 +267,36 @@ def test_items_that_fail_to_start_raise_their_error_and_nothing_else() -> None:
 
     result = Runner(Main(work), program = "app").invoke([], terminal = True)
     assert (result.exit_code, result.stdout, result.stderr) == (0, "caught no items today\n", "")
+
+
+def test_a_progress_that_is_over_has_no_more_items() -> None:
+    def work() -> None:
+        loop = progress(["a"], label = "Working")
+        print(list(loop), next(loop, "no more"))
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    assert (result.exit_code, result.stdout) == (0, "['a'] no more\n")
+
+
+def test_a_bar_rich_fails_to_make_leaves_the_next_run_drawing_as_usual(monkeypatch: pytest.MonkeyPatch) -> None:
+    import rich.progress
+
+    def work() -> None:
+        try:
+            list(progress(["a"], label = "Working"))
+        except RuntimeError as error:
+            print(f"caught {error}")
+
+    def fail(*arguments: object, **options: object) -> None:
+        raise RuntimeError("no bar")
+
+    runner = Runner(Main(work), program = "app")
+    with monkeypatch.context() as patch:
+        patch.setattr(rich.progress, "Progress", fail)
+        assert runner.invoke([], terminal = True).stdout == "caught no bar\n"
+    result = runner.invoke([], terminal = True)
+    assert (result.exit_code, result.stdout) == (0, "")
+    assert plain_text(result.stderr).splitlines()[-1].startswith("Working ")
 
 
 def test_progress_takes_what_has_no_length() -> None:

@@ -377,6 +377,17 @@ def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monk
     assert FileOrStdout("-").write_bytes(memoryview(b"abcd").cast("H")) == 4       # bytes, not items
 
 
+def test_open_to_write_bytes_lends_the_byte_buffer_after_the_text_printed_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding = "utf-8", write_through = False))
+    print("text", end = "")
+    with FileOrStdout("-").open("wb") as stream:
+        stream.write(b"BYTES")
+    assert raw.getvalue() == b"textBYTES"
+
+
 def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     import io
 

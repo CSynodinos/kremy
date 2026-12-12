@@ -26,6 +26,13 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   object is entered; a `UsageError` raised in it is a command-line mistake (exit 2), `Fail` the app's (exit 1). An
   object made outside a run is a plain dataclass, as before.
 
+- **`JsonIn[T]`**, exported from `kremy` beside `JsonOut`: JSON text typed on a command line, read as a `T` and held in
+  `.value` (a `dict[str, str]` with no `T`; `JsonIn[dict[str, int]]`, `JsonIn[list[int]]`, `JsonIn[object]`, any type
+  JSON can hold). The pair of `JsonOut`: what one prints, the other reads back. Text that isn't JSON says where it breaks
+  (`line 1, column 2`) and how to write it; JSON of another shape than `T` is refused with the place (`$["memory"]`) and
+  what was found there, with how to write it when the mistake is only the quotes (`write it in quotes: "7"`), every wrong value
+  listed up to five and then `and N more` (on a terminal each place bold, each value found red, the number left out red); a key written twice, `NaN` and `Infinity` are refused. A `TextTransform` underneath: a flag or a
+  positional, a default, and `JsonIn[T](text)` from code (a `ValueError` with the reason).
 - **`IpAddress` and `HostPort`** in `kremy.models`, enforced 0.4.0's two new data types, worded by kremy: an IPv4 or IPv6
   address held as its canonical text (`::0001` is `::1`, with `version` and `is_private`), and a `host:port` endpoint
   (`db.local:5432`, `[::1]:5432`) with its `host` and `port`; a network, a scope or a missing port is refused with the

@@ -216,7 +216,7 @@ def _build(
             continue
         name, node = added
         commands[name] = node
-        plugin_of[name] = plugin.distribution
+        plugin_of[name] = plugin.distribution or plugin.name        # never empty: it marks the command a plugin's
         if plugin.distribution and plugin.version:
             versions[name] = f"{plugin.distribution} {plugin.version}"
     if commands and not broken and not any(word_is_displayed(node) for node in commands.values()):

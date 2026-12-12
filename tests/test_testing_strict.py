@@ -4,6 +4,7 @@ generator's items as they are printed), and a value that doesn't fit fails the t
 `strict`, and outside the runner, nothing is checked.
 """
 from collections.abc import Iterator
+from typing import Annotated
 import threading
 
 import pytest
@@ -88,6 +89,56 @@ def test_a_class_app_s_method() -> None:
         "1 problem found in call:",
         "    -> For return value of <Method Tools.count>: expected type: 'int', got type 'str' (Value: 'three')",
         ])
+
+
+def annotated_items(count: int) -> Annotated[Iterator[int], "numbers"]:
+    for index in range(count):
+        yield index if index < 2 else "two"             # type: ignore[misc]
+
+
+def rows() -> list[int]:
+    return (index for index in range(3))                # type: ignore[return-value]  # a generator is no list
+
+
+def either(count: int) -> Iterator[int] | Iterator[str]:
+    yield 1
+    yield "two"
+    if count:
+        yield b"three"                                  # type: ignore[misc]
+
+
+def test_an_annotated_iterator_is_read_through_its_metadata() -> None:
+    assert _raised(Runner(Main(annotated_items), strict = True), "3") == "\n".join([
+        "1 problem found in call:",
+        "    -> For return value of <Function annotated_items>: expected type: 'int', got type 'str' (Value: 'two')",
+        ])
+    assert Runner(Main(annotated_items), strict = True).invoke("2").stdout == "0\n1\n"
+
+
+def test_a_generator_where_the_annotation_names_no_iterator_is_checked_whole() -> None:
+    message = _raised(Runner(Main(rows), strict = True), "")
+    assert message.splitlines()[0] == "1 problem found in call:"
+    assert "For return value of <Function rows>: expected type: 'list'" in message
+
+
+def test_a_union_of_two_iterators_allows_the_items_of_either() -> None:
+    assert Runner(Main(either), strict = True).invoke("0").stdout == "1\ntwo\n"
+    message = _raised(Runner(Main(either), strict = True), "1")
+    assert "got type 'bytes' (Value: b'three')" in message
+
+
+def test_the_first_failure_of_a_run_is_the_one_kept() -> None:
+    from kremy._run.strict import STRICT_FAILURES, checked_result
+
+    failures: list[BaseException] = []
+    token = STRICT_FAILURES.set(failures)
+    try:
+        for value in ("first", "second"):
+            with pytest.raises(InvalidDataError):
+                checked_result(value, right)            # right() is `-> int`: neither fits
+    finally:
+        STRICT_FAILURES.reset(token)
+    assert len(failures) == 1 and "Value: 'first'" in str(failures[0])
 
 
 # ── what fits passes ──────────────────────────────────────────────────────────────────────────

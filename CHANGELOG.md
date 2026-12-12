@@ -5,7 +5,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
-## [0.6.0] - Unreleased
+## [0.6.0] - 2024-06-14
 
 ### Added
 
@@ -26,6 +26,31 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   object is entered; a `UsageError` raised in it is a command-line mistake (exit 2), `Fail` the app's (exit 1). An
   object made outside a run is a plain dataclass, as before.
 
+- **`Main(..., log = True)` and `run(..., log = True)`: `--log PATH`**, kremy's, listed with the global flags. A run with it
+  appends to the file (made with its folders the first time, never cleared) what `echo` prints (stdout at `INFO`,
+  stderr at `ERROR`, a verbose message at `INFO`, colour codes and markup stripped), the command's errors and
+  tracebacks, and the log records that reach the root logger. `print` and a command's result are never logged: they are
+  its output. kremy changes no logger's level and puts no handler on the root, so the app's own logging (`basicConfig`,
+  `dictConfig`, Python's last resort) works as without it. The file is written through a buffer (flushed within a
+  second, at once from `ERROR` up, and when the run ends). A folder typed as the log, or a file that can't be made or
+  opened, is refused with the line's other value problems, before the command runs; a log that can't be written during
+  the run is ignored, never stopping the app. Runs in threads at the same time each write their own log; `async`
+  commands and the app's own threads are logged too.
+- **`kremy.log`**: `file()` (the run's log path, `""` without one), `set_level` (the least level the file keeps), `set_stderr_level` (`ERROR` unless set), `set_format`,
+  and `logger`, whose records go to the log only.
+- **`echo(..., markup = True)`**: the message is read as rich markup (`[bold green]done[/]`): coloured on a terminal, plain in a
+  pipe or a log (`color` chooses). Off by default, so brackets are printed as they are and `echo` imports no rich.
+- **`echo(..., log_only = True)`**: logged and not printed, by its verbosity level as any message. `progress` and
+  `status` log a line when they start and when they end, never their redraws.
+- **`plugin_runner(..., log = ...)`**, as `Main`'s.
+- **`kremy.display`**: tools for the person at the terminal, rich imported only when one is used. `progress(items, label)`
+  loops over an iterable with a progress bar, and `status(message)` is a spinner for a block; both draw on the standard
+  error, so stdout stays data, and only when that is a terminal (nothing in a pipe or a log; the work goes on).
+  `TableOut(rows, columns)` is a table a command returns: drawn on a terminal, a header and tab-separated rows anywhere
+  else. Rows are lists, or dicts (the columns then default to every key the rows have). A cell with `[brackets]` is
+  shown as written, and a cell that is a list or has no text of its own is refused with the fix.
+- **`kremy.models.FileOrStdout`**: the twin of `FileOrStdin`: a file to write, or `-` for the standard output
+  (`write_text`, `write_bytes` and `open` write there, and `with path.open("w")` leaves it open; its folder must exist, and `encoding`, `errors` and `newline` are refused for `-`).
 - **`JsonIn[T]`**, exported from `kremy` beside `JsonOut`: JSON text typed on a command line, read as a `T` and held in
   `.value` (a `dict[str, str]` with no `T`; `JsonIn[dict[str, int]]`, `JsonIn[list[int]]`, `JsonIn[object]`, any type
   JSON can hold). The pair of `JsonOut`: what one prints, the other reads back. Text that isn't JSON says where it breaks

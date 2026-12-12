@@ -178,6 +178,7 @@ def plugin_runner(
     *,
     version: str | None = None,
     verbosity: bool = False,
+    log: bool = False,
     depth: int | None = None,
     program: str = _DEFAULT_APP_NAME,
     strict: bool = False,
@@ -211,6 +212,7 @@ def plugin_runner(
             lower case.
         version (str | None): The app's version, as `Main(..., version = ...)` takes it.
         verbosity (bool): As `Main(..., verbosity = ...)`.
+        log (bool): As `Main(..., log = ...)`.
         depth (int | None): As `Main(..., depth = ...)`.
         program (str): What the app is started as, which its messages name.
         strict (bool): As `Runner(..., strict = ...)`.
@@ -236,6 +238,7 @@ def plugin_runner(
         tuple(given),
         version = version,
         verbosity = verbosity,
+        log = log,
         depth = depth,
         )
     return Runner(cli, program = program, strict = strict)
@@ -256,10 +259,11 @@ class _MainWithPlugins(Main):
         *,
         version: str | None,
         verbosity: bool,
+        log: bool,
         depth: int | None,
         ) -> None:
         self.__plugins = plugins
-        super().__init__(app, version = version, verbosity = verbosity, depth = depth)
+        super().__init__(app, version = version, verbosity = verbosity, log = log, depth = depth)
         return
 
     def _given_plugins(self) -> "tuple[Plugin, ...]":

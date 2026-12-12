@@ -228,3 +228,9 @@ def test_runs_in_threads_each_have_their_own_level() -> None:
     for thread in threads:
         thread.join()
     assert seen == {"loud": 3, "quiet": 0}
+
+
+def test_a_spec_with_no_layers_gets_no_global_flag() -> None:
+    from kremy._main_flags.added import _in_app_layer  # pyright: ignore[reportPrivateUsage]
+
+    assert _in_app_layer((), None) == ()                # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]

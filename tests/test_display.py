@@ -29,15 +29,13 @@ def test_a_table_in_a_pipe_is_tab_separated_with_a_header() -> None:
 
 def test_a_table_on_a_terminal_is_drawn() -> None:
     result = Runner(Main(servers), program = "app").invoke([], terminal = True)
-    assert (result.exit_code, plain_text(result.stdout), result.stderr) == (
-        0,
-        "┏━━━━━━┳━━━━━━━┓\n"
-        "┃ name ┃ count ┃\n"
-        "┡━━━━━━╇━━━━━━━┩\n"
-        "│ web  │ 3     │\n"
-        "│ db   │ 1     │\n"
-        "└──────┴───────┘\n",
-        "",
+    drawn = plain_text(result.stdout).splitlines()
+    #* Windows draws the lines with other characters where it has no better (a legacy console): what is asserted is
+    #* the cells.
+    rows = [line.strip("┃│").replace("┃", "│") for line in drawn if line[0] in "┃│"]
+    cells = [[cell.strip() for cell in row.split("│")] for row in rows]
+    assert (result.exit_code, len(drawn), cells, result.stderr) == (
+        0, 6, [["name", "count"], ["web", "3"], ["db", "1"]], "",
         )
 
 
@@ -127,7 +125,7 @@ def test_progress_draws_nothing_in_a_pipe_and_the_loop_runs() -> None:
 def test_progress_draws_a_bar_on_the_standard_error_of_a_terminal() -> None:
     result = Runner(Main(copy), program = "app").invoke([], terminal = True)
     assert (result.exit_code, plain_text(result.stdout)) == (0, "a\nb\nc\n")
-    assert plain_text(result.stderr).splitlines()[-1].startswith("Copying ━")
+    assert plain_text(result.stderr).splitlines()[-1].startswith("Copying ")
     assert plain_text(result.stderr).rstrip().endswith("100% 0:00:00")
 
 

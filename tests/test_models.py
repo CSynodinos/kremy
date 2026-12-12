@@ -336,7 +336,7 @@ def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytes
 def test_a_file_written_by_open_and_a_new_line_chosen() -> None:
     target = FileOrStdout("out.txt")
     assert target.write_text("a\nb", newline = "\n") == 3
-    with target.open("a") as stream:
+    with target.open("a", newline = "\n") as stream:
         stream.write("\nc")
     assert Path("out.txt").read_bytes() == b"a\nb\nc"
 

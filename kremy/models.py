@@ -229,7 +229,7 @@ class FileOrStdout(_CheckedPath):
 
     def write_text(self, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> int:
         if self.is_stdout:
-            _refuse_stream_options(encoding = encoding, errors = errors, newline = newline)
+            _refuse_options_stdout_has_already(encoding = encoding, errors = errors, newline = newline)
             return sys.stdout.write(data)
         return super().write_text(data, encoding = encoding, errors = errors, newline = newline)
 
@@ -255,20 +255,21 @@ class FileOrStdout(_CheckedPath):
                 f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}"
                 )
         given = dict(zip(("buffering", "encoding", "errors", "newline"), args)) | kwargs     # as `open` takes them
-        _refuse_stream_options(**{name: given.get(name) for name in ("encoding", "errors", "newline")})
+        _refuse_options_stdout_has_already(**{name: given.get(name) for name in ("encoding", "errors", "newline")})
         if "b" in mode:
             sys.stdout.flush()                              # what was printed first comes first
         stream = getattr(sys.stdout, "buffer", sys.stdout) if "b" in mode else sys.stdout
         return _Borrowed(stream)
 
 
-def _refuse_stream_options(**options: str | None) -> None:
+def _refuse_options_stdout_has_already(**options: str | None) -> None:
     """The standard output is written as it is: an encoding, error handling or newline given for it is refused."""
     words = {"encoding": "encoding", "errors": "error handling", "newline": "line endings"}
     given = [words[name] for name, value in options.items() if value is not None]
     if given:
         pronoun = "it" if len(given) == 1 else "them"
         raise ValueError(f"- is the standard output, which has its own {' and '.join(given)}: leave {pronoun} out")
+    return
 
 
 class Executable(_CheckedPath):

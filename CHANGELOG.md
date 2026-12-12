@@ -5,6 +5,36 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.6.0] - Unreleased
+
+### Added
+
+- **`kremy.testing.plugin_runner(App, [Plugin, ...])`**: a `Runner` for an app with those plugins added as their entry
+  points would add them, with nothing installed, so a plugin's own tests need no packaging. Each is checked exactly as an
+  installed plugin is. A plugin is given as its class, a factory, or `(name, plugin)`; `version`, `verbosity`, `depth`,
+  `program` and `strict` are passed on.
+- **`Runner.broken_plugs`**: the plugins the app disabled, each a `kremy.testing.Broken` with the word it would be typed as, its
+  distribution and its reason, so a test can assert that a plugin loads (`runner.broken_plugs == ()`) or why it doesn't.
+- **`Runner(cli, strict = True)`**: what each command returns is checked against its return annotation by enforced,
+  after the call (a generator's items as they are printed, an `async` command's result once awaited); a value that
+  doesn't fit makes `invoke` raise `InvalidDataError`, so the test fails. Off by default; only a run in the runner is
+  checked, never an app run from a terminal.
+
+- **`__post_init__` on the app, a group or a plugin is supported**, with `self.kremy` already given: kremy makes each
+  object along a command's path in two steps (created, then `self.kremy` attached, then initialised), so the dataclass
+  hook reaches the app and the group above. It runs as soon as the object's flags are set, the app first, before the
+  object is entered; a `UsageError` raised in it is a command-line mistake (exit 2), `Fail` the app's (exit 1). An
+  object made outside a run is a plain dataclass, as before.
+
+### Fixed
+
+- **An `async` command (or an app with an async context manager) called where an event loop runs already** (an async
+  test, a notebook, an async program) failed with `RuntimeError: asyncio.run() cannot be called from a running event
+  loop`. It now runs in a thread of its own, with its own loop and a copy of the caller's context (the verbosity level,
+  the runner's strict mode), and the caller gets the same output and exit code as with no loop running. The caller's
+  loop waits meanwhile, so the command must not await something only that loop runs.
+- A plugin whose distribution is unknown is listed under Plugins in the help, not under Commands.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

@@ -69,12 +69,13 @@ class _Progress[T]:
     """
 
     def __init__(self, items: Iterable[T], label: str) -> None:
-        self._items = iter(items)
-        self._label = label
-        self._total = len(items) if hasattr(items, "__len__") else None      # pyright: ignore[reportArgumentType]
+        self._closed = False                                # first, so that `__del__` is safe if the rest raises
+        self._close_lock = threading.Lock()
         self._bar: Any = None
         self._task: Any = None
-        self._closed = False
+        self._label = label
+        self._items = iter(items)
+        self._total = len(items) if hasattr(items, "__len__") else None      # pyright: ignore[reportArgumentType]
 
     def __iter__(self) -> "_Progress[T]":
         return self
@@ -85,8 +86,13 @@ class _Progress[T]:
         if self._bar is None:
             from rich.progress import Progress
             console = _take_console()
-            self._bar = Progress(console = console, redirect_stdout = False, redirect_stderr = False)
-            self._task = self._bar.add_task(self._label, total = self._total)
+            try:
+                bar = Progress(console = console, redirect_stdout = False, redirect_stderr = False)
+                self._task = bar.add_task(self._label, total = self._total)
+            except BaseException:
+                _give_back_console()                        # no bar was made to give it back at `close`
+                raise
+            self._bar = bar
             self._bar.start()
         else:
             self._bar.advance(self._task)
@@ -98,9 +104,10 @@ class _Progress[T]:
 
     def close(self) -> None:
         """Stop drawing: the bar stays as it is. Done once, however often it is called."""
-        if self._closed:
-            return
-        self._closed = True
+        with self._close_lock:                              # once, even when two threads close it together
+            if self._closed:
+                return
+            self._closed = True
         if self._bar is not None:
             self._bar.stop()
             _give_back_console()
@@ -276,8 +283,8 @@ def _cell(value: object, row: int, column: str) -> str:
     is_collection = isinstance(value, (list, tuple, set, frozenset, dict, GeneratorType))
     if is_collection or type(value).__str__ is object.__str__:
         raise KremyDefinitionError(
-            f'TableOut row {row}, column "{column}" holds {describe_object(cast(object, value))}, which has no one text: '
-            "write it as text first (a str, or a join of its items)"
+            f'TableOut row {row}, column "{column}" holds {describe_object(cast(object, value))}, '
+            "which has no one text: write it as text first (a str, or a join of its items)"
             )
     return str(value)
 

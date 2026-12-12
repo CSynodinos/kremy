@@ -238,7 +238,7 @@ class FileOrStdout(_CheckedPath):
             buffer = getattr(sys.stdout, "buffer", None)
             if buffer is None:                              # a stream of text only (a test's): the bytes as text
                 sys.stdout.write(bytes(data).decode("utf-8", errors = "backslashreplace"))
-                return len(data)
+                return len(bytes(data))
             sys.stdout.flush()                              # what was printed first comes first
             return buffer.write(data)
         return super().write_bytes(data)
@@ -246,9 +246,16 @@ class FileOrStdout(_CheckedPath):
     def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
         if not self.is_stdout:
             return super().open(mode, *args, **kwargs)
-        if any(letter in mode for letter in "r+x"):
-            raise ValueError(f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}")
-        _refuse_stream_options(**{name: kwargs.get(name) for name in ("encoding", "errors", "newline")})
+        if "x" in mode:
+            raise ValueError(
+                f"- is the standard output, which can't be created: open it with mode 'w' or 'wb', not {mode!r}"
+                )
+        if "r" in mode or "+" in mode:
+            raise ValueError(
+                f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}"
+                )
+        given = dict(zip(("buffering", "encoding", "errors", "newline"), args)) | kwargs     # as `open` takes them
+        _refuse_stream_options(**{name: given.get(name) for name in ("encoding", "errors", "newline")})
         if "b" in mode:
             sys.stdout.flush()                              # what was printed first comes first
         stream = getattr(sys.stdout, "buffer", sys.stdout) if "b" in mode else sys.stdout
@@ -257,9 +264,11 @@ class FileOrStdout(_CheckedPath):
 
 def _refuse_stream_options(**options: str | None) -> None:
     """The standard output is written as it is: an encoding, error handling or newline given for it is refused."""
-    given = [name for name, value in options.items() if value is not None]
+    words = {"encoding": "encoding", "errors": "error handling", "newline": "line endings"}
+    given = [words[name] for name, value in options.items() if value is not None]
     if given:
-        raise ValueError(f"- is the standard output, which has its own {' and '.join(given)}: leave {'it' if len(given) == 1 else 'them'} out")
+        pronoun = "it" if len(given) == 1 else "them"
+        raise ValueError(f"- is the standard output, which has its own {' and '.join(given)}: leave {pronoun} out")
 
 
 class Executable(_CheckedPath):

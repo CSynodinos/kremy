@@ -251,6 +251,21 @@ def test_a_status_inside_a_progress_loop_keeps_the_bar_and_the_output() -> None:
     assert (after.exit_code, after.stdout, after.stderr) == (0, "checked a\nchecked b\n", "")
 
 
+def test_items_that_fail_to_start_raise_their_error_and_nothing_else() -> None:
+    class Broken:
+        def __iter__(self) -> Iterator[int]:
+            raise ValueError("no items today")
+
+    def work() -> None:
+        try:
+            progress(Broken())
+        except ValueError as error:
+            print(f"caught {error}")
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "caught no items today\n", "")
+
+
 def test_progress_takes_what_has_no_length() -> None:
     def count() -> list[int]:
         return list(progress((number for number in range(3)), label = "Counting"))

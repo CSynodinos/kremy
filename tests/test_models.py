@@ -345,7 +345,7 @@ def test_encoding_errors_and_newline_are_refused_for_the_standard_output(monkeyp
     stdout = FileOrStdout("-")
     with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
         stdout.write_text("x", encoding = "utf-16")
-    with pytest.raises(ValueError, match = "^- is the standard output, which has its own errors and newline: leave them out$"):
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own error handling and line endings: leave them out$"):
         stdout.open("w", errors = "strict", newline = "\r\n")
     assert FileOrStdout("a.txt").write_text("x", encoding = "utf-16") == 1       # a file takes them
 
@@ -354,8 +354,16 @@ def test_a_file_is_never_opened_to_create_exclusively_on_the_standard_output(mon
     import io
 
     monkeypatch.setattr(sys, "stdout", io.StringIO())
-    with pytest.raises(ValueError, match = "only written: open it with mode 'w' or 'wb', not 'x'"):
+    with pytest.raises(ValueError, match = "which can't be created: open it with mode 'w' or 'wb', not 'x'"):
         FileOrStdout("-").open("x")
+
+
+def test_an_encoding_given_by_position_is_refused_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
+        FileOrStdout("-").open("w", -1, "utf-16")
 
 
 def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -366,6 +374,7 @@ def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monk
     assert FileOrStdout("-").write_bytes("é".encode()) == 2
     assert FileOrStdout("-").write_bytes(b"\xff\xfe") == 2
     assert written.getvalue() == "é\\xff\\xfe"
+    assert FileOrStdout("-").write_bytes(memoryview(b"abcd").cast("H")) == 4       # bytes, not items
 
 
 def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:

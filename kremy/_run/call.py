@@ -4,7 +4,7 @@ manager left once the result is printed), an `async def` run to its end, a mutab
 """
 from .._values.bind import BoundCall
 from .._classes import attach
-from .._output.returns import print_result
+from .._printing.returns import print_result
 from .strict import checked_result
 from .._spec import CommandSpec
 from collections.abc import Callable, Coroutine, Iterator

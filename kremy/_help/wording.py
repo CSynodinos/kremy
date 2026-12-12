@@ -5,7 +5,7 @@ types, the values of a choice, a named `Annotated` type by its name.
 from .._spec import UNANNOTATED, Node, dict_types, is_transform, is_type_model, transform_input, typemodel_base
 from .._values.text_transform import Words, words_of
 from .._values.bind import is_secret
-from .._output.wording import value_wording_maker
+from .._printing.wording import value_wording_maker
 from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, get_args, get_origin
 from collections.abc import Callable
 from datetime import date, datetime, timedelta

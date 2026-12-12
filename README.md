@@ -792,6 +792,56 @@ A key typed twice is refused, since which value was meant is yours to say. Only 
 `defaultdict`), only as a flag (a positional is one word), and a value is one thing, never a list. A command that
 wants to print a `dict` returns `JsonOut(value)`.
 
+### JSON in: `JsonIn[T]`
+
+When one word should carry more than flat pairs (nesting, numbers, lists), the flag or argument is `JsonIn[T]`: JSON
+text, read as a `T` and held in `.value`. It is the pair of `JsonOut`: what one prints, the other reads back. With no
+`T` it is a `dict[str, str]`:
+
+<!-- file: apply -->
+```python
+from kremy import JsonIn, run
+
+
+def apply(limits: JsonIn[dict[str, int]], *, labels: JsonIn = JsonIn("{}")) -> str:
+    """
+    Apply limits.
+
+    Args:
+        limits: The limits, as a JSON object of numbers.
+        labels: Labels, as a JSON object of text.
+    """
+    return f"{sum(limits.value.values())} in all, labels {labels.value}"
+
+
+run(apply)
+```
+
+```console
+$ apply '{"cpu": 2, "memory": 8}' --labels '{"team": "ops"}'
+10 in all, labels {'team': 'ops'}
+$ apply '{"cpu": 2, "memory": "lots"}'
+error: <limits>: "{"cpu": 2, "memory": "lots"}" is not a JSON text: $["memory"]:
+expected a whole number, found text ("lots")
+usage: apply <limits: json> [--labels <json>]
+see: apply --help
+$ apply '{"cpu": 2, "cpu": 4}'
+error: <limits>: "{"cpu": 2, "cpu": 4}" is not a JSON text: the key "cpu" is
+written twice: keep one
+usage: apply <limits: json> [--labels <json>]
+see: apply --help
+```
+
+JSON that doesn't parse says where it breaks (`line 1, column 2`) and how to write it; JSON of another shape than `T`
+names the place (`$["memory"]`, `$` is the top) and what was found there, and when the mistake is only the quotes, how
+to write it (`found a whole number (7): write it in quotes: "7"`). Every wrong value is listed, up to five, then
+`and N more`; on a terminal each place is bold, each value found red, and so is the number left out. Nothing is converted: a `7` where text is expected is an error, since `7` and `"7"` are different JSON (write
+`JsonIn[dict[str, str | int]]` to take both). A key written twice is refused (JSON allows it
+and Python keeps the last, silently), and so are `NaN` and `Infinity`, which JSON doesn't have. `JsonIn[T]` can be any
+type JSON can hold: `list[int]`, `dict[str, list[str]]`, `object` for anything. Outside a command line, `JsonIn[T](text)`
+reads text the same way and raises `ValueError` with the reason. Quote the JSON in the shell; for a long document, read it
+from a file or the standard input with `FileOrStdin` and give the text to `JsonIn[T](...)`.
+
 ### Your own types
 
 A value typed as one word but read as something of your own is a `TextTransform`: `transform` makes it from the word,

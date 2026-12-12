@@ -486,6 +486,43 @@ water the basil
 closing notes.db
 ```
 
+To check flags against each other, or to work out state every command of a class shares, write `__post_init__`, the
+dataclass hook: it runs as soon as the object's flags are set, the app first, before the object is entered, and
+`self.kremy` (the app, the group above) is already there. A `UsageError` raised in it is the command line's mistake
+(exit 2, with the usage line); `Fail`, the app's (exit 1). `--help` makes nothing, so it runs none:
+
+<!-- file: rollout -->
+```python
+from kremy import BaseApp, UsageError, flag, run
+
+
+class Rollout(BaseApp):
+    """Ship the shop."""
+
+    region: str = flag(default = "eu", doc = "Where to ship.")
+    canary: bool = flag(default = False, doc = "Ship to part of the servers first.")
+
+    def __post_init__(self) -> None:
+        if self.canary and self.region == "all":
+            raise UsageError("--canary needs one region, not --region all")
+
+    def go(self) -> str:
+        """Ship it."""
+        return f"shipped to {self.region}" + (" (canary)" if self.canary else "")
+
+
+run(Rollout)
+```
+
+```console
+$ rollout go --region us --canary
+shipped to us (canary)
+$ rollout go --region all --canary
+error: --canary needs one region, not --region all
+usage: rollout go [--region <text>] [--canary]
+see: rollout go --help
+```
+
 ### Groups inside groups
 
 A group lists the groups under it as the app does, `groups = [...]`, so the classes are written innermost first, the
@@ -1157,6 +1194,8 @@ environment. A plugin is
 Python code that runs when the app starts: any installed package that declares one in the app's group is loaded, so
 install only what you trust. (Choosing which plugins may load is planned for after 1.0.)
 
+A plugin's own tests run it under an app with nothing installed: [Testing a plugin](#testing-a-plugin).
+
 ## Testing an app
 
 `kremy.testing.Runner` runs a command line as a user would type it, in the test's own process, and returns what
@@ -1199,6 +1238,73 @@ of `None` removes a variable) and the program's name are the run's own, and are 
 unless `terminal = True`: plain text, as a log shows it, whatever the shell running the tests has set. `result.output`
 is both streams in the order they were written; `sys.exit(3)` in the app is the exit code 3. It needs no test
 framework (pytest, `unittest` or a script), and it isn't thread-safe: the streams belong to the process.
+
+**`strict = True` also checks what each command returns** against its return annotation, after the call (a generator's
+items as they are printed): a command that returns `"5"` for `-> int` makes `invoke` raise enforced's
+`InvalidDataError`, so the test fails. Only a run in the runner is checked; the app run from a terminal never pays for
+it. A fixture parametrised on it runs every test both ways:
+
+<!-- not run -->
+```python
+import pytest
+
+from kremy import Main
+from kremy.testing import Runner
+
+
+def add(x: int, y: int) -> int:
+    return x + y
+
+
+@pytest.fixture(params = [False, True], ids = ["plain", "strict"])
+def runner(request: pytest.FixtureRequest) -> Runner:
+    return Runner(Main(add), strict = request.param)
+
+
+def test_add(runner: Runner):
+    assert runner.invoke("2 3").stdout == "5\n"
+```
+
+### Testing a plugin
+
+`plugin_runner(App, [Plugin, ...])` gives a `Runner` for the app with those plugins added as their entry points would
+add them, with nothing installed, so a plugin's tests need no packaging. Each is checked exactly as an installed one
+is: `runner.broken_plugs` lists the plugins the app disabled, each with the word it would be typed as and its reason, so a
+test can assert that a plugin loads, or why it doesn't. A plugin is given as its class, a factory that returns one, or
+`(name, plugin)` when its entry point's name matters; `version`, `verbosity`, `depth` and `strict` are passed on.
+
+<!-- test: test_plugin.py -->
+```python
+from typing import Protocol
+
+from kremy import BaseApp
+from kremy.plugins import PluginCommand
+from kremy.testing import plugin_runner
+
+
+class AppInterface(Protocol):                   # what the plugin needs of the app
+    verbose: bool
+
+
+class Ping(PluginCommand[AppInterface]):
+    """Answer."""
+
+    def __call__(self) -> str:
+        return "pong" + (" (verbose)" if self.kremy.root.verbose else "")
+
+
+class Shop(BaseApp):                            # a stand-in for the app the plugin is for
+    verbose: bool = False
+
+    def status(self) -> str:
+        return "up"
+
+
+def test_it_loads_and_runs():
+    runner = plugin_runner(Shop, [Ping])
+    assert runner.broken_plugs == ()
+    assert runner.invoke("--verbose ping").stdout == "pong (verbose)\n"
+```
 
 ## Compared with Typer, Click and Fire
 

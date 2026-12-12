@@ -26,6 +26,17 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   object is entered; a `UsageError` raised in it is a command-line mistake (exit 2), `Fail` the app's (exit 1). An
   object made outside a run is a plain dataclass, as before.
 
+- **`IpAddress` and `HostPort`** in `kremy.models`, enforced 0.4.0's two new data types, worded by kremy: an IPv4 or IPv6
+  address held as its canonical text (`::0001` is `::1`, with `version` and `is_private`), and a `host:port` endpoint
+  (`db.local:5432`, `[::1]:5432`) with its `host` and `port`; a network, a scope or a missing port is refused with the
+  reason. Every data type of enforced is wrapped again.
+
+### Changed
+
+- **Needs `enforced>=0.4.0`** (was 0.3.2), for the two types above. With it, `str()` of a model made from a number
+  prints its value (`f"serving on {port}"` is `serving on 8080`, where it printed `Port(8080)`): enforced's change, which
+  an app's output follows.
+
 ### Fixed
 
 - **An `async` command (or an app with an async context manager) called where an event loop runs already** (an async

@@ -109,7 +109,7 @@ def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Li
         return _evaluate_return_annotation(origin, item = item)
     if not isinstance(annotation, type):
         return None
-    if annotation in _ITEMS or _is_iterable_abc(annotation):
+    if annotation in _ITEMS or _is_iterable_abc(annotation) or (item and hasattr(annotation, "__kremy_print__")):
         return "nested" if item else None
     if issubclass(annotation, WORDED) or annotation.__str__ is not object.__str__:
         return None
@@ -127,8 +127,8 @@ def _is_iterable_abc(cls: object) -> bool:
 
 def print_result(result: object, target: Callable[..., object]) -> None:
     """
-    Print what a command returned: nothing for `None`, a `str` as it is, anything else by `wording`'s rules, a line
-    at a time (a generator's as it yields).
+    Print what a command returned: nothing for `None`, a `str` as it is, a result with a `__kremy_print__` as it prints
+    itself, anything else by `wording`'s rules, a line at a time (a generator's as it yields).
 
     Raises:
         KremyDefinitionError: A result whose text would be its repr, or a collection holding a collection.
@@ -137,6 +137,9 @@ def print_result(result: object, target: Callable[..., object]) -> None:
         return
     if isinstance(result, str):
         print(result)
+        return
+    if (print_itself := getattr(type(result), "__kremy_print__", None)) is not None:
+        print_itself(result)                            # a result that draws itself (`kremy.display.TableOut`)
         return
     from .wording import printed_lines
 

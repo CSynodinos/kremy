@@ -13,7 +13,7 @@ import enforced.data_types as dt
 
 from kremy._help import default_wording, type_wording
 from kremy._spec import REQUIRED, UNANNOTATED
-from kremy._output.wording import duration_wording
+from kremy._printing.wording import duration_wording
 from help_cases import display
 
 

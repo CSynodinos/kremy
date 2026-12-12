@@ -8,7 +8,7 @@ from typing import Any, Protocol, assert_type
 
 from dataclasses import field
 
-from kremy import AppParent, BaseApp, CommandGroup, Main, flag, flags
+from kremy import AppParent, BaseApp, CommandGroup, Main, flag, flags, JsonIn
 
 
 class App(BaseApp):
@@ -171,6 +171,13 @@ def save(source: ExistingFile, *, to: Dir, size: DataSize) -> None:
 assert_type(Regex("a").value.pattern, str)
 assert_type(Glob("*.py").matches("a.py"), bool)
 assert_type(Port(80) + 1, int)
+
+
+def limits(plain: JsonIn, counts: JsonIn[dict[str, int]], numbers: JsonIn[list[int]]) -> None:
+    assert_type(plain.value, dict[str, str])            # no type given: text to text
+    assert_type(counts.value, dict[str, int])
+    assert_type(numbers.value, list[int])
+    assert_type(JsonIn[dict[str, int]]("{}").value, dict[str, int])
 
 
 class Anywhere(CommandGroup[App, Any]):                 # the parent said nothing of: placed where it is listed

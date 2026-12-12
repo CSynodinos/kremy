@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path, PurePath
 from typing import Annotated, Any
 import os
+import re
 import socket
 import stat
 import subprocess
@@ -20,7 +21,8 @@ from kremy._help import type_wording
 from kremy._values.text_transform import words_of
 from kremy.models import (
     AlphabeticStr, AlphanumericStr, AwareDatetime, DataSize, Dir, Email, Executable, ExistingDir, ExistingFile, File,
-    FileOrStdin, Glob, NegativeFloat, NegativeInt, NewFile, NonEmptyStr, NonNegativeFloat, NonNegativeInt, Number,
+    HostPort, IpAddress,
+    FileOrStdin, FileOrStdout, Glob, NegativeFloat, NegativeInt, NewFile, NonEmptyStr, NonNegativeFloat, NonNegativeInt, Number,
     NumericalStr, Percentage, PhoneNumber, Pipe, Port, PositiveFloat, PositiveInt, Probability, Regex, SecretStr, Slug,
     Sock, Url, Words,
     )
@@ -82,6 +84,7 @@ def _taken(annotation: object, word: str) -> Any:
     (FileOrStdin, "nope", 'error: --value: "nope" is not an existing file, or - for the standard input: there is no '
                           'such file'),
     (FileOrStdin, "d", 'error: --value: "d" is not an existing file, or - for the standard input: it is a folder'),
+    (FileOrStdout, "d", 'error: --value: "d" is not a file, or - for the standard output: it is a folder'),
     ])
 def test_a_path_is_refused_with_its_reason(annotation: object, word: str, message: str) -> None:
     assert _refusal(annotation, word) == message
@@ -110,7 +113,7 @@ def test_a_new_file_needs_its_folder() -> None:
 
 @pytest.mark.parametrize(("annotation", "word"), [
     (File, "a.txt"), (File, "later.txt"), (ExistingFile, "a.txt"), (NewFile, "fresh.txt"), (ExistingDir, "d"),
-    (FileOrStdin, "a.txt"), (FileOrStdin, "-"),
+    (FileOrStdin, "a.txt"), (FileOrStdin, "-"), (FileOrStdout, "a.txt"), (FileOrStdout, "new.txt"), (FileOrStdout, "-"),
     ])
 def test_a_path_taken_is_its_class_and_a_path(annotation: type, word: str) -> None:
     value = _taken(annotation, word)
@@ -282,6 +285,136 @@ def test_the_standard_input_as_bytes_and_open_to_write_refused(monkeypatch: pyte
     assert FileOrStdin("a.txt").read_bytes() == b"hello\n"
 
 
+# ── FileOrStdout ─────────────────────────────────────────────────────────────
+
+def test_a_file_or_the_standard_output() -> None:
+    def save(target: FileOrStdout) -> str:
+        target.write_text("text\n")
+        with target.open("a" if not target.is_stdout else "w") as stream:
+            stream.write("more\n")
+        return f"{target.is_stdout}"
+
+    runner = Runner(Main(save), program = "app")
+    assert runner.invoke(["-"]).stdout == "text\nmore\nTrue\n"
+    assert runner.invoke(["out.txt"]).stdout == "False\n"
+    assert Path("out.txt").read_text() == "text\nmore\n"
+
+
+def test_bytes_go_to_the_standard_output_or_the_file(monkeypatch: pytest.MonkeyPatch, capsysbinary: pytest.CaptureFixture[bytes]) -> None:
+    assert FileOrStdout("-").write_bytes(b"raw") == 3
+    sys.stdout.flush()
+    assert capsysbinary.readouterr().out == b"raw"
+    FileOrStdout("out.bin").write_bytes(b"\x00\x01")
+    assert Path("out.bin").read_bytes() == b"\x00\x01"
+    import io
+
+    written = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", written)                    # no buffer: written as text
+    assert FileOrStdout("-").write_bytes(b"text") == 4
+    assert written.getvalue() == "text"
+
+
+def test_bytes_come_after_the_text_printed_before_them(tmp_path: Path) -> None:
+    script = tmp_path / "order.py"
+    script.write_text(
+        "from kremy import run\n"
+        "from kremy.models import FileOrStdout\n"
+        "def save(target: FileOrStdout) -> str:\n"
+        "    print('header')\n"
+        "    target.write_bytes(b'BYTES\\n')\n"
+        "    with target.open('wb') as stream:\n"
+        "        stream.write(b'MORE\\n')\n"
+        "    return 'footer'\n"
+        "run(save)\n"
+        )
+    done = subprocess.run([sys.executable, str(script), "-"], capture_output = True, timeout = 60)
+    assert (done.returncode, done.stdout.replace(b"\r\n", b"\n")) == (0, b"header\nBYTES\nMORE\nfooter\n")
+
+
+def test_a_file_in_a_folder_that_is_not_there_is_refused_with_its_folder() -> None:
+    assert _refusal(FileOrStdout, "no/x.txt") == (
+        f'error: --value: "no/x.txt" is not a file, or - for the standard output: its folder, {Path.cwd() / "no"}, '
+        "doesn't exist"
+        )
+
+
+def test_encoding_errors_and_newline_are_refused_for_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    stdout = FileOrStdout("-")
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
+        stdout.write_text("x", encoding = "utf-16")
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own error handling and line endings: leave them out$"):
+        stdout.open("w", errors = "strict", newline = "\r\n")
+    assert FileOrStdout("a.txt").write_text("x", encoding = "utf-16") == 1       # a file takes them
+
+
+def test_a_file_is_never_opened_to_create_exclusively_on_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    with pytest.raises(ValueError, match = "which can't be created: open it with mode 'w' or 'wb', not 'x'"):
+        FileOrStdout("-").open("x")
+
+
+def test_an_encoding_given_by_position_is_refused_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
+        FileOrStdout("-").open("w", -1, "utf-16")
+
+
+def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    written = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", written)
+    assert FileOrStdout("-").write_bytes("é".encode()) == 2
+    assert FileOrStdout("-").write_bytes(b"\xff\xfe") == 2
+    assert written.getvalue() == "é\\xff\\xfe"
+    assert FileOrStdout("-").write_bytes(memoryview(b"abcd").cast("H")) == 4       # bytes, not items
+
+
+def test_open_to_write_bytes_lends_the_byte_buffer_after_the_text_printed_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding = "utf-8", write_through = False))
+    print("text", end = "")
+    with FileOrStdout("-").open("wb") as stream:
+        stream.write(b"BYTES")
+    assert raw.getvalue() == b"textBYTES"
+
+
+def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    written = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", written)
+    stdout = FileOrStdout("-")
+    for mode in ("r", "r+", "w+"):
+        with pytest.raises(ValueError, match = re.escape(
+            f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not '{mode}'"
+            )):
+            stdout.open(mode)
+    with stdout.open("w") as stream:
+        stream.write("one")
+        stream.close()
+    assert not written.closed
+    assert stdout.write_text("two") == 3
+    assert written.getvalue() == "onetwo"
+
+
+def test_a_file_written_by_open_and_a_new_line_chosen() -> None:
+    target = FileOrStdout("out.txt")
+    assert target.write_text("a\nb", newline = "\n") == 3
+    with target.open("a", newline = "\n") as stream:
+        stream.write("\nc")
+    assert Path("out.txt").read_bytes() == b"a\nb\nc"
+
+
 # ── values read from text ────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("word", "size"), [
@@ -333,6 +466,7 @@ def test_a_glob_is_text_kept_as_typed() -> None:
 
 _MODELS: dict[str, type] = {
     "Email": Email, "Port": Port, "Url": Url, "Slug": Slug, "PhoneNumber": PhoneNumber, "SecretStr": SecretStr,
+    "IpAddress": IpAddress, "HostPort": HostPort,
     }
 _ALIASES: dict[str, object] = {
     "Number": Number, "PositiveInt": PositiveInt, "NegativeInt": NegativeInt, "NonNegativeInt": NonNegativeInt,
@@ -383,6 +517,8 @@ def test_every_type_of_the_module_is_worded() -> None:
     (NumericalStr, "12a", 'error: --value: "12a" is not text of digits only'),
     (Email, "x", 'error: --value: "x" is not an email address: must contain exactly one \'@\''),
     (Port, "0", 'error: --value: "0" is not a port (1-65535): must be between 1 and 65535'),
+    (IpAddress, "10.0.0.0/8", 'error: --value: "10.0.0.0/8" is not an IP address (10.0.0.1, ::1): must be one address, not a network (10.0.0.0/8)'),
+    (HostPort, "db.local", 'error: --value: "db.local" is not a host and port (db.local:5432): must have a port (host:port)'),
     ])
 def test_a_wrapped_type_is_refused_in_kremy_s_words(annotation: object, word: str, message: str) -> None:
     assert _refusal(annotation, word) == message
@@ -393,6 +529,14 @@ def test_a_wrapped_type_is_taken() -> None:
         3, 8080, "Ana@example.com"
         )
     assert type(_taken(Port, "8080")) is Port
+
+
+def test_an_address_and_an_endpoint_are_taken_in_their_canonical_form() -> None:
+    address, endpoint = _taken(IpAddress, "::0001"), _taken(HostPort, "DB.local:5432")
+    assert (address, address.version, address.is_private) == ("::1", 6, True)
+    assert (endpoint, endpoint.host, endpoint.port) == ("db.local:5432", "db.local", 5432)
+    assert (type(address), type(endpoint)) == (IpAddress, HostPort)
+    assert str(_taken(HostPort, "[::0001]:080")) == "[::1]:80"
 
 
 @pytest.mark.parametrize(("annotation", "short", "long"), [

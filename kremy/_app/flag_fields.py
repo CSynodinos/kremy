@@ -94,7 +94,9 @@ def _flag_doc(cls: type, field: Field[Any]) -> str:
         return own
     for klass in cls.__mro__:
         if field.name in inspect.get_annotations(klass):
-            doc = own_doc(klass) or inspect.cleandoc(vars(klass).get("__doc__") or "")     # a plain dataclass's
+            #* A plain dataclass's own docstring. 3.15 puts a lazy object there, not text, where it wrote none.
+            written = vars(klass).get("__doc__")
+            doc = own_doc(klass) or inspect.cleandoc(written if isinstance(written, str) else "")
             return arg_docs_from_docstring(doc).get(field.name, "")
     return ""
 

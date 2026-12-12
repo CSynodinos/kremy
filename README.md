@@ -486,6 +486,43 @@ water the basil
 closing notes.db
 ```
 
+To check flags against each other, or to work out state every command of a class shares, write `__post_init__`, the
+dataclass hook: it runs as soon as the object's flags are set, the app first, before the object is entered, and
+`self.kremy` (the app, the group above) is already there. A `UsageError` raised in it is the command line's mistake
+(exit 2, with the usage line); `Fail`, the app's (exit 1). `--help` makes nothing, so it runs none:
+
+<!-- file: rollout -->
+```python
+from kremy import BaseApp, UsageError, flag, run
+
+
+class Rollout(BaseApp):
+    """Ship the shop."""
+
+    region: str = flag(default = "eu", doc = "Where to ship.")
+    canary: bool = flag(default = False, doc = "Ship to part of the servers first.")
+
+    def __post_init__(self) -> None:
+        if self.canary and self.region == "all":
+            raise UsageError("--canary needs one region, not --region all")
+
+    def go(self) -> str:
+        """Ship it."""
+        return f"shipped to {self.region}" + (" (canary)" if self.canary else "")
+
+
+run(Rollout)
+```
+
+```console
+$ rollout go --region us --canary
+shipped to us (canary)
+$ rollout go --region all --canary
+error: --canary needs one region, not --region all
+usage: rollout go [--region <text>] [--canary]
+see: rollout go --help
+```
+
 ### Groups inside groups
 
 A group lists the groups under it as the app does, `groups = [...]`, so the classes are written innermost first, the
@@ -755,6 +792,56 @@ A key typed twice is refused, since which value was meant is yours to say. Only 
 `defaultdict`), only as a flag (a positional is one word), and a value is one thing, never a list. A command that
 wants to print a `dict` returns `JsonOut(value)`.
 
+### JSON in: `JsonIn[T]`
+
+When one word should carry more than flat pairs (nesting, numbers, lists), the flag or argument is `JsonIn[T]`: JSON
+text, read as a `T` and held in `.value`. It is the pair of `JsonOut`: what one prints, the other reads back. With no
+`T` it is a `dict[str, str]`:
+
+<!-- file: apply -->
+```python
+from kremy import JsonIn, run
+
+
+def apply(limits: JsonIn[dict[str, int]], *, labels: JsonIn = JsonIn("{}")) -> str:
+    """
+    Apply limits.
+
+    Args:
+        limits: The limits, as a JSON object of numbers.
+        labels: Labels, as a JSON object of text.
+    """
+    return f"{sum(limits.value.values())} in all, labels {labels.value}"
+
+
+run(apply)
+```
+
+```console
+$ apply '{"cpu": 2, "memory": 8}' --labels '{"team": "ops"}'
+10 in all, labels {'team': 'ops'}
+$ apply '{"cpu": 2, "memory": "lots"}'
+error: <limits>: "{"cpu": 2, "memory": "lots"}" is not a JSON text: $["memory"]:
+expected a whole number, found text ("lots")
+usage: apply <limits: json> [--labels <json>]
+see: apply --help
+$ apply '{"cpu": 2, "cpu": 4}'
+error: <limits>: "{"cpu": 2, "cpu": 4}" is not a JSON text: the key "cpu" is
+written twice: keep one
+usage: apply <limits: json> [--labels <json>]
+see: apply --help
+```
+
+JSON that doesn't parse says where it breaks (`line 1, column 2`) and how to write it; JSON of another shape than `T`
+names the place (`$["memory"]`, `$` is the top) and what was found there, and when the mistake is only the quotes, how
+to write it (`found a whole number (7): write it in quotes: "7"`). Every wrong value is listed, up to five, then
+`and N more`; on a terminal each place is bold, each value found red, and so is the number left out. Nothing is converted: a `7` where text is expected is an error, since `7` and `"7"` are different JSON (write
+`JsonIn[dict[str, str | int]]` to take both). A key written twice is refused (JSON allows it
+and Python keeps the last, silently), and so are `NaN` and `Infinity`, which JSON doesn't have. `JsonIn[T]` can be any
+type JSON can hold: `list[int]`, `dict[str, list[str]]`, `object` for anything. Outside a command line, `JsonIn[T](text)`
+reads text the same way and raises `ValueError` with the reason. Quote the JSON in the shell; for a long document, read it
+from a file or the standard input with `FileOrStdin` and give the text to `JsonIn[T](...)`.
+
 ### Your own types
 
 A value typed as one word but read as something of your own is a `TextTransform`: `transform` makes it from the word,
@@ -805,10 +892,11 @@ see: release --help
 and is imported only by an app that uses it.
 
 - **Paths**, checked when the word is read: `File` (a file, existing or not), `ExistingFile`, `NewFile` (must not
-  exist, its folder must), `FileOrStdin` (`-` is the standard input), `Executable` (a path, or a name on `PATH`),
+  exist, its folder must), `FileOrStdin` (`-` is the standard input), `FileOrStdout` (a file to write, its folder must
+  exist, or `-` for the standard output), `Executable` (a path, or a name on `PATH`),
   `Dir` (a folder, existing or not, made by the command), `ExistingDir`, `Pipe` and `Sock`. Each is a `Path`.
 - **Values**: `DataSize` (`10MB`, `2GiB`, held as bytes), `Regex` (held compiled), `Glob` (kept as typed, with
-  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, and the checked numbers and text
+  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`, and the checked numbers and text
   (`PositiveInt`, `Probability`, `NonEmptyStr`, ...), as enforced has them, worded by kremy.
 
 `Dir` makes nothing when the value is read, so a typo makes no folder. The command makes it, with `pathlib`:
@@ -1040,7 +1128,8 @@ synced docs
 
 - `echo(message)` always prints, on stdout. `err = True` sends it to stderr, `nl = False` leaves the line open, and
   colour codes in the message are kept on a terminal and removed in a pipe or a log (`color = True` or `False` to
-  choose). It writes only to stdout and stderr; a file of your own is your own `print` or `write`.
+  choose). `markup = True` reads the message as rich markup instead (`echo("[bold green]done[/]", markup = True)`),
+  coloured on a terminal and plain elsewhere; brackets that are no tag are written `\\[`. It writes only to stdout and stderr; a file of your own is your own `print` or `write`.
 - `verbosity_level()` is the level of the run, 0 to 3, for what `echo` doesn't do; a class app's command also reads it
   as `self.kremy.verbose`. Outside a run, and in an app without verbosity, it is 0. The level belongs to the run in
   progress, in its own thread: runs in threads at the same time each have their own (a run inside a run gives it back as
@@ -1048,6 +1137,113 @@ synced docs
 - With verbosity on, `-v` and `--verbose` are kremy's: a flag or positional typed either (or named `v` or `verbose`),
   and a command or group named `verbose`, are refused when the app is built, with the fix. `-v -v` is refused too:
   type `-vv`. Off (the default), nothing is reserved.
+
+## Logging to a file
+
+Give `Main` or `run` `log = True`, and the app takes `--log PATH`, listed with the global flags. A run with it appends to
+that file what `echo` prints, the command's errors, and the log records that reach the root logger. `print` stays
+Python's: it is never logged, so a command's data (a FASTA or a table on stdout) never fills the log. `echo` is the
+layer for what should also be logged.
+
+<!-- file: deploy -->
+```python
+import logging
+
+import kremy.log
+from kremy import echo, run
+
+kremy.log.set_format("%(levelname)s %(name)s: %(message)s")      # no time: this README shows the file
+
+
+def deploy(service: str, /) -> None:
+    """Deploy a service."""
+    echo(f"building {service}", verbose = 1)
+    logging.getLogger("deploy").warning("the cache is cold")
+    echo("pushed the image", log_only = True)
+    echo(f"deployed {service}")
+    print("not in the log")
+
+
+run(deploy, verbosity = True, log = True)
+```
+
+```console
+$ deploy web -v --log logs/deploy.log
+building web
+the cache is cold
+deployed web
+not in the log
+```
+
+(The warning is on the terminal as Python shows one when the app has set up no logging: the log changes nothing there.)
+
+`logs/deploy.log` then holds:
+
+```text
+INFO kremy.log.stderr: building web
+WARNING deploy: the cache is cold
+INFO kremy.log: pushed the image
+INFO kremy.log.stdout: deployed web
+```
+
+- **The file** is made, with its folders, the first time, then always appended to: clearing it is yours. A folder
+  typed as the log is refused, and one that can't be made or opened is refused before the command runs.
+- **What is logged:** what `echo` prints on stdout at `INFO`, on stderr at `ERROR` (`kremy.log.set_stderr_level` to
+  change it), a verbose message at `INFO`, a record a line, colour codes and markup stripped; and the command's errors
+  and tracebacks, at `ERROR`. What `print` writes and what the command returns are not: they are the command's own
+  output. A wrong command line is shown and not logged: the log opens once the line is read.
+- **`echo(..., log_only = True)`** logs a message without printing it, at its level as any `echo`;
+  `kremy.log.logger.info(...)` does the same anywhere. What isn't printed (a level not reached) isn't logged.
+  `kremy.log.file()` is the run's log path, `""` when `--log` wasn't typed.
+- **Levels are yours:** kremy changes no logger's level. The root lets `WARNING` and above through, as Python does,
+  until the app sets a level (`logging.getLogger("deploy").setLevel(logging.INFO)`). `kremy.log.set_level("WARNING")`
+  keeps only records of that level or above in the file; `kremy.log.set_format(...)` writes them another way (the
+  default has the time: `2026-12-12 10:00:00,123 INFO kremy.log.stdout: deployed web`; `"%(message)s"` writes the
+  message alone, the fastest). The app's own logging (`basicConfig`, `dictConfig`, its handlers) works as without
+  `--log`: kremy puts no handler on the root.
+- **Written through a buffer:** flushed within a second, at once for `ERROR` and above, and when the run ends; a process
+  killed outright (`kill -9`, `os._exit`) can lose that last second. Ctrl-C and `sys.exit` with a failure code are
+  logged as what stopped the run. A log that can't be written during the run is ignored: a file deleted or a disk full
+  never stops the app.
+- **Runs at once:** runs in threads each write their own log. A thread the app starts itself has no run of its own on
+  Python's usual build, so what it logs goes to every log open then (on a free-threaded build it inherits its run).
+- With the log on, `--log` is kremy's: a flag or positional typed `--log` (or named `log`) is refused when the app is
+  built. A command named `log` is fine.
+
+## Progress, status and tables
+
+`kremy.display` has what shows work at a terminal. Each draws only on a terminal, and is plain or nothing in a pipe, so
+what a command prints stays data:
+
+<!-- file: servers -->
+```python
+from kremy import run
+from kremy.display import TableOut, progress, status
+
+
+def servers() -> TableOut:
+    """List the servers and their load."""
+    with status("Connecting..."):
+        names = ["web", "db"]
+    rows = [{"name": name, "load": len(name)} for name in progress(names, label = "Asking")]
+    return TableOut(rows)
+
+
+run(servers)
+```
+
+```console
+$ servers
+name	load
+web	3
+db	2
+```
+
+- **`progress(items, label = "")`** loops over the items with a bar on stderr; **`status(message)`** shows a spinner on
+  stderr while its block runs. With `--log`, each logs a line when it starts and when it ends, never the bar itself.
+- **`TableOut(rows, columns = [...])`** is a table a command returns: drawn on a terminal, a header and tab-separated
+  rows anywhere else (`cut` and `awk` read it). Rows are lists, or dicts, whose keys then name the columns. A cell is
+  shown as text, as a result is: a list in a cell is refused, with the fix.
 
 ## Plugins
 
@@ -1157,6 +1353,8 @@ environment. A plugin is
 Python code that runs when the app starts: any installed package that declares one in the app's group is loaded, so
 install only what you trust. (Choosing which plugins may load is planned for after 1.0.)
 
+A plugin's own tests run it under an app with nothing installed: [Testing a plugin](#testing-a-plugin).
+
 ## Testing an app
 
 `kremy.testing.Runner` runs a command line as a user would type it, in the test's own process, and returns what
@@ -1199,6 +1397,73 @@ of `None` removes a variable) and the program's name are the run's own, and are 
 unless `terminal = True`: plain text, as a log shows it, whatever the shell running the tests has set. `result.output`
 is both streams in the order they were written; `sys.exit(3)` in the app is the exit code 3. It needs no test
 framework (pytest, `unittest` or a script), and it isn't thread-safe: the streams belong to the process.
+
+**`strict = True` also checks what each command returns** against its return annotation, after the call (a generator's
+items as they are printed): a command that returns `"5"` for `-> int` makes `invoke` raise enforced's
+`InvalidDataError`, so the test fails. Only a run in the runner is checked; the app run from a terminal never pays for
+it. A fixture parametrised on it runs every test both ways:
+
+<!-- not run -->
+```python
+import pytest
+
+from kremy import Main
+from kremy.testing import Runner
+
+
+def add(x: int, y: int) -> int:
+    return x + y
+
+
+@pytest.fixture(params = [False, True], ids = ["plain", "strict"])
+def runner(request: pytest.FixtureRequest) -> Runner:
+    return Runner(Main(add), strict = request.param)
+
+
+def test_add(runner: Runner):
+    assert runner.invoke("2 3").stdout == "5\n"
+```
+
+### Testing a plugin
+
+`plugin_runner(App, [Plugin, ...])` gives a `Runner` for the app with those plugins added as their entry points would
+add them, with nothing installed, so a plugin's tests need no packaging. Each is checked exactly as an installed one
+is: `runner.broken_plugs` lists the plugins the app disabled, each with the word it would be typed as and its reason, so a
+test can assert that a plugin loads, or why it doesn't. A plugin is given as its class, a factory that returns one, or
+`(name, plugin)` when its entry point's name matters; `version`, `verbosity`, `depth` and `strict` are passed on.
+
+<!-- test: test_plugin.py -->
+```python
+from typing import Protocol
+
+from kremy import BaseApp
+from kremy.plugins import PluginCommand
+from kremy.testing import plugin_runner
+
+
+class AppInterface(Protocol):                   # what the plugin needs of the app
+    verbose: bool
+
+
+class Ping(PluginCommand[AppInterface]):
+    """Answer."""
+
+    def __call__(self) -> str:
+        return "pong" + (" (verbose)" if self.kremy.root.verbose else "")
+
+
+class Shop(BaseApp):                            # a stand-in for the app the plugin is for
+    verbose: bool = False
+
+    def status(self) -> str:
+        return "up"
+
+
+def test_it_loads_and_runs():
+    runner = plugin_runner(Shop, [Ping])
+    assert runner.broken_plugs == ()
+    assert runner.invoke("--verbose ping").stdout == "pong (verbose)\n"
+```
 
 ## Compared with Typer, Click and Fire
 

@@ -6,10 +6,10 @@ reads argv), and calling the result runs one command line: scan, bind, call, pri
 """
 from .call import call
 from .program import program_name, program_word
-from .._values.bind import ValueProblems, bind_parameters, check_layer_defaults
+from .._values.bind import BoundCall, ValueProblem, ValueProblems, bind_parameters, check_layer_defaults
 from .._classes import BaseApp, CommandGroup
 from .._errors import Fail, UsageError
-from .._output.returns import check_return
+from .._printing.returns import check_return
 from .._scan import ScannedCommand, UsageProblem, plugin_on_path, scan_app, scan_commandspec
 from .._main_flags.version import (
     FromDistribution,
@@ -31,6 +31,7 @@ from .._main_flags.verbosity import (
 from .._spec import (
     DEEPEST,
     AppSpec,
+    BrokenPlugin,
     GroupSpec,
     LayerSpec,
     CommandSpec,
@@ -40,13 +41,18 @@ from .._spec import (
     get_function_spec,
     )
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
-from typing import Final, NoReturn, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, NoReturn, cast
 from enforced import validate
 import sys
 
+if TYPE_CHECKING:
+    from .._app import Plugin
 
-__all__ = ["Main", "run"]
+
+__all__ = ["Main", "disabled_plugins", "run"]
 
 
 #* The exit codes: what ran, the app refused (the developer's mistake), a wrong command line, the shell's for Ctrl-C.
@@ -73,6 +79,9 @@ class Main:
         verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, kremy's: the level of the run, 0 to 3,
             is read by `echo` and on `self.kremy.verbose`. Then no flag or positional may be typed `--verbose` or
             `-v` or be named `v` or `verbose`, and no command or group may be named `verbose`. `False`: none of it.
+        log (bool): The app takes `--log PATH`, kremy's: a run with it appends what it prints, and the log records
+            that reach the root logger, to that file (`kremy.log` sets the levels and the format). Then no flag or
+            positional may be typed `--log` or be named `log`. `False`: no `--log`.
         depth (int | None): For a class app, how many command words a command may be reached by (`shop deploy
             canary start` is 3): 1 to 8; `None` for 3. A group nested deeper is refused, with its path. Refused with a
             function.
@@ -80,9 +89,10 @@ class Main:
     Raises:
         KremyDefinitionError: The app is refused, a group given as the app, a default doesn't fit its annotation,
             the version is neither text nor `from_distribution`, a flag would be typed `--version`, with verbosity a
-            name clashes with `--verbose` or `-v`, or a depth out of 1 to 8 (or given with a function).
-        InvalidDataError: `verbosity` isn't a `bool`, or `depth` isn't an `int` (enforced checks them, as it checks
-            `cli(argv)`'s list of text).
+            name clashes with `--verbose` or `-v`, with the log a name clashes with `--log`, or a depth out of 1 to 8
+            (or given with a function).
+        InvalidDataError: `verbosity` or `log` isn't a `bool`, or `depth` isn't an `int` (enforced checks them, as
+            it checks `cli(argv)`'s list of text).
     """
 
     def __init__(
@@ -91,12 +101,14 @@ class Main:
         *,
         version: str | FromDistribution | None = None,
         verbosity: bool = False,
+        log: bool = False,
         depth: int | None = None,
         ) -> None:
-        self._check_options(verbosity, depth)
+        self._check_options(verbosity, log, depth)
         if depth is not None:
             _validate_depth_range(depth)
         self._verbosity: bool = verbosity
+        self._log: bool = log
         self._app: AppSpec | None = None
         self._plain_app: AppSpec | None = None
         self._version: str | FromDistribution | None = checked_version(version)
@@ -106,8 +118,9 @@ class Main:
             #* pass everything the app does, on its own: one that doesn't is disabled, never the app.
             self._app = build_app_spec(
                 app,
-                check_app = self._app_checker(verbosity),
-                check = self._checker(verbosity),
+                plugins = self._given_plugins(),
+                check_app = self._app_checker(verbosity, log),
+                check = self._checker(verbosity, log),
                 depth = depth if depth is not None else 3,
                 )
             checked: set[type] = {app}
@@ -119,6 +132,12 @@ class Main:
             if verbosity:
                 check_verbosity_free(self._app)
                 scanning = with_verbosity_flag(self._app)
+                assert isinstance(scanning, AppSpec)
+                self._app = scanning
+            if log:
+                from .._main_flags.log import check_log_free, with_log_flag     # only for an app with a log
+                check_log_free(self._app)
+                scanning = with_log_flag(self._app)
                 assert isinstance(scanning, AppSpec)
                 self._app = scanning
             return
@@ -144,6 +163,12 @@ class Main:
             scanning = with_verbosity_flag(self._spec)
             assert isinstance(scanning, CommandSpec)
             self._spec = scanning
+        if log:
+            from .._main_flags.log import check_log_free, with_log_flag         # only for an app with a log
+            check_log_free(self._spec)
+            scanning = with_log_flag(self._spec)
+            assert isinstance(scanning, CommandSpec)
+            self._spec = scanning
 
         return
 
@@ -160,18 +185,28 @@ class Main:
         check_return(command.target)
         return
 
-    def _app_checker(self, verbosity: bool) -> Callable[[LayerSpec], None]:
-        """What the app's own class must pass (its flags' defaults, `--version`, verbosity), before any plugin."""
+    def _given_plugins(self) -> "tuple[Plugin, ...] | None":
+        """
+        The plugins to add instead of the entry points' (`kremy.testing.plugin_runner` gives them, so a plugin is tested
+        with nothing installed); `None` reads the entry points.
+        """
+        return None
+
+    def _app_checker(self, verbosity: bool, log: bool) -> Callable[[LayerSpec], None]:
+        """What the app's own class must pass (flag defaults, `--version`, verbosity, the log), before any plugin."""
         def check_app(layer: LayerSpec) -> None:
             check_layer_defaults(layer)
             if self._version is not None:
                 ensure_no_version_entries(layer.flags, layer.cls.__name__)
             if verbosity:
                 check_flags_verbosity_free(layer.flags, layer.cls.__name__)
+            if log:
+                from .._main_flags.log import check_flags_log_free
+                check_flags_log_free(layer.flags, layer.cls.__name__)
         return check_app
 
-    def _checker(self, verbosity: bool) -> Callable[[str, CommandSpec | GroupSpec], None]:
-        """Everything `_check_command` and verbosity check, for a plugin's command or group by its name."""
+    def _checker(self, verbosity: bool, log: bool) -> Callable[[str, CommandSpec | GroupSpec], None]:
+        """Everything `_check_command`, verbosity and the log check, for a plugin's command or group by its name."""
         def check(name: str, node: CommandSpec | GroupSpec) -> None:
             #* `--version` is kept on a plugin's path whatever its metadata says: a plugin that works without a version
             #* must not break the day it is installed with one.
@@ -183,12 +218,15 @@ class Main:
                 self._check_command(command, checked)
             if verbosity:
                 check_node_verbosity_free(name, node)
+            if log:
+                from .._main_flags.log import check_node_log_free
+                check_node_log_free(node)
         return check
 
     @staticmethod
     @validate
-    def _check_options(verbosity: bool, depth: int | None) -> None:
-        """`Main`'s verbosity and depth, checked by enforced."""
+    def _check_options(verbosity: bool, log: bool, depth: int | None) -> None:
+        """`Main`'s verbosity, log and depth, checked by enforced."""
         return
 
     @validate(deep = True)
@@ -258,11 +296,27 @@ class Main:
             spec = node
             #* The verbosity flag is kremy's: its level is set for the run, and the command is bound without it.
             set_level(cast(int, scanned.flags.pop("verbose", 0)) if self._verbosity else 0)
+            #* So is the log's: its path checked here, the file opened once every value is read (a wrong line makes
+            #* no folder).
+            log_path_problem: ValueProblems | None = None
+            try:
+                typed_log_path = self._path_typed_for_log(scanned, node) if self._log else None
+            except ValueProblems as found:
+                log_path_problem, typed_log_path = found, None
             if self._plain_app is not None:
                 spec = cast(CommandSpec, self._plain_app.node(scanned.command_sequence))
             else:
                 spec = self._plain_spec
-            bound = bind_parameters(spec, scanned)
+            try:
+                bound = bind_parameters(spec, scanned)
+            except ValueProblems as found:
+                #* Every value problem of the line at once, the log's among them.
+                if log_path_problem is None:
+                    raise
+                raise ValueProblems((*found.problems, *log_path_problem.problems), node) from None
+            if log_path_problem is not None:
+                raise log_path_problem
+            run_log = _open_the_run_log(typed_log_path, scanned, node) if typed_log_path is not None else nullcontext()
         except (UsageProblem, ValueProblems, KremyDefinitionError) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
             #* KremyDefinitionError here is a TextTransform's transform returning what isn't its type.
@@ -277,9 +331,31 @@ class Main:
                 rescan = self._rescan(),
                 debug = env_flag(KremyEnv.DEBUG),
                 )
+            if isinstance(problem, ValueProblems) and any(found.name == "log" for found in problem.problems):
+                context = replace(context, spec = problem.spec)             # the line that holds --log
             display = error_renderer(problem, context)
             print(display.render(), end = "", file = sys.stderr)
             return display.exit_code
+        with run_log:
+            try:
+                return self._call_and_print(spec, bound, scanned, argv, program)
+            except KeyboardInterrupt:
+                _log_kremy_error_if_a_log_is_open("stopped by Ctrl-C (KeyboardInterrupt)")
+                raise
+            except SystemExit as leaving:
+                if leaving.code not in (None, 0):
+                    _log_kremy_error_if_a_log_is_open(f"stopped by sys.exit({leaving.code!r})")
+                raise
+
+    def _call_and_print(
+        self,
+        spec: CommandSpec,
+        bound: BoundCall,
+        scanned: ScannedCommand,
+        argv: list[str],
+        program: str,
+        ) -> int:
+        """Call the command and print its result, or the app's error: the run's last step, inside its log."""
         try:
             call(spec, bound)
         except Exception as error:
@@ -299,9 +375,30 @@ class Main:
             #* A result that can't be printed is a refusal (KremyDefinitionError), at the command's definition.
             on_purpose = isinstance(error, (Fail, UsageError, KremyDefinitionError))
             display = error_renderer(error, context) if on_purpose else traceback_display(error, context)
-            print(display.render(), end = "", file = sys.stderr)
+            rendered = display.render()
+            print(rendered, end = "", file = sys.stderr)
+            _log_kremy_error_if_a_log_is_open(rendered)  # the command's error is in the log, as echo's messages are
             return display.exit_code
         return EXIT_OK
+
+    @staticmethod
+    def _path_typed_for_log(scanned: ScannedCommand, node: CommandSpec) -> Path | None:
+        """
+        The path typed for `--log`, checked (a folder is refused), or `None` when it wasn't typed.
+
+        Raises:
+            ValueProblems: The path is refused, worded as any value of the line.
+        """
+        text = scanned.flags.pop("log", None)
+        if text is None:
+            return None
+        from ..models import File
+
+        assert isinstance(text, str)
+        try:
+            return Path(File(text))
+        except ValueError as refusal:
+            raise _log_path_problem(text, str(refusal), scanned, node) from None
 
     def _rescan(self) -> Callable[[list[str]], object]:
         """How a fix line is read again before it is shown: as this app reads a line, `--version` first."""
@@ -367,6 +464,7 @@ def run(
     *,
     version: str | FromDistribution | None = None,
     verbosity: bool = False,
+    log: bool = False,
     depth: int | None = None,
     ) -> NoReturn:
     """
@@ -379,6 +477,7 @@ def run(
         app (Callable | type): A `def` or `async def` function, or a `BaseApp` subclass.
         version (str | FromDistribution | None): The app's version, as for `Main`.
         verbosity (bool): The app takes `-v`, `-vv`, `-vvv` and `--verbose`, as for `Main`.
+        log (bool): The app takes `--log PATH`, as for `Main`.
         depth (int | None): How many command words a command may be reached by, as for `Main`.
 
     Raises:
@@ -386,7 +485,7 @@ def run(
             definition is shown on stderr, its traceback only with `KREMY_DEBUG`).
     """
     try:
-        cli = Main(app, version = version, verbosity = verbosity, depth = depth)
+        cli = Main(app, version = version, verbosity = verbosity, log = log, depth = depth)
     except KremyDefinitionError as error:
         from .._errors import RunContext, error_renderer
         from .._kremy_env import KremyEnv, env_flag
@@ -401,6 +500,63 @@ def run(
         sys.exit(display.exit_code)
     cli()
     raise AssertionError("unreachable: Main()() exits")    # for a type checker: Main.__call__ returns when given argv
+
+
+def _log_kremy_error_if_a_log_is_open(text: str) -> None:
+    """An error kremy showed, in the log open now (any run's, nested or not); nothing, and nothing imported, without one."""
+    if "kremy._main_flags.log" in sys.modules:
+        from .._main_flags.log import log_kremy_error
+        log_kremy_error(text)
+    return
+
+
+def _open_the_run_log(path: Path, scanned: ScannedCommand, node: CommandSpec) -> AbstractContextManager[object]:
+    """
+    The run's log, opened: its folders made, the file opened to append.
+
+    Raises:
+        ValueProblems: The file can't be made or opened (no permission, a file where a folder should be).
+    """
+    from .._main_flags.log import open_run_log
+
+    try:
+        return open_run_log(path)
+    except OSError as error:
+        reason = (
+            f'"{path}" can\'t be written ({error.strerror or error}): give a file you may write, in a folder that can '
+            "be made"
+            )
+        raise _log_path_problem(str(path), reason, scanned, node, kind = "unwritable") from None
+
+
+def _log_path_problem(
+    text: str,
+    reason: str,
+    scanned: ScannedCommand,
+    node: CommandSpec,
+    *,
+    kind: str = "invalid",
+    ) -> ValueProblems:
+    """
+    A refusal of the path typed for `--log`, as a value problem of the line: `invalid` worded as any path refused (`is
+    not a file: it is a folder`), any other kind as its reason alone.
+    """
+    forms = scanned.flag_forms.get("log", [])
+    problem = ValueProblem(
+        name = "log",
+        typed_as = forms[0] if forms else "--log",
+        item = None,
+        kind = kind,
+        text = text,
+        expected = "File",
+        reason = reason,
+        )
+    return ValueProblems((problem,), node)
+
+
+def disabled_plugins(cli: "Main") -> tuple[BrokenPlugin, ...]:
+    """The plugins `Main` disabled, each with its reason; none for a function app."""
+    return cli._app.broken if cli._app is not None else ()      # pyright: ignore[reportPrivateUsage]
 
 
 def _validate_depth_range(depth: int) -> None:

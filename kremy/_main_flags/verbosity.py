@@ -11,13 +11,11 @@ from .._spec import (
     Flag,
     GroupSpec,
     KremyDefinitionError,
-    LayerSpec,
     Positional,
     every_command,
     function_label,
     )
 from contextvars import ContextVar
-from dataclasses import replace
 from typing import Final
 
 __all__ = ["MOST_VERBOSE", "verbosity_level", "restore", "set_level", "with_verbosity_flag",
@@ -80,31 +78,9 @@ def with_verbosity_flag(spec: CommandSpec | AppSpec) -> CommandSpec | AppSpec:
     The spec with kremy's verbosity flag among its flags: a function app's own, a class app's global (so the app's
     help lists it with the global flags, and every command's line reads it).
     """
-    if isinstance(spec, CommandSpec):
-        return replace(spec, flags = (*spec.flags, _verbose_flag(None)))
-    app_class = spec.target
-    flag = _verbose_flag(app_class)
+    from .added import with_kremy_flag                  # only for an app with verbosity
 
-    def with_flag(node: CommandSpec | GroupSpec) -> CommandSpec | GroupSpec:
-        if isinstance(node, GroupSpec):
-            return replace(
-                node,
-                flags = (*node.flags, flag),
-                commands = {key: with_flag(found) for key, found in node.commands.items()},
-                layers = _in_app_layer(node.layers, flag),
-                )
-        return replace(node, flags = (*node.flags, flag), layers = _in_app_layer(node.layers, flag))
-
-    commands = {name: with_flag(node) for name, node in spec.commands.items()}
-    return replace(spec, flags = (*spec.flags, flag), commands = commands, layers = _in_app_layer(spec.layers, flag))
-
-
-def _in_app_layer(layers: tuple[LayerSpec, ...], flag: Flag) -> tuple[LayerSpec, ...]:
-    """The layers with the app's (the first) holding the flag, for the help's `Global flags`."""
-    if not layers:
-        return layers
-    first = layers[0]
-    return (replace(first, flags = (*first.flags, flag)), *layers[1:])
+    return with_kremy_flag(spec, _verbose_flag)
 
 
 def check_verbosity_free(spec: CommandSpec | AppSpec) -> None:

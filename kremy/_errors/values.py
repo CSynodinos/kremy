@@ -27,6 +27,7 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     head = problem.typed_as if problem.item is None else f"{problem.typed_as} ({_ordinal(problem.item)})"
     #* A secret's text is never shown (ValueProblem.text is None for one): "the value typed" stands for it.
     typed = "the value typed" if problem.text is None else f'"{problem.text}"'
+    marks: tuple[tuple[int, int, str], ...] = ()
     annotation = parameter.annotation
     if problem.key is not None:
         #* A dict's value problem names its key, and says what the value is: `--limit cpu: "x" is not an int`.
@@ -42,14 +43,16 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             #* A check's own source (`failed check x > 0`) is no reason for a user: the type's wording says it.
             sentence = f"{head}: {typed} is not {_as_a(wording)}"
         case "invalid":
-            sentence = f"{head}: {typed} is not {_as_a(wording)}: {_reason_after_verdict(problem.reason)}"
+            beginning = f"{head}: {typed} is not {_as_a(wording)}: "
+            sentence = f"{beginning}{_reason_after_verdict(problem.reason)}"
+            marks = _marks_of(annotation, problem.text, len(beginning))
         case "missing":
             sentence = f"{head} is required"
         case _:
             #* Any other kind enforced gives: its own words, so that nothing is lost.
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
-    return ErrorLine(f"{sentence} {hint}" if hint else sentence)
+    return ErrorLine(f"{sentence} {hint}" if hint else sentence, marks = marks)
 
 
 def _refusal_of(annotation: object, text: str | None) -> str | None:
@@ -66,6 +69,20 @@ def _refusal_of(annotation: object, text: str | None) -> str | None:
     return found[0].__kremy_refusal__(text)
 
 
+def _marks_of(annotation: object, text: str | None, offset: int) -> tuple[tuple[int, int, str], ...]:
+    """
+    The parts of a reason a type marks to be drawn in a style (`__kremy_marks__`: the type that words its own reason,
+    asked again for the text typed), moved to where the reason starts in the sentence. None unless exactly one type in
+    the annotation does, and something was typed.
+    """
+    if text is None:
+        return ()
+    found = _refusing_types(annotation, "__kremy_marks__")
+    if len(found) != 1:
+        return ()
+    return tuple((start + offset, end + offset, style) for start, end, style in found[0].__kremy_marks__(text))
+
+
 def _has_words(annotation: object) -> bool:
     """Whether an annotation is worded by a `Words` in its metadata (`kremy.models.PositiveInt`), through a union."""
     if get_origin(annotation) is Annotated:
@@ -73,13 +90,13 @@ def _has_words(annotation: object) -> bool:
     return any(_has_words(member) for member in get_args(annotation))
 
 
-def _refusing_types(annotation: object) -> list[Any]:
-    """The classes with a `__kremy_refusal__` in an annotation: through `Annotated`, a union and a collection's items."""
+def _refusing_types(annotation: object, hook: str = "__kremy_refusal__") -> list[Any]:
+    """The classes with a hook (`__kremy_refusal__`) in an annotation: through `Annotated`, a union and a collection's items."""
     if isinstance(annotation, type):
-        return [annotation] if hasattr(annotation, "__kremy_refusal__") else []
+        return [annotation] if hasattr(annotation, hook) else []
     if get_origin(annotation) is Annotated:
-        return _refusing_types(get_args(annotation)[0])
-    return [found for member in get_args(annotation) for found in _refusing_types(member)]
+        return _refusing_types(get_args(annotation)[0], hook)
+    return [found for member in get_args(annotation) for found in _refusing_types(member, hook)]
 
 
 def _reason_after_verdict(reason: str) -> str:

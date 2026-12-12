@@ -124,3 +124,65 @@ def test_links_and_cursor_codes_are_stripped_too(monkeypatch: pytest.MonkeyPatch
 def test_echo_takes_no_file() -> None:
     with pytest.raises(TypeError):
         echo("x", file = io.StringIO())  # type: ignore[call-arg]
+
+
+# ── markup ───────────────────────────────────────────────────────────────────
+
+def _run_echo_with_markup(message: str, *, terminal: bool, **options: object) -> tuple[int, str, str]:
+    def work() -> None:
+        echo(message, markup = True, **options)                 # type: ignore[arg-type]
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = terminal)
+    return result.exit_code, result.stdout, result.stderr
+
+
+def test_markup_is_colour_on_a_terminal_and_plain_in_a_pipe() -> None:
+    assert _run_echo_with_markup("[bold green]done[/] 3 files", terminal = True) == (0, "\x1b[1;32mdone\x1b[0m 3 files\n", "")
+    assert _run_echo_with_markup("[bold green]done[/] 3 files", terminal = False) == (0, "done 3 files\n", "")
+
+
+def test_color_chooses_for_markup_as_for_escape_sequences() -> None:
+    assert _run_echo_with_markup("[red]x[/]", terminal = False, color = True) == (0, "\x1b[31mx\x1b[0m\n", "")
+    assert _run_echo_with_markup("[red]x[/]", terminal = True, color = False) == (0, "x\n", "")
+
+
+def test_without_markup_brackets_are_printed_as_they_are() -> None:
+    def work() -> None:
+        echo("[bold green]done[/] [draft].txt")
+
+    for terminal in (False, True):
+        assert Runner(Main(work), program = "app").invoke([], terminal = terminal).stdout == (
+            "[bold green]done[/] [draft].txt\n"
+            )
+
+
+def test_a_backslash_writes_a_bracket_that_is_no_tag_and_an_emoji_code_is_left_alone() -> None:
+    assert _run_echo_with_markup("\\[draft].txt :smile:", terminal = True) == (0, "[draft].txt :smile:\n", "")
+
+
+def test_markup_on_stderr_and_with_a_level(capsys: pytest.CaptureFixture[str]) -> None:
+    echo("[red]failed[/]", err = True, markup = True)
+    assert capsys.readouterr() == ("", "failed\n")
+
+
+def test_a_closing_tag_that_matches_nothing_raises_naming_it() -> None:
+    from rich.errors import MarkupError
+
+    with pytest.raises(MarkupError, match = r"closing tag '\[/oops\]' at position 0 doesn't match any open tag"):
+        echo("[/oops]", markup = True)
+
+
+def test_markup_that_is_no_bool_is_enforced_s_to_refuse() -> None:
+    with pytest.raises(InvalidDataError, match = "markup"):
+        echo("x", markup = "yes")                               # type: ignore[arg-type]
+
+
+def test_without_the_log_s_module_loaded_nothing_is_logged(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    monkeypatch.delitem(sys.modules, "kremy._main_flags.log", raising = False)
+    echo("printed only")
+    echo("dropped", log_only = True)
+    assert capsys.readouterr() == ("printed only\n", "")
+    assert "kremy._main_flags.log" not in sys.modules

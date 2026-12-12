@@ -5,6 +5,79 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.6.0] - 2024-06-14
+
+### Added
+
+- **`kremy.testing.plugin_runner(App, [Plugin, ...])`**: a `Runner` for an app with those plugins added as their entry
+  points would add them, with nothing installed, so a plugin's own tests need no packaging. Each is checked exactly as an
+  installed plugin is. A plugin is given as its class, a factory, or `(name, plugin)`; `version`, `verbosity`, `depth`,
+  `program` and `strict` are passed on.
+- **`Runner.broken_plugs`**: the plugins the app disabled, each a `kremy.testing.Broken` with the word it would be typed as, its
+  distribution and its reason, so a test can assert that a plugin loads (`runner.broken_plugs == ()`) or why it doesn't.
+- **`Runner(cli, strict = True)`**: what each command returns is checked against its return annotation by enforced,
+  after the call (a generator's items as they are printed, an `async` command's result once awaited); a value that
+  doesn't fit makes `invoke` raise `InvalidDataError`, so the test fails. Off by default; only a run in the runner is
+  checked, never an app run from a terminal.
+
+- **`__post_init__` on the app, a group or a plugin is supported**, with `self.kremy` already given: kremy makes each
+  object along a command's path in two steps (created, then `self.kremy` attached, then initialised), so the dataclass
+  hook reaches the app and the group above. It runs as soon as the object's flags are set, the app first, before the
+  object is entered; a `UsageError` raised in it is a command-line mistake (exit 2), `Fail` the app's (exit 1). An
+  object made outside a run is a plain dataclass, as before.
+
+- **`Main(..., log = True)` and `run(..., log = True)`: `--log PATH`**, kremy's, listed with the global flags. A run with it
+  appends to the file (made with its folders the first time, never cleared) what `echo` prints (stdout at `INFO`,
+  stderr at `ERROR`, a verbose message at `INFO`, colour codes and markup stripped), the command's errors and
+  tracebacks, and the log records that reach the root logger. `print` and a command's result are never logged: they are
+  its output. kremy changes no logger's level and puts no handler on the root, so the app's own logging (`basicConfig`,
+  `dictConfig`, Python's last resort) works as without it. The file is written through a buffer (flushed within a
+  second, at once from `ERROR` up, and when the run ends). A folder typed as the log, or a file that can't be made or
+  opened, is refused with the line's other value problems, before the command runs; a log that can't be written during
+  the run is ignored, never stopping the app. Runs in threads at the same time each write their own log; `async`
+  commands and the app's own threads are logged too.
+- **`kremy.log`**: `file()` (the run's log path, `""` without one), `set_level` (the least level the file keeps), `set_stderr_level` (`ERROR` unless set), `set_format`,
+  and `logger`, whose records go to the log only.
+- **`echo(..., markup = True)`**: the message is read as rich markup (`[bold green]done[/]`): coloured on a terminal, plain in a
+  pipe or a log (`color` chooses). Off by default, so brackets are printed as they are and `echo` imports no rich.
+- **`echo(..., log_only = True)`**: logged and not printed, by its verbosity level as any message. `progress` and
+  `status` log a line when they start and when they end, never their redraws.
+- **`plugin_runner(..., log = ...)`**, as `Main`'s.
+- **`kremy.display`**: tools for the person at the terminal, rich imported only when one is used. `progress(items, label)`
+  loops over an iterable with a progress bar, and `status(message)` is a spinner for a block; both draw on the standard
+  error, so stdout stays data, and only when that is a terminal (nothing in a pipe or a log; the work goes on).
+  `TableOut(rows, columns)` is a table a command returns: drawn on a terminal, a header and tab-separated rows anywhere
+  else. Rows are lists, or dicts (the columns then default to every key the rows have). A cell with `[brackets]` is
+  shown as written, and a cell that is a list or has no text of its own is refused with the fix.
+- **`kremy.models.FileOrStdout`**: the twin of `FileOrStdin`: a file to write, or `-` for the standard output
+  (`write_text`, `write_bytes` and `open` write there, and `with path.open("w")` leaves it open; its folder must exist, and `encoding`, `errors` and `newline` are refused for `-`).
+- **`JsonIn[T]`**, exported from `kremy` beside `JsonOut`: JSON text typed on a command line, read as a `T` and held in
+  `.value` (a `dict[str, str]` with no `T`; `JsonIn[dict[str, int]]`, `JsonIn[list[int]]`, `JsonIn[object]`, any type
+  JSON can hold). The pair of `JsonOut`: what one prints, the other reads back. Text that isn't JSON says where it breaks
+  (`line 1, column 2`) and how to write it; JSON of another shape than `T` is refused with the place (`$["memory"]`) and
+  what was found there, with how to write it when the mistake is only the quotes (`write it in quotes: "7"`), every wrong value
+  listed up to five and then `and N more` (on a terminal each place bold, each value found red, the number left out red); a key written twice, `NaN` and `Infinity` are refused. A `TextTransform` underneath: a flag or a
+  positional, a default, and `JsonIn[T](text)` from code (a `ValueError` with the reason).
+- **`IpAddress` and `HostPort`** in `kremy.models`, enforced 0.4.0's two new data types, worded by kremy: an IPv4 or IPv6
+  address held as its canonical text (`::0001` is `::1`, with `version` and `is_private`), and a `host:port` endpoint
+  (`db.local:5432`, `[::1]:5432`) with its `host` and `port`; a network, a scope or a missing port is refused with the
+  reason. Every data type of enforced is wrapped again.
+
+### Changed
+
+- **Needs `enforced>=0.4.0`** (was 0.3.2), for the two types above. With it, `str()` of a model made from a number
+  prints its value (`f"serving on {port}"` is `serving on 8080`, where it printed `Port(8080)`): enforced's change, which
+  an app's output follows.
+
+### Fixed
+
+- **An `async` command (or an app with an async context manager) called where an event loop runs already** (an async
+  test, a notebook, an async program) failed with `RuntimeError: asyncio.run() cannot be called from a running event
+  loop`. It now runs in a thread of its own, with its own loop and a copy of the caller's context (the verbosity level,
+  the runner's strict mode), and the caller gets the same output and exit code as with no loop running. The caller's
+  loop waits meanwhile, so the command must not await something only that loop runs.
+- A plugin whose distribution is unknown is listed under Plugins in the help, not under Commands.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

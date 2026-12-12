@@ -248,7 +248,8 @@ class AppSpec:
         private (frozenset[str]): Its private methods' names.
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): Its own layer.
-        plugins (dict[str, str]): The distribution of each command or group that is a plugin, by name.
+        plugins (dict[str, str]): The distribution of each command or group that is a plugin, by name (its entry
+            point's name when the distribution is unknown).
         plugin_versions (dict[str, str]): What `--version` prints on a plugin's path (`mycli-cache 0.4.1`), by its
             command's name; only for a plugin whose distribution has a version.
         broken (tuple[BrokenPlugin, ...]): The plugins that were disabled, each with its reason.

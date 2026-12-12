@@ -2,13 +2,13 @@
 Types for what a command line types, each worded by the help and refused with its reason.
 
 Paths, checked when the word is read and held as a `pathlib.Path` (what is made from one, `path.parent`, is a plain
-`Path`): `File`, `ExistingFile`, `NewFile`, `FileOrStdin`, `Executable`, `Dir` (existing or not; the command
+`Path`): `File`, `ExistingFile`, `NewFile`, `FileOrStdin`, `FileOrStdout`, `Executable`, `Dir` (existing or not; the command
 makes it), `ExistingDir`, `Pipe` and `Sock` (not on Windows: an app taking one is refused there). Values read from
 text, the command reading `.value`: `DataSize` (`10MB`, held as bytes), `Regex` (held compiled). Text kept as typed:
 `Glob`.
 
-enforced's data types, worded by kremy: `Email`, `Port`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, and the checked
-numbers and text (`PositiveInt`, `Probability`, `NonEmptyStr`, ...).
+enforced's data types, worded by kremy: `Email`, `Port`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`,
+and the checked numbers and text (`PositiveInt`, `Probability`, `NonEmptyStr`, ...).
 
     >>> from kremy.models import DataSize, Dir, ExistingFile
     >>> def backup(source: ExistingFile, *, to: Dir, limit: DataSize | None = None) -> str: ...
@@ -18,7 +18,7 @@ from decimal import Decimal
 from enforced import TypeModel, data_types as _enforced
 from pathlib import Path, PurePath
 from types import TracebackType
-from typing import IO, Annotated, Any, ClassVar, Final, Self
+from typing import IO, Annotated, Any, BinaryIO, ClassVar, Final, Literal, Self, TextIO, overload
 import fnmatch
 import os
 import re
@@ -28,13 +28,13 @@ import sys
 
 __all__ = [
     # paths
-    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "NewFile", "Pipe", "Sock",
+    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "FileOrStdout", "NewFile", "Pipe", "Sock",
     # values read from text
     "DataSize", "Glob", "Regex",
     # enforced's, worded by kremy
-    "AlphabeticStr", "AlphanumericStr", "AwareDatetime", "Email", "NegativeFloat", "NegativeInt", "NonEmptyStr",
-    "NonNegativeFloat", "NonNegativeInt", "Number", "NumericalStr", "Percentage", "PhoneNumber", "Port",
-    "PositiveFloat", "PositiveInt", "Probability", "SecretStr", "Slug", "Url",
+    "AlphabeticStr", "AlphanumericStr", "AwareDatetime", "Email", "HostPort", "IpAddress", "NegativeFloat",
+    "NegativeInt", "NonEmptyStr", "NonNegativeFloat", "NonNegativeInt", "Number", "NumericalStr", "Percentage",
+    "PhoneNumber", "Port", "PositiveFloat", "PositiveInt", "Probability", "SecretStr", "Slug", "Url",
     # wording a type of your own
     "Worded", "Words",
     ]
@@ -138,8 +138,19 @@ class NewFile(_CheckedPath):
         return None
 
 
-class _Borrowed:
-    """The standard input lent to a `with` block: everything the stream does, but closing it leaves it open."""
+#* The modes `open` takes, as typeshed types the builtin's: text gives a `TextIO`, binary a `BinaryIO`.
+_TextMode = Literal[
+    "r", "w", "a", "x", "rt", "wt", "at", "xt", "tr", "tw", "ta", "tx",
+    "r+", "w+", "a+", "x+", "r+t", "w+t", "a+t", "x+t", "rt+", "wt+", "at+", "xt+",
+    ]
+_BinaryMode = Literal[
+    "rb", "wb", "ab", "xb", "br", "bw", "ba", "bx",
+    "r+b", "w+b", "a+b", "x+b", "rb+", "wb+", "ab+", "xb+",
+    ]
+
+
+class _StreamProxy:
+    """A standard stream lent to a `with` block: everything the stream does, but closing it leaves it open."""
     __slots__ = ("_stream",)
 
     def __init__(self, stream: IO[Any]) -> None:
@@ -194,13 +205,96 @@ class FileOrStdin(_CheckedPath):
             return buffer.read() if buffer is not None else sys.stdin.read().encode()
         return super().read_bytes()
 
+    @overload
+    def open(self, mode: _TextMode = "r", *args: Any, **kwargs: Any) -> TextIO: ...
+    @overload
+    def open(self, mode: _BinaryMode, *args: Any, **kwargs: Any) -> BinaryIO: ...
+    @overload
+    def open(self, mode: str, *args: Any, **kwargs: Any) -> IO[Any]: ...
+
     def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
         if not self.is_stdin:
             return super().open(mode, *args, **kwargs)
         if any(letter in mode for letter in "wax+"):
             raise ValueError(f"- is the standard input, which is only read: open it with mode 'r' or 'rb', not {mode!r}")
         stream = getattr(sys.stdin, "buffer", sys.stdin) if "b" in mode else sys.stdin
-        return _Borrowed(stream)
+        return _StreamProxy(stream)
+
+
+class FileOrStdout(_CheckedPath):
+    """
+    A file to write, existing or not (its folder must exist), or `-` for the standard output, as many tools take it.
+    `write_text`, `write_bytes` and `open` (to write) write to the standard output for `-`, and `with path.open("w")`
+    leaves it open. The standard output has its encoding and line endings already: `encoding`, `errors` and `newline`
+    are refused for `-`.
+    """
+    words = ("file|-", "a file, or - for the standard output")
+
+    def problem(self) -> str | None:
+        if self.is_stdout:
+            return None
+        if _kind(self) == "a folder":
+            return "it is a folder"
+        parent = Path(self).absolute().parent
+        if _kind(parent) != "a folder":
+            return f"its folder, {parent}, doesn't exist"
+        return None
+
+    @property
+    def is_stdout(self) -> bool:
+        """Whether it is `-`, the standard output."""
+        return str(self) == "-"
+
+    def write_text(self, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> int:
+        if self.is_stdout:
+            _refuse_options_stdout_has_already(encoding = encoding, errors = errors, newline = newline)
+            return sys.stdout.write(data)
+        return super().write_text(data, encoding = encoding, errors = errors, newline = newline)
+
+    def write_bytes(self, data: Any) -> int:
+        if self.is_stdout:
+            buffer = getattr(sys.stdout, "buffer", None)
+            if buffer is None:                              # a stream of text only (a test's): the bytes as text
+                sys.stdout.write(bytes(data).decode("utf-8", errors = "backslashreplace"))
+                return len(bytes(data))
+            sys.stdout.flush()                              # what was printed first comes first
+            return buffer.write(data)
+        return super().write_bytes(data)
+
+    @overload
+    def open(self, mode: _TextMode = "r", *args: Any, **kwargs: Any) -> TextIO: ...
+    @overload
+    def open(self, mode: _BinaryMode, *args: Any, **kwargs: Any) -> BinaryIO: ...
+    @overload
+    def open(self, mode: str, *args: Any, **kwargs: Any) -> IO[Any]: ...
+
+    def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
+        if not self.is_stdout:
+            return super().open(mode, *args, **kwargs)
+        if "x" in mode:
+            raise ValueError(
+                f"- is the standard output, which can't be created: open it with mode 'w' or 'wb', not {mode!r}"
+                )
+        if "r" in mode or "+" in mode:
+            raise ValueError(
+                f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}"
+                )
+        given = dict(zip(("buffering", "encoding", "errors", "newline"), args)) | kwargs     # as `open` takes them
+        _refuse_options_stdout_has_already(**{name: given.get(name) for name in ("encoding", "errors", "newline")})
+        if "b" in mode:
+            sys.stdout.flush()                              # what was printed first comes first
+        stream = getattr(sys.stdout, "buffer", sys.stdout) if "b" in mode else sys.stdout
+        return _StreamProxy(stream)
+
+
+def _refuse_options_stdout_has_already(**options: str | None) -> None:
+    """The standard output is written as it is: an encoding, error handling or newline given for it is refused."""
+    words = {"encoding": "encoding", "errors": "error handling", "newline": "line endings"}
+    given = [words[name] for name, value in options.items() if value is not None]
+    if given:
+        pronoun = "it" if len(given) == 1 else "them"
+        raise ValueError(f"- is the standard output, which has its own {' and '.join(given)}: leave {pronoun} out")
+    return
 
 
 class Executable(_CheckedPath):
@@ -412,6 +506,16 @@ class Email(_enforced.Email):
 class Port(_enforced.Port):
     __doc__ = _enforced.Port.__doc__
     words = ("port", "a port (1-65535)")
+
+
+class IpAddress(_enforced.IpAddress):
+    __doc__ = _enforced.IpAddress.__doc__
+    words = ("ip", "an IP address (10.0.0.1, ::1)")
+
+
+class HostPort(_enforced.HostPort):
+    __doc__ = _enforced.HostPort.__doc__
+    words = ("host:port", "a host and port (db.local:5432)")
 
 
 class Url(_enforced.Url):

@@ -314,6 +314,80 @@ def test_bytes_go_to_the_standard_output_or_the_file(monkeypatch: pytest.MonkeyP
     assert written.getvalue() == "text"
 
 
+def test_bytes_come_after_the_text_printed_before_them(tmp_path: Path) -> None:
+    script = tmp_path / "order.py"
+    script.write_text(
+        "from kremy import run\n"
+        "from kremy.models import FileOrStdout\n"
+        "def save(target: FileOrStdout) -> str:\n"
+        "    print('header')\n"
+        "    target.write_bytes(b'BYTES\\n')\n"
+        "    with target.open('wb') as stream:\n"
+        "        stream.write(b'MORE\\n')\n"
+        "    return 'footer'\n"
+        "run(save)\n"
+        )
+    done = subprocess.run([sys.executable, str(script), "-"], capture_output = True, timeout = 60)
+    assert (done.returncode, done.stdout.replace(b"\r\n", b"\n")) == (0, b"header\nBYTES\nMORE\nfooter\n")
+
+
+def test_a_file_in_a_folder_that_is_not_there_is_refused_with_its_folder() -> None:
+    assert _refusal(FileOrStdout, "no/x.txt") == (
+        f'error: --value: "no/x.txt" is not a file, or - for the standard output: its folder, {Path.cwd() / "no"}, '
+        "doesn't exist"
+        )
+
+
+def test_encoding_errors_and_newline_are_refused_for_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    stdout = FileOrStdout("-")
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
+        stdout.write_text("x", encoding = "utf-16")
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own error handling and line endings: leave them out$"):
+        stdout.open("w", errors = "strict", newline = "\r\n")
+    assert FileOrStdout("a.txt").write_text("x", encoding = "utf-16") == 1       # a file takes them
+
+
+def test_a_file_is_never_opened_to_create_exclusively_on_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    with pytest.raises(ValueError, match = "which can't be created: open it with mode 'w' or 'wb', not 'x'"):
+        FileOrStdout("-").open("x")
+
+
+def test_an_encoding_given_by_position_is_refused_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
+        FileOrStdout("-").open("w", -1, "utf-16")
+
+
+def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    written = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", written)
+    assert FileOrStdout("-").write_bytes("é".encode()) == 2
+    assert FileOrStdout("-").write_bytes(b"\xff\xfe") == 2
+    assert written.getvalue() == "é\\xff\\xfe"
+    assert FileOrStdout("-").write_bytes(memoryview(b"abcd").cast("H")) == 4       # bytes, not items
+
+
+def test_open_to_write_bytes_lends_the_byte_buffer_after_the_text_printed_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding = "utf-8", write_through = False))
+    print("text", end = "")
+    with FileOrStdout("-").open("wb") as stream:
+        stream.write(b"BYTES")
+    assert raw.getvalue() == b"textBYTES"
+
+
 def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     import io
 

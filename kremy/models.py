@@ -205,13 +205,22 @@ class FileOrStdin(_CheckedPath):
 
 class FileOrStdout(_CheckedPath):
     """
-    A file to write, existing or not, or `-` for the standard output, as many tools take it. `write_text`,
-    `write_bytes` and `open` (to write) write to the standard output for `-`, and `with path.open("w")` leaves it open.
+    A file to write, existing or not (its folder must exist), or `-` for the standard output, as many tools take it.
+    `write_text`, `write_bytes` and `open` (to write) write to the standard output for `-`, and `with path.open("w")`
+    leaves it open. The standard output has its encoding and line endings already: `encoding`, `errors` and `newline`
+    are refused for `-`.
     """
     words = ("file|-", "a file, or - for the standard output")
 
     def problem(self) -> str | None:
-        return "it is a folder" if not self.is_stdout and _kind(self) == "a folder" else None
+        if self.is_stdout:
+            return None
+        if _kind(self) == "a folder":
+            return "it is a folder"
+        parent = Path(self).absolute().parent
+        if _kind(parent) != "a folder":
+            return f"its folder, {parent}, doesn't exist"
+        return None
 
     @property
     def is_stdout(self) -> bool:
@@ -220,22 +229,46 @@ class FileOrStdout(_CheckedPath):
 
     def write_text(self, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> int:
         if self.is_stdout:
+            _refuse_stream_options(encoding = encoding, errors = errors, newline = newline)
             return sys.stdout.write(data)
         return super().write_text(data, encoding = encoding, errors = errors, newline = newline)
 
     def write_bytes(self, data: Any) -> int:
         if self.is_stdout:
             buffer = getattr(sys.stdout, "buffer", None)
-            return buffer.write(data) if buffer is not None else sys.stdout.write(bytes(data).decode())
+            if buffer is None:                              # a stream of text only (a test's): the bytes as text
+                sys.stdout.write(bytes(data).decode("utf-8", errors = "backslashreplace"))
+                return len(bytes(data))
+            sys.stdout.flush()                              # what was printed first comes first
+            return buffer.write(data)
         return super().write_bytes(data)
 
     def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
         if not self.is_stdout:
             return super().open(mode, *args, **kwargs)
+        if "x" in mode:
+            raise ValueError(
+                f"- is the standard output, which can't be created: open it with mode 'w' or 'wb', not {mode!r}"
+                )
         if "r" in mode or "+" in mode:
-            raise ValueError(f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}")
+            raise ValueError(
+                f"- is the standard output, which is only written: open it with mode 'w' or 'wb', not {mode!r}"
+                )
+        given = dict(zip(("buffering", "encoding", "errors", "newline"), args)) | kwargs     # as `open` takes them
+        _refuse_stream_options(**{name: given.get(name) for name in ("encoding", "errors", "newline")})
+        if "b" in mode:
+            sys.stdout.flush()                              # what was printed first comes first
         stream = getattr(sys.stdout, "buffer", sys.stdout) if "b" in mode else sys.stdout
         return _Borrowed(stream)
+
+
+def _refuse_stream_options(**options: str | None) -> None:
+    """The standard output is written as it is: an encoding, error handling or newline given for it is refused."""
+    words = {"encoding": "encoding", "errors": "error handling", "newline": "line endings"}
+    given = [words[name] for name, value in options.items() if value is not None]
+    if given:
+        pronoun = "it" if len(given) == 1 else "them"
+        raise ValueError(f"- is the standard output, which has its own {' and '.join(given)}: leave {pronoun} out")
 
 
 class Executable(_CheckedPath):

@@ -12,17 +12,20 @@ rich draws all three and is imported when one is used, never by importing this m
     >>> def servers() -> TableOut:
     ...     return TableOut([["web", 3], ["db", 1]], columns = ["name", "count"])
 """
-from ._spec import KremyDefinitionError
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from ._spec import KremyDefinitionError, describe_object
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from enforced import validate
+from types import GeneratorType
+from typing import Any, cast
 import sys
+import threading
 
 
 __all__ = ["TableOut", "progress", "status"]
 
 
-type _Row = Mapping[str, object] | Sequence[object]
+type _Row = Mapping[str, object] | list[object] | tuple[object, ...]
 
 
 def _stream_is_a_terminal(stream: object) -> bool:
@@ -31,11 +34,94 @@ def _stream_is_a_terminal(stream: object) -> bool:
     return bool(callable(isatty) and isatty())
 
 
+#* One console on the standard error for everything drawn there, so a `status` inside a `progress` loop nest as rich
+#* nests live displays on one console; it is made by the first and dropped when the last is done.
+_SHARED_LOCK = threading.Lock()
+_shared_console: Any = None
+_console_users = 0
+
+
+def _take_console() -> Any:
+    """The console on the standard error that every live display shares; give it back with `_give_back_console`."""
+    global _shared_console, _console_users
+    with _SHARED_LOCK:
+        if _shared_console is None:
+            from rich.console import Console
+            _shared_console = Console(stderr = True)
+        _console_users += 1
+        return _shared_console
+
+
+def _give_back_console() -> None:
+    global _shared_console, _console_users
+    with _SHARED_LOCK:
+        _console_users -= 1
+        if _console_users == 0:
+            _shared_console = None
+    return
+
+
+class _Progress[T]:
+    """
+    The items of an iterable, with a progress bar drawn while they are taken. It starts at the first item, advances as
+    each is finished, and stops (leaving the bar as it is) when the items run out, when `close` is called, or when it is
+    dropped, so a loop left early doesn't leave the bar drawing. rich is not asked to take over what the command prints.
+    """
+
+    def __init__(self, items: Iterable[T], label: str) -> None:
+        self._closed = False                                # first, so that `__del__` is safe if the rest raises
+        self._close_lock = threading.Lock()
+        self._bar: Any = None
+        self._task: Any = None
+        self._label = label
+        self._items = iter(items)
+        self._total = len(items) if hasattr(items, "__len__") else None      # pyright: ignore[reportArgumentType]
+
+    def __iter__(self) -> "_Progress[T]":
+        return self
+
+    def __next__(self) -> T:
+        if self._closed:
+            raise StopIteration
+        if self._bar is None:
+            from rich.progress import Progress
+            console = _take_console()
+            try:
+                bar = Progress(console = console, redirect_stdout = False, redirect_stderr = False)
+                self._task = bar.add_task(self._label, total = self._total)
+            except BaseException:
+                _give_back_console()                        # no bar was made to give it back at `close`
+                raise
+            self._bar = bar
+            self._bar.start()
+        else:
+            self._bar.advance(self._task)
+        try:
+            return next(self._items)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        """Stop drawing: the bar stays as it is. Done once, however often it is called."""
+        with self._close_lock:                              # once, even when two threads close it together
+            if self._closed:
+                return
+            self._closed = True
+        if self._bar is not None:
+            self._bar.stop()
+            _give_back_console()
+        return
+
+    def __del__(self) -> None:
+        self.close()
+
+
 @validate
 def progress[T](items: Iterable[T], label: str = "") -> Iterator[T]:
     """
     The items of an iterable as they are taken, with a progress bar drawn on the standard error when that is a terminal
-    (the bar knows the total when the iterable has a length).
+    (the bar knows the total when the iterable has a length). What the loop prints goes where it always went.
 
         >>> for name in progress(["a", "b", "c"], label = "Copying"):
         ...     pass
@@ -49,11 +135,7 @@ def progress[T](items: Iterable[T], label: str = "") -> Iterator[T]:
             called.
     """
     if _stream_is_a_terminal(sys.stderr):
-        from rich.console import Console
-        from rich.progress import track
-        return iter(
-            track(items, description = label, console = Console(stderr = True))
-            )
+        return _Progress(items, label)
     else:
         return iter(items)
 
@@ -63,7 +145,7 @@ def progress[T](items: Iterable[T], label: str = "") -> Iterator[T]:
 def status(message: str) -> Generator[None]:
     """
     A spinner beside a message on the standard error while a block runs, when that is a terminal; nothing is drawn
-    in a pipe or a log.
+    in a pipe or a log. What the block prints goes where it always went.
 
         >>> with status("Deploying..."):
         ...     pass
@@ -78,38 +160,62 @@ def status(message: str) -> Generator[None]:
         yield
         return
     else:
-        from rich.console import Console
-        with Console(stderr = True).status(message):
-            yield
+        from rich.live import Live
+        from rich.spinner import Spinner
+
+        console = _take_console()
+        try:
+            with Live(
+                Spinner("dots", text = message),
+                console = console,
+                transient = True,
+                redirect_stdout = False,
+                redirect_stderr = False,
+                ):
+                yield
+        finally:
+            _give_back_console()
 
 
 class TableOut:
     """
-    A table as a command's result. Rows are lists of cells, or dicts (the columns then default to the first row's keys,
-    and a cell a row lacks is empty); `columns` names them.
+    A table as a command's result. Rows are lists of cells, or dicts (the columns then default to every key the rows
+    have, in the order they first appear, and a cell a row lacks is empty); `columns` names them.
 
         >>> def servers() -> TableOut:
         ...     return TableOut([["web", 3], ["db", 1]], columns = ["name", "count"])
 
     On a terminal a table is drawn; anywhere else it is a header and a line a row, cells separated by tabs (a tab or a
-    new line inside a cell becomes a space). A cell prints as a result does: `None` empty, a duration as `1m30s`.
+    new line inside a cell becomes a space). A cell prints as a result does: `None` empty, a duration as `1m30s`, and
+    text as it is, even with `[brackets]`. One table is the whole result: a list or a generator of them is refused.
 
     Args:
-        rows (list[Mapping[str, object] | Sequence[object]] | tuple[...]): The rows.
-        columns (Sequence[str] | None): The column names; needed unless the rows are dicts.
+        rows (list[Mapping[str, object] | list[object] | tuple[object, ...]] | tuple[...]): The rows.
+        columns (list[str] | tuple[str, ...] | None): The column names; needed unless the rows are dicts.
 
     Raises:
-        KremyDefinitionError: A row with more or fewer cells than there are columns, or no columns to name them.
+        KremyDefinitionError: A row with more or fewer cells than there are columns, no columns to name list rows, a
+            column that is the key of no row, or a cell that has no text of its own (a list, an object printed as its
+            repr), each with the fix.
     """
     __slots__ = ("_columns", "_rows")
 
     @validate(deep = True, convert = False)
-    def __init__(self, rows: list[_Row] | tuple[_Row, ...], columns: Sequence[str] | None = None) -> None:
+    def __init__(
+        self,
+        rows: list[_Row] | tuple[_Row, ...],
+        columns: list[str] | tuple[str, ...] | None = None,
+        ) -> None:
+        keys = list(dict.fromkeys(key for row in rows if isinstance(row, Mapping) for key in row))
         if columns is None:
-            first = rows[0] if rows else None
-            if first is not None and not isinstance(first, Mapping):
+            if any(not isinstance(row, Mapping) for row in rows):
                 raise KremyDefinitionError("TableOut needs the names of its columns: TableOut(rows, columns = [...])")
-            columns = list(first) if first is not None else []
+            columns = keys
+        elif keys and (unknown := [name for name in columns if name not in keys]):
+            raise KremyDefinitionError(
+                f'TableOut column "{unknown[0]}" is the key of no row (the rows have {", ".join(keys)}): '
+                "write the name of a key"
+                )
         names = tuple(columns)
         made: list[tuple[str, ...]] = []
         for number, row in enumerate(rows, start = 1):
@@ -122,7 +228,7 @@ class TableOut:
                     )
             else:
                 cells = list(row)
-            made.append(tuple(_one_line(_cell(cell)) for cell in cells))
+            made.append(tuple(_one_line(_cell(cell, number, name)) for cell, name in zip(cells, names)))
         self._columns: tuple[str, ...] = tuple(_one_line(name) for name in names)
         self._rows: tuple[tuple[str, ...], ...] = tuple(made)
         return
@@ -136,7 +242,9 @@ class TableOut:
         return f"TableOut({list(self._rows)!r}, columns = {list(self._columns)!r})"
 
     def __kremy_print__(self) -> None:
-        """Print it as a result: a table on a terminal, tab-separated text anywhere else."""
+        """Print it as a result: a table on a terminal, tab-separated text anywhere else, nothing for no columns."""
+        if not self._columns:
+            return
         if _stream_is_a_terminal(sys.stdout):
             self._printer()
         else:
@@ -146,17 +254,23 @@ class TableOut:
     def _printer(self) -> None:
         from rich.console import Console
         from rich.table import Table
+        from rich.text import Text
 
-        table = Table(*self._columns)
+        #* `Text`, so a cell with `[brackets]` is shown as it is and never read as rich's markup.
+        table = Table()
+        for name in self._columns:
+            table.add_column(Text(name))
         for row in self._rows:
-            table.add_row(*row)
+            table.add_row(*(Text(cell) for cell in row))
         Console().print(table)
-
         return
 
 
-def _cell(value: object) -> str:
-    """A cell as the text of a result: `None` is empty, what kremy words (a duration, a date) as it words it."""
+def _cell(value: object, row: int, column: str) -> str:
+    """
+    A cell as the text of a result: `None` is empty, what kremy words (a duration, a date) as it words it. A collection,
+    or an object whose text would be its repr, is refused as a result is, naming where it is.
+    """
     if value is None:
         return ""
     if isinstance(value, str):
@@ -164,7 +278,15 @@ def _cell(value: object) -> str:
 
     from ._printing.returns import WORDED
     from ._printing.wording import value_wording_maker
-    return value_wording_maker(value) if isinstance(value, WORDED) else str(value)
+    if isinstance(value, WORDED):
+        return value_wording_maker(value)
+    is_collection = isinstance(value, (list, tuple, set, frozenset, dict, GeneratorType))
+    if is_collection or type(value).__str__ is object.__str__:
+        raise KremyDefinitionError(
+            f'TableOut row {row}, column "{column}" holds {describe_object(cast(object, value))}, '
+            "which has no one text: write it as text first (a str, or a join of its items)"
+            )
+    return str(value)
 
 
 def _one_line(text: str) -> str:

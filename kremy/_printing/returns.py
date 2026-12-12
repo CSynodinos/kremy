@@ -109,7 +109,7 @@ def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Li
         return _evaluate_return_annotation(origin, item = item)
     if not isinstance(annotation, type):
         return None
-    if annotation in _ITEMS or _is_iterable_abc(annotation):
+    if annotation in _ITEMS or _is_iterable_abc(annotation) or (item and hasattr(annotation, "__kremy_print__")):
         return "nested" if item else None
     if issubclass(annotation, WORDED) or annotation.__str__ is not object.__str__:
         return None
@@ -138,8 +138,8 @@ def print_result(result: object, target: Callable[..., object]) -> None:
     if isinstance(result, str):
         print(result)
         return
-    if (print_itself := getattr(result, "__kremy_print__", None)) is not None:
-        print_itself()                                  # a result that draws itself (`kremy.display.TableOut`)
+    if (print_itself := getattr(type(result), "__kremy_print__", None)) is not None:
+        print_itself(result)                            # a result that draws itself (`kremy.display.TableOut`)
         return
     from .wording import printed_lines
 

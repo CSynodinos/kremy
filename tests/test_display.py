@@ -4,6 +4,7 @@ terminal and tab-separated text anywhere else.
 """
 from collections.abc import Iterator
 from datetime import timedelta
+from decimal import Decimal
 import subprocess
 import sys
 
@@ -39,9 +40,13 @@ def test_a_table_on_a_terminal_is_drawn() -> None:
         )
 
 
-def test_dicts_name_their_columns_and_a_missing_key_is_an_empty_cell() -> None:
+def test_dicts_name_their_columns_from_every_key_and_a_missing_key_is_an_empty_cell() -> None:
     table = TableOut([{"name": "web", "count": 3}, {"name": "db"}, {"count": 2, "name": "cache", "extra": 1}])
-    assert str(table) == "name\tcount\nweb\t3\ndb\t\ncache\t2"
+    assert str(table) == "name\tcount\textra\nweb\t3\t\ndb\t\t\ncache\t2\t1"
+
+
+def test_an_empty_first_dict_loses_nothing() -> None:
+    assert str(TableOut([{}, {"a": 1}])) == "a\n\n1"
 
 
 def test_columns_given_choose_which_keys_of_a_dict_are_shown() -> None:
@@ -49,8 +54,10 @@ def test_columns_given_choose_which_keys_of_a_dict_are_shown() -> None:
 
 
 def test_a_cell_is_worded_as_a_result_is() -> None:
-    table = TableOut([["a", None, timedelta(seconds = 90), True, 1.5]], columns = ["a", "b", "c", "d", "e"])
-    assert str(table) == "a\tb\tc\td\te\na\t\t1m30s\tTrue\t1.5"
+    table = TableOut(
+        [["a", None, timedelta(seconds = 90), True, 1.5, Decimal("1.50")]], columns = ["a", "b", "c", "d", "e", "f"],
+        )
+    assert str(table) == "a\tb\tc\td\te\tf\na\t\t1m30s\tTrue\t1.5\t1.50"
 
 
 def test_a_tab_or_a_line_break_in_a_cell_becomes_a_space() -> None:
@@ -65,7 +72,7 @@ def test_a_table_with_no_rows_is_its_header_and_with_nothing_is_empty() -> None:
         return TableOut([])
 
     result = Runner(Main(nothing), program = "app").invoke([])
-    assert (result.exit_code, result.stdout) == (0, "\n")
+    assert (result.exit_code, result.stdout) == (0, "")
 
 
 def test_a_row_of_another_length_is_refused_with_the_fix() -> None:
@@ -108,6 +115,86 @@ def test_a_table_in_a_class_app_command() -> None:
     assert Runner(Main(Shop), program = "app").invoke("stock").stdout == "item\tleft\napple\t3\n"
 
 
+def test_a_cell_with_brackets_is_shown_as_it_is() -> None:
+    def brackets() -> TableOut:
+        return TableOut([["[draft].txt", "[bold]x[/bold]", "[/oops]"]], columns = ["a", "b", "c"])
+
+    result = Runner(Main(brackets), program = "app").invoke([], terminal = True)
+    assert result.exit_code == 0, result.stderr
+    assert "[draft].txt" in plain_text(result.stdout)
+    assert "[bold]x[/bold]" in plain_text(result.stdout)
+    assert "[/oops]" in plain_text(result.stdout)
+
+
+@pytest.mark.parametrize("arguments", [
+    {"rows": [["a"]], "columns": "name"},
+    {"rows": ["ab", "cd"], "columns": ["x", "y"]},
+    {"rows": [b"ab"], "columns": ["x", "y"]},
+    ])
+def test_text_is_no_row_and_no_list_of_columns(arguments: dict[str, object]) -> None:
+    with pytest.raises(InvalidDataError, match = "rows|columns"):
+        TableOut(**arguments)                                   # type: ignore[arg-type]
+
+
+def test_a_column_that_no_row_has_is_refused_with_the_keys_there_are() -> None:
+    with pytest.raises(KremyDefinitionError) as refused:
+        TableOut([{"name": "web"}, {"count": 3}], columns = ["nmae"])
+    assert str(refused.value) == (
+        'TableOut column "nmae" is the key of no row (the rows have name, count): write the name of a key'
+        )
+
+
+@pytest.mark.parametrize(("cell", "what"), [
+    ([1, 2], "an object of type list"),
+    ({"a": 1}, "an object of type dict"),
+    (object(), "an object of type object"),
+    ])
+def test_a_cell_with_no_one_text_is_refused_as_a_result_is(cell: object, what: str) -> None:
+    with pytest.raises(KremyDefinitionError) as refused:
+        TableOut([["a", cell]], columns = ["x", "y"])
+    assert str(refused.value) == (
+        f'TableOut row 1, column "y" holds {what}, which has no one text: '
+        "write it as text first (a str, or a join of its items)"
+        )
+
+
+def test_a_list_of_tables_is_refused_where_the_app_is_built() -> None:
+    def tables() -> list[TableOut]: ...
+
+    with pytest.raises(KremyDefinitionError) as refused:
+        Main(tables)
+    assert str(refused.value) == (
+        "tables returns list[kremy.display.TableOut]: each item is printed on a line of its own, and an item that is "
+        "itself a collection is no line. Format each item as a str, or return JsonOut(item) for each to print it as JSON"
+        )
+
+
+def test_a_list_of_tables_returned_is_refused_too() -> None:
+    def tables():                                               # type: ignore[no-untyped-def]  # pyright: ignore
+        return [TableOut([["x"]], columns = ["c"])]
+
+    result = Runner(Main(tables), program = "app").invoke([])
+    assert (result.exit_code, result.stderr.splitlines()[0]) == (1, (
+        "KremyDefinitionError: tables returned a list holding an object of type TableOut: each item is printed on a "
+        "line of its own, and an item that is itself a collection is no line. Format each item as a str, or return "
+        "JsonOut(item) for each to print it as JSON"
+        ))
+
+
+def test_a_result_that_answers_every_attribute_is_printed_by_its_text() -> None:
+    class Proxy:
+        def __getattr__(self, name: str) -> int:
+            return 42
+
+        def __str__(self) -> str:
+            return "proxy"
+
+    def proxied() -> Proxy:
+        return Proxy()
+
+    assert Runner(Main(proxied), program = "app").invoke([]).stdout == "proxy\n"
+
+
 # ── progress ─────────────────────────────────────────────────────────────────
 
 def copy() -> list[str]:
@@ -127,6 +214,89 @@ def test_progress_draws_a_bar_on_the_standard_error_of_a_terminal() -> None:
     assert (result.exit_code, plain_text(result.stdout)) == (0, "a\nb\nc\n")
     assert plain_text(result.stderr).splitlines()[-1].startswith("Copying ")
     assert plain_text(result.stderr).rstrip().endswith("100% 0:00:00")
+
+
+def test_what_a_loop_prints_stays_on_the_standard_output_with_a_bar_drawn() -> None:
+    def work() -> None:
+        for name in progress(["a", "b"], label = "Working"):
+            print(f"did {name}")
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    assert (result.exit_code, plain_text(result.stdout)) == (0, "did a\ndid b\n")
+    assert "did" not in plain_text(result.stderr)
+    assert "Working" in plain_text(result.stderr)
+
+
+def test_a_loop_left_early_stops_the_bar_and_later_prints_stay_on_the_standard_output() -> None:
+    def work() -> None:
+        kept = progress(["a", "b", "c"], label = "Working")
+        for _ in kept:
+            break
+        print("after the break")
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    assert (result.exit_code, plain_text(result.stdout)) == (0, "after the break\n")
+    assert "after the break" not in plain_text(result.stderr)
+
+
+def test_a_status_inside_a_progress_loop_keeps_the_bar_and_the_output() -> None:
+    def work() -> None:
+        for name in progress(["a", "b"], label = "Copying"):
+            with status("Checking"):
+                print(f"checked {name}")
+
+    runner = Runner(Main(work), program = "app")
+    result = runner.invoke([], terminal = True)
+    assert (result.exit_code, plain_text(result.stdout)) == (0, "checked a\nchecked b\n")
+    assert plain_text(result.stderr).splitlines()[-1].startswith("Copying ")       # the bar, not overdrawn
+    assert "checked" not in plain_text(result.stderr)
+    after = runner.invoke([])                                   # nothing of the first run is drawn on in a pipe
+    assert (after.exit_code, after.stdout, after.stderr) == (0, "checked a\nchecked b\n", "")
+
+
+def test_items_that_fail_to_start_raise_their_error_and_nothing_else() -> None:
+    class Broken:
+        def __iter__(self) -> Iterator[int]:
+            raise ValueError("no items today")
+
+    def work() -> None:
+        try:
+            progress(Broken())
+        except ValueError as error:
+            print(f"caught {error}")
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "caught no items today\n", "")
+
+
+def test_a_progress_that_is_over_has_no_more_items() -> None:
+    def work() -> None:
+        loop = progress(["a"], label = "Working")
+        print(list(loop), next(loop, "no more"))
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    assert (result.exit_code, result.stdout) == (0, "['a'] no more\n")
+
+
+def test_a_bar_rich_fails_to_make_leaves_the_next_run_drawing_as_usual(monkeypatch: pytest.MonkeyPatch) -> None:
+    import rich.progress
+
+    def work() -> None:
+        try:
+            list(progress(["a"], label = "Working"))
+        except RuntimeError as error:
+            print(f"caught {error}")
+
+    def fail(*arguments: object, **options: object) -> None:
+        raise RuntimeError("no bar")
+
+    runner = Runner(Main(work), program = "app")
+    with monkeypatch.context() as patch:
+        patch.setattr(rich.progress, "Progress", fail)
+        assert runner.invoke([], terminal = True).stdout == "caught no bar\n"
+    result = runner.invoke([], terminal = True)
+    assert (result.exit_code, result.stdout) == (0, "")
+    assert plain_text(result.stderr).splitlines()[-1].startswith("Working ")
 
 
 def test_progress_takes_what_has_no_length() -> None:
@@ -170,6 +340,16 @@ def deploy() -> str:
 def test_status_draws_nothing_in_a_pipe_and_the_block_runs() -> None:
     result = Runner(Main(deploy), program = "app").invoke([])
     assert (result.exit_code, result.stdout, result.stderr) == (0, "deployed\n", "")
+
+
+def test_what_a_status_block_prints_stays_on_the_standard_output() -> None:
+    def work() -> None:
+        with status("Deploying"):
+            print("log line")
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    assert (result.exit_code, plain_text(result.stdout)) == (0, "log line\n")
+    assert "log line" not in plain_text(result.stderr)
 
 
 def test_status_draws_a_spinner_on_the_standard_error_of_a_terminal() -> None:

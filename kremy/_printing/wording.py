@@ -156,8 +156,8 @@ def _is_unordered(value: object) -> bool:
 
 
 def _is_collection(value: object) -> bool:
-    """Whether a value is printed as several lines, or would be (a mapping): never one line of a collection."""
-    return isinstance(value, (*_COLLECTIONS, GeneratorType, dict))
+    """Whether a value is printed as several lines, or would be (a mapping, a table): never one line of a collection."""
+    return isinstance(value, (*_COLLECTIONS, GeneratorType, dict)) or hasattr(type(value), "__kremy_print__")
 
 
 def _line(value: object, label: str, what: str) -> str:

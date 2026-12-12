@@ -6,6 +6,7 @@ colour codes stripped; kremy changes no logger's level; a log that can't be writ
 """
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 import asyncio
 import logging
 import os
@@ -793,7 +794,7 @@ def test_kremy_s_logger_is_set_up_once() -> None:
 def test_the_file_handler_ignores_what_it_can_t_write() -> None:
     from kremy._main_flags.log import _make_quiet_file_handler
 
-    handler = _make_quiet_file_handler(Path("app.log"))
+    handler: Any = _make_quiet_file_handler(Path("app.log"))    # kremy's FileHandler, made at run time
     handler.setFormatter(logging.Formatter("%(message)s"))
     handler.emit(logging.LogRecord("shop", logging.ERROR, __file__, 0, "%d", ("x",), None))  # can't be formatted
     handler.handleError(logging.LogRecord("shop", logging.ERROR, __file__, 0, "x", None, None))

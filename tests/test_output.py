@@ -16,7 +16,7 @@ import sys
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
-from kremy._output.returns import check_return
+from kremy._printing.returns import check_return
 from app_cases import app_with
 
 

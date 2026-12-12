@@ -9,7 +9,7 @@ from .program import program_name, program_word
 from .._values.bind import ValueProblems, bind_parameters, check_layer_defaults
 from .._classes import BaseApp, CommandGroup
 from .._errors import Fail, UsageError
-from .._output.returns import check_return
+from .._printing.returns import check_return
 from .._scan import ScannedCommand, UsageProblem, plugin_on_path, scan_app, scan_commandspec
 from .._main_flags.version import (
     FromDistribution,

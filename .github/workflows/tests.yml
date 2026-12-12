@@ -8,6 +8,7 @@
 #   - pyright on kremy, tests and tools, and the build and its twine check (as publish.sh does before an upload), on
 #     Linux only: neither differs on Windows.
 # Windows blocks a merge like Linux does.
+# When it runs: a pull request to any branch, and a push to main or staging (the branch a change is tried on before main).
 # free-threaded: 3.14t with the GIL off (0.4.1; enforced 0.3.2 supports it), on Linux and Windows: the suite. A step
 # fails the job when the GIL is on: it would then test nothing new.
 # Left out for now: the examples (examples/ isn't in the repository; python examples is run by hand)
@@ -16,7 +17,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
   pull_request:
   workflow_dispatch:
 

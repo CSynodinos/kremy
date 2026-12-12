@@ -18,7 +18,7 @@ from decimal import Decimal
 from enforced import TypeModel, data_types as _enforced
 from pathlib import Path, PurePath
 from types import TracebackType
-from typing import IO, Annotated, Any, ClassVar, Final, Self
+from typing import IO, Annotated, Any, BinaryIO, ClassVar, Final, Literal, Self, TextIO, overload
 import fnmatch
 import os
 import re
@@ -138,7 +138,18 @@ class NewFile(_CheckedPath):
         return None
 
 
-class _Borrowed:
+#* The modes `open` takes, as typeshed types the builtin's: text gives a `TextIO`, binary a `BinaryIO`.
+_TextMode = Literal[
+    "r", "w", "a", "x", "rt", "wt", "at", "xt", "tr", "tw", "ta", "tx",
+    "r+", "w+", "a+", "x+", "r+t", "w+t", "a+t", "x+t", "rt+", "wt+", "at+", "xt+",
+    ]
+_BinaryMode = Literal[
+    "rb", "wb", "ab", "xb", "br", "bw", "ba", "bx",
+    "r+b", "w+b", "a+b", "x+b", "rb+", "wb+", "ab+", "xb+",
+    ]
+
+
+class _StreamProxy:
     """A standard stream lent to a `with` block: everything the stream does, but closing it leaves it open."""
     __slots__ = ("_stream",)
 
@@ -194,13 +205,20 @@ class FileOrStdin(_CheckedPath):
             return buffer.read() if buffer is not None else sys.stdin.read().encode()
         return super().read_bytes()
 
+    @overload
+    def open(self, mode: _TextMode = "r", *args: Any, **kwargs: Any) -> TextIO: ...
+    @overload
+    def open(self, mode: _BinaryMode, *args: Any, **kwargs: Any) -> BinaryIO: ...
+    @overload
+    def open(self, mode: str, *args: Any, **kwargs: Any) -> IO[Any]: ...
+
     def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
         if not self.is_stdin:
             return super().open(mode, *args, **kwargs)
         if any(letter in mode for letter in "wax+"):
             raise ValueError(f"- is the standard input, which is only read: open it with mode 'r' or 'rb', not {mode!r}")
         stream = getattr(sys.stdin, "buffer", sys.stdin) if "b" in mode else sys.stdin
-        return _Borrowed(stream)
+        return _StreamProxy(stream)
 
 
 class FileOrStdout(_CheckedPath):
@@ -243,6 +261,13 @@ class FileOrStdout(_CheckedPath):
             return buffer.write(data)
         return super().write_bytes(data)
 
+    @overload
+    def open(self, mode: _TextMode = "r", *args: Any, **kwargs: Any) -> TextIO: ...
+    @overload
+    def open(self, mode: _BinaryMode, *args: Any, **kwargs: Any) -> BinaryIO: ...
+    @overload
+    def open(self, mode: str, *args: Any, **kwargs: Any) -> IO[Any]: ...
+
     def open(self, mode: str = "r", *args: Any, **kwargs: Any) -> Any:   # pyright: ignore[reportIncompatibleMethodOverride]
         if not self.is_stdout:
             return super().open(mode, *args, **kwargs)
@@ -259,7 +284,7 @@ class FileOrStdout(_CheckedPath):
         if "b" in mode:
             sys.stdout.flush()                              # what was printed first comes first
         stream = getattr(sys.stdout, "buffer", sys.stdout) if "b" in mode else sys.stdout
-        return _Borrowed(stream)
+        return _StreamProxy(stream)
 
 
 def _refuse_options_stdout_has_already(**options: str | None) -> None:

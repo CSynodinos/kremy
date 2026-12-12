@@ -235,7 +235,9 @@ class TableOut:
         return f"TableOut({list(self._rows)!r}, columns = {list(self._columns)!r})"
 
     def __kremy_print__(self) -> None:
-        """Print it as a result: a table on a terminal, tab-separated text anywhere else."""
+        """Print it as a result: a table on a terminal, tab-separated text anywhere else, nothing for no columns."""
+        if not self._columns:
+            return
         if _stream_is_a_terminal(sys.stdout):
             self._printer()
         else:

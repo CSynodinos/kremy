@@ -331,6 +331,43 @@ def test_bytes_come_after_the_text_printed_before_them(tmp_path: Path) -> None:
     assert (done.returncode, done.stdout.replace(b"\r\n", b"\n")) == (0, b"header\nBYTES\nMORE\nfooter\n")
 
 
+def test_a_file_in_a_folder_that_is_not_there_is_refused_with_its_folder() -> None:
+    assert _refusal(FileOrStdout, "no/x.txt") == (
+        f'error: --value: "no/x.txt" is not a file, or - for the standard output: its folder, {Path.cwd() / "no"}, '
+        "doesn't exist"
+        )
+
+
+def test_encoding_errors_and_newline_are_refused_for_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    stdout = FileOrStdout("-")
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
+        stdout.write_text("x", encoding = "utf-16")
+    with pytest.raises(ValueError, match = "^- is the standard output, which has its own errors and newline: leave them out$"):
+        stdout.open("w", errors = "strict", newline = "\r\n")
+    assert FileOrStdout("a.txt").write_text("x", encoding = "utf-16") == 1       # a file takes them
+
+
+def test_a_file_is_never_opened_to_create_exclusively_on_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    with pytest.raises(ValueError, match = "only written: open it with mode 'w' or 'wb', not 'x'"):
+        FileOrStdout("-").open("x")
+
+
+def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    written = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", written)
+    assert FileOrStdout("-").write_bytes("é".encode()) == 2
+    assert FileOrStdout("-").write_bytes(b"\xff\xfe") == 2
+    assert written.getvalue() == "é\\xff\\xfe"
+
+
 def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     import io
 

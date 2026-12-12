@@ -69,7 +69,7 @@ def test_a_table_with_no_rows_is_its_header_and_with_nothing_is_empty() -> None:
         return TableOut([])
 
     result = Runner(Main(nothing), program = "app").invoke([])
-    assert (result.exit_code, result.stdout) == (0, "\n")
+    assert (result.exit_code, result.stdout) == (0, "")
 
 
 def test_a_row_of_another_length_is_refused_with_the_fix() -> None:

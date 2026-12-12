@@ -165,13 +165,12 @@ def test_typing_names_of_sets_and_tuples_are_repeated() -> None:
     assert [f.kind for f in get_function_spec(command).flags] == ["list", "list", "list"]
 
 
-def test_a_type_alias_reads_as_what_it_names() -> None:
-    from typing import Annotated
+type _Count = int
+type _Label = str
+type _Jobs = Annotated[int, "how many"]
 
+
+def test_a_type_alias_reads_as_what_it_names() -> None:
     from kremy._spec.kinds import reads_as_int
 
-    type Count = int
-    type Label = str
-    type Jobs = Annotated[int, "how many"]
-
-    assert (reads_as_int(Count), reads_as_int(Jobs), reads_as_int(Label)) == (True, True, False)
+    assert (reads_as_int(_Count), reads_as_int(_Jobs), reads_as_int(_Label)) == (True, True, False)

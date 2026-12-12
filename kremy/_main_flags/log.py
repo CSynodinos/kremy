@@ -369,6 +369,8 @@ def _write_line_as_record(name: str, level: int, line: str) -> None:
     One line of kremy's, straight to the log, never through a logger the app's config could turn off: as the line alone
     when the format is the message alone (no record made), else as a record.
     """
+    import logging
+
     record: logging.LogRecord | None = None
     for run in _runs_for_this_context():
         if level < run.handler.level:
@@ -377,8 +379,6 @@ def _write_line_as_record(name: str, level: int, line: str) -> None:
             run.handler.write_line(line, level)         # type: ignore[attr-defined]  # pyright: ignore[reportAttributeAccessIssue]
             continue
         if record is None:
-            import logging
-
             record = logging.LogRecord(name, level, __file__, 0, line, None, None)
         run.handler.handle(record)
     return

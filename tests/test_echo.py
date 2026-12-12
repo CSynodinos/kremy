@@ -175,3 +175,14 @@ def test_a_closing_tag_that_matches_nothing_raises_naming_it() -> None:
 def test_markup_that_is_no_bool_is_enforced_s_to_refuse() -> None:
     with pytest.raises(InvalidDataError, match = "markup"):
         echo("x", markup = "yes")                               # type: ignore[arg-type]
+
+
+def test_without_the_log_s_module_loaded_nothing_is_logged(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    monkeypatch.delitem(sys.modules, "kremy._main_flags.log", raising = False)
+    echo("printed only")
+    echo("dropped", log_only = True)
+    assert capsys.readouterr() == ("printed only\n", "")
+    assert "kremy._main_flags.log" not in sys.modules

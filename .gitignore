@@ -25,3 +25,5 @@ site/
 coverage.xml
 .coverage
 htmlcov/
+# Hypothesis's database of failing cases (tests/conftest.py): a case worth keeping becomes an @example
+.hypothesis/

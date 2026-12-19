@@ -19,7 +19,7 @@ from ._spec import KremyDefinitionError
 
 
 __version__ = "0.6.1"
-__all__: list[str] = [
+__all__ = [
     "AppParent",
     "BaseApp",
     "CommandGroup",

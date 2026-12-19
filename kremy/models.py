@@ -33,8 +33,9 @@ __all__ = [
     "DataSize", "Glob", "Regex",
     # enforced's, worded by kremy
     "AlphabeticStr", "AlphanumericStr", "AwareDatetime", "Email", "HostPort", "IpAddress", "NegativeFloat",
-    "NegativeInt", "NonEmptyStr", "NonNegativeFloat", "NonNegativeInt", "Number", "NumericalStr", "Percentage",
-    "PhoneNumber", "Port", "PositiveFloat", "PositiveInt", "Probability", "SecretStr", "Slug", "Url",
+    "NegativeInt", "NegativeNumber", "NonEmptyStr", "NonNegativeFloat", "NonNegativeInt", "NonNegativeNumber", "Number",
+    "NumericalStr", "Percentage", "PhoneNumber", "Port", "PositiveFloat", "PositiveInt", "PositiveNumber", "Probability",
+    "SecretStr", "Slug", "Url",
     # wording a type of your own
     "Worded", "Words",
     ]
@@ -546,6 +547,9 @@ NonNegativeInt = Annotated[_enforced.NonNegativeInt, Words("int", "an int, 0 or 
 PositiveFloat = Annotated[_enforced.PositiveFloat, Words("number", "a number above 0")]
 NegativeFloat = Annotated[_enforced.NegativeFloat, Words("number", "a number below 0")]
 NonNegativeFloat = Annotated[_enforced.NonNegativeFloat, Words("number", "a number, 0 or more")]
+PositiveNumber = Annotated[_enforced.PositiveNumber, Words("number", "a number above 0 (not infinite)")]
+NegativeNumber = Annotated[_enforced.NegativeNumber, Words("number", "a number below 0 (not infinite)")]
+NonNegativeNumber = Annotated[_enforced.NonNegativeNumber, Words("number", "a number, 0 or more (not infinite)")]
 Probability = Annotated[_enforced.Probability, Words("number", "a number from 0 to 1")]
 Percentage = Annotated[_enforced.Percentage, Words("number", "a number from 0 to 100")]
 NumericalStr = Annotated[_enforced.NumericalStr, Words("digits", "text of digits only")]

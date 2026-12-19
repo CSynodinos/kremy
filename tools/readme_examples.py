@@ -1,8 +1,9 @@
 """
-The README's examples, run: what `tests/test_readme.py` checks, and what makes the coloured images (as enforced's
-`tools/readme_examples.py`).
+The examples of the README and of the site's pages, run: what `tests/test_readme.py` checks, and what makes the
+coloured images (as enforced's `tools/readme_examples.py`). The pages (`PAGES`) run in order, one after another, in one
+folder: a page may run an app an earlier one wrote (`shop`, written by the class apps page, is run by the later ones).
 
-The README's fenced blocks, in order, after a marker (an HTML comment, which GitHub and PyPI don't show):
+Their fenced blocks, in order, after a marker (an HTML comment, which GitHub and PyPI don't show):
 
     <!-- file: greet -->         the ```python block after it is written to that file, an app run by the
                                 ```console blocks below it (a name without .py is shown as an installed script)
@@ -13,9 +14,10 @@ The README's fenced blocks, in order, after a marker (an HTML comment, which Git
                                 name, version and entry points, so a plugin is found as pip would leave it
     <!-- render: NAME -->       the ```console block after it is also drawn, coloured, as on a terminal:
                                 assets/readme/NAME-light.svg and NAME-dark.svg
+    <!-- holds: PATH -->        the block after it is what the file the commands above wrote holds, compared whole
 
 A ```console block holds `$ command` lines, each followed by its exact output (plain, as in a log), compared
-whole. Each command runs in a fresh interpreter, in one folder for the whole README, `COLUMNS` fixed. Every
+whole. Each command runs in a fresh interpreter, in one folder for all the pages, `COLUMNS` fixed. Every
 ```python block has a marker: an example that is never run is one that may be wrong.
 
     python tools/readme_examples.py            write the images again
@@ -36,6 +38,10 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
+#* The README, then the site's pages in the order of `mkdocs.yml`'s nav: the order their examples build on each other.
+PAGES = [README, *(ROOT / "docs" / f"{name}.md" for name in (
+    "functions", "class-apps", "values", "errors", "output", "plugins", "testing",
+    ))]
 IMAGES = ROOT / "assets" / "readme"
 #* The width every example is run at: a README's code block shows about this much on GitHub and on PyPI.
 WIDTH = 80
@@ -105,16 +111,17 @@ class Outcome:
     failures: list[str] = field(default_factory = list)
 
 
-def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
-    """Every block, in order: the apps written, the distributions installed, the commands run."""
+def run_readme(readme: Path | list[Path] = PAGES, *, colours: bool = False) -> Outcome:
+    """Every block of every page, in order: the apps written, the distributions installed, the commands run."""
+    pages = [readme] if isinstance(readme, Path) else readme
     outcome = Outcome()
     with tempfile.TemporaryDirectory() as folder:
         #* Resolved: on macOS the temporary folder is a link (/var to /private/var), and a traceback names the real path.
         apps, site = Path(folder, "apps").resolve(), Path(folder, "site").resolve()
         apps.mkdir()
         site.mkdir()
-        for block in blocks(readme.read_text(encoding = "utf-8")):
-            where = f"README line {block.line}"
+        for page, block in ((page, block) for page in pages for block in blocks(page.read_text(encoding = "utf-8"))):
+            where = f"{_page_name(page)} line {block.line}"
             if block.kind == "python":
                 try:
                     compile(block.source, where, "exec", dont_inherit = True)
@@ -132,6 +139,13 @@ def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
                     outcome.failures.append(
                         f"{where}: a python block needs <!-- file: NAME -->, <!-- test: NAME --> or <!-- not run -->"
                         )
+            elif "holds" in block.marks:
+                path = apps / block.marks["holds"]
+                held = path.read_text(encoding = "utf-8").rstrip() if path.is_file() else f"(no file {path.name})"
+                if held != block.source.rstrip():
+                    outcome.failures.append(
+                        f"{where}: {block.marks['holds']}\n--- the page says:\n{block.source}\n--- it holds:\n{held}"
+                        )
             elif block.kind == "toml" and "install" in block.marks:
                 _install(tomllib.loads(block.source), site)
             elif block.kind == "console":
@@ -142,10 +156,17 @@ def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
                         ran.coloured = _run(command, apps, site, colour = True)
                     if _without_carets(plain) != _without_carets(expected):
                         outcome.failures.append(
-                            f"{where}: $ {command}\n--- the README says:\n{expected}\n--- it prints:\n{plain}"
+                            f"{where}: $ {command}\n--- the page says:\n{expected}\n--- it prints:\n{plain}"
                             )
                     outcome.ran.append(ran)
     return outcome
+
+
+def _page_name(page: Path) -> str:
+    """How a failure names its page: `README`, or the page's path from the project (`docs/values.md`)."""
+    if page.name == "README.md":
+        return "README"
+    return page.relative_to(ROOT).as_posix() if page.is_relative_to(ROOT) else page.name
 
 
 #* Each `test_` function of the module, called: no pytest, since a test of a kremy app needs no fixture.
@@ -286,8 +307,8 @@ def _drawn_onion(drawn: str) -> str:
     return _ONION_TEXT.sub(shapes, drawn)
 
 
-def images(readme: Path = README) -> tuple[dict[Path, str], list[str]]:
-    """Every image the README asks for (path -> SVG), and what didn't print as the README says."""
+def images(readme: Path | list[Path] = PAGES) -> tuple[dict[Path, str], list[str]]:
+    """Every image the pages ask for (path -> SVG), and what didn't print as they say."""
     outcome = run_readme(readme, colours = True)
     by_name: dict[str, list[Ran]] = {}
     for one in outcome.ran:
@@ -303,12 +324,17 @@ def main() -> None:
     for failure in failures:
         print(failure, end = "\n\n")
     stale = [path for path, content in made.items() if not path.exists() or path.read_text(encoding = "utf-8") != content]
+    unused = sorted(set(IMAGES.glob("*.svg")) - set(made))
+    for path in unused:
+        if not check:
+            path.unlink()
+        print(("unused: " if check else "removed: ") + str(path.relative_to(ROOT)))
     for path in stale:
         if not check:
             path.parent.mkdir(parents = True, exist_ok = True)
             path.write_text(made[path], encoding = "utf-8")
         print(("out of date: " if check else "written: ") + str(path.relative_to(ROOT)))
-    if failures or (check and stale):
+    if failures or (check and (stale or unused)):
         sys.exit(1)
 
 

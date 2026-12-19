@@ -17,7 +17,7 @@ from ._main_flags.verbosity import verbosity_level
 from ._spec import KremyDefinitionError
 
 
-__version__ = "0.6.1"
+__version__ = "0.6.2"
 __all__ = [
     "AppParent",
     "BaseApp",

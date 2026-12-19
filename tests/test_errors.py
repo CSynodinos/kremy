@@ -271,8 +271,10 @@ def two_flags(name: str, *, times: int = 1, mode: str = "a", verbose: bool = Fal
     (["--tims", "2"], ["error: --tims is not a flag of app", "error: app needs <name>", "write: app --times 2 <name>"]),
     #* A flag that is nobody's (no close one): its value can't be known, so reading stops there.
     (["a", "--zork", "2", "--tims", "3"], ["error: --zork is not a flag of app"]),
-    #* A fix that would still fail (--times needs a value) is never shown.
-    (["a", "--tims"], ["error: --tims is not a flag of app"]),
+    #* A misspelled value flag typed with no value: its fix has the value's placeholder, so it reads clean.
+    (["a", "--tims"], ["error: --tims is not a flag of app", "write: app a --times <int>"]),
+    #* ... and another fix's placeholder after it is never read as that value.
+    (["--tims"], ["error: --tims is not a flag of app", "error: app needs <name>", "write: app --times <int> <name>"]),
     #* A misspelled flag near a positional typed by name counts it as filled (no false
     #* "needs <name>"); a misspelled switch before a plain word stops reading (that word may be its value).
     (["--nme", "Ana"], ["error: --nme is not a flag of app", "write: app --name Ana"]),

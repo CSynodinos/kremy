@@ -14,6 +14,7 @@ import difflib
 __all__ = [
     "closest_name",
     "ONE_WORD",
+    "is_one_word",
     "unknown_flag_problem",
     "would_guess",
     ]
@@ -67,26 +68,44 @@ def closest_name(word: str, candidates: Iterable[str]) -> str:
 ONE_WORD: Final = frozenset({"glued_value", "negated_switch"})
 
 
+def is_one_word(problem: UsageProblem, meant: Flag | Positional | None) -> bool:
+    """
+    Whether a flag word's problem is the word alone, its value (if any) in it: a glued value, a negated switch, or a
+    bundle whose value flag has its value in the word (`-qn5`, `-qn=5`), so the next word is read as itself.
+    """
+    return problem.kind in ONE_WORD or (problem.kind == "bundled_value" and meant is None)
+
+
 def _switches_then_value(
     form: str,
     word: str,
     table: dict[str, Flag | Positional],
-    ) -> tuple[str, Flag | Positional] | None:
+    ) -> tuple[str, Flag | Positional | None] | None:
     """
-    A bundle of short switches ending in a short value flag (`-qn`): what to write instead (`-q -n`, the value after
-    it), and the value flag. `None` for anything else, and for a word with a value after `=`.
+    A bundle of short switches ending in a short value flag: what to write instead, each a word of its own, and the
+    flag that takes the next word (`None` when the value was in the word). `-qn` is `-q -n`, its value the next word;
+    `-qn5` and `-qn=5` are `-q -n 5`, the value as typed (`-qn5=3` is `-q -n 5=3`; after `=` when it looks like a flag:
+    `-q -n=-x`). `None` for anything else.
     """
-    if not form.startswith("-") or form.startswith("--") or len(form) < 3 or "=" in word:
+    if not form.startswith("-") or form.startswith("--") or len(form) < 3:
         return None
-    last = table.get(f"-{form[-1]}")
-    if last is None or is_switch(last):
-        return None
-    leading = form[1:-1]
-    for letter in leading:
+    letters = word[1:].partition("=")[0] if "=" in word else word[1:]
+    for index, letter in enumerate(letters):
         entry = table.get(f"-{letter}")
-        if entry is None or not is_switch(entry):
+        if entry is None:
             return None
-    return " ".join([*(f"-{letter}" for letter in leading), f"-{form[-1]}"]), last
+        if is_switch(entry):
+            continue
+        if index == 0:
+            return None                                 # -n5: a value glued to its flag, another rule
+        switches = [f"-{switch}" for switch in letters[:index]]
+        rest = word[index + 2:]                         # after the value flag's letter, as typed (`5`, `=5`, `5=3`)
+        if not rest:
+            return " ".join([*switches, f"-{letter}"]), entry
+        value = rest[1:] if rest.startswith("=") else rest
+        written = [f"-{letter}={value}"] if looks_like_flag(value) or not value else [f"-{letter}", value]
+        return " ".join([*switches, *written]), None
+    return None
 
 
 def _with_value(spelling: str, entry: Flag | Positional, word: str) -> str:

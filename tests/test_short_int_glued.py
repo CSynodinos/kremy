@@ -98,8 +98,12 @@ def test_any_other_glued_value_is_refused_as_before_and_its_fix_writes_it_apart(
         ]
 
 
-def test_a_bundle_ending_in_a_glued_number_is_refused() -> None:
-    assert _errors(class_app, "show -bd5") == ['error: -bd5 is not a flag of "app show"', *_show_tail()]
+def test_a_bundle_ending_in_a_glued_number_is_written_apart() -> None:
+    assert _errors(class_app, "show -bd5") == [
+        "error: -bd5: -d takes a value, so it is a word of its own",
+        "write: app show -b -d 5",
+        *_show_tail(),
+        ]
 
 
 def test_the_number_goes_through_enforced_as_any_other() -> None:

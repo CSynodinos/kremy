@@ -12,7 +12,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .meant import ONE_WORD, unknown_flag_problem, would_guess
+from .meant import is_one_word, unknown_flag_problem, would_guess
 from .tree import glued_anywhere
 from .._spec import AppSpec, Flag, GroupSpec, Positional
 from typing import NamedTuple
@@ -99,7 +99,7 @@ def _misplaced_flag(
     if anywhere is None:
         problem, meant = unknown_flag_problem(node, word, form, flag_table(node))
         problem.at = index
-        if problem.kind in ONE_WORD:
+        if is_one_word(problem, meant):
             return _Skipped(problem, 1)
         if meant is None or would_guess(
             problem = problem,

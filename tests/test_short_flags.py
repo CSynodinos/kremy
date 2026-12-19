@@ -85,6 +85,59 @@ def test_a_value_flag_ends_a_bundle_and_the_fix_writes_it_apart() -> None:
         ]
 
 
+_FUNCTION_TAIL = "usage: app [--long] [--quiet] [--number <int>]\nsee: app --help\n"
+
+
+@pytest.mark.parametrize(("argv", "written"), [
+    ("-qn5", "-q -n 5"),
+    ("-qn=5", "-q -n 5"),
+    ("-lqn5", "-l -q -n 5"),
+    ("-qn5=3", "-q -n 5=3"),                            # the value as typed, as -n5=3 alone keeps it
+    ("-qn=-5", "-q -n -5"),                             # a negative number is a value, written apart
+    ("-qn", "-q -n <int>"),                             # no value after it: the value's placeholder
+    ])
+def test_a_value_in_the_bundle_is_written_apart_and_kept(argv: str, written: str) -> None:
+    result = function_app.invoke(argv)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert result.stderr == (
+        f"error: {argv}: -n takes a value, so it is a word of its own\n"
+        f"write: app {written}\n"
+        f"{_FUNCTION_TAIL}"
+        )
+
+
+def test_a_value_in_the_bundle_leaves_the_next_word_to_be_read() -> None:
+    assert function_app.invoke("-qn5 --lng").stderr == (
+        "error: -qn5: -n takes a value, so it is a word of its own\n"
+        "error: --lng is not a flag of app\n"
+        "write: app -q -n 5 --long\n"
+        f"{_FUNCTION_TAIL}"
+        )
+
+
+class Shop(BaseApp):
+    pass
+
+
+class Stock(CommandGroup):
+    quiet: bool = flag(default = False, short = "q")
+    number: int = flag(default = 0, short = "n")
+
+    def show(self) -> str:
+        return f"{self.quiet} {self.number}"
+
+
+def test_a_value_in_a_bundle_before_the_command_leaves_the_next_word_to_be_read() -> None:
+    #* Where a group's flags are read before its command: the bundle is one word, so the command after it is read too.
+    runner = Runner(Main(app_with(Shop, [Stock])), program = "app")
+    assert runner.invoke("stock -qn5 shw").stderr == (
+        "error: -qn5: -n takes a value, so it is a word of its own\n"
+        'error: "shw" is not a command of "app stock"\n'
+        "usage: app stock <command> [--quiet] [--number <int>]\n"
+        "see: app stock --help\n"
+        )
+
+
 def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
     assert _first_lines(function_app, "-n3k") == [
         "error: -n3k: a flag's value is a word of its own",

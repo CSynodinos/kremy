@@ -300,13 +300,16 @@ def _build_node(
     def nested(layers: tuple[LayerSpec, ...], owners: dict[str, str]) -> dict[str, CommandSpec | GroupSpec]:
         return _build_nested(placing = placing, holder = cls, path = path, layers = layers, owners = owners)
 
-    return _run_build_step(cls, lambda: build_group_spec(
-        cls = cls,
-        path = path,
-        above = above,
-        distribution = placing.distribution,
-        nested = nested,
-        ))
+    return _run_build_step(
+        cls,
+        lambda: build_group_spec(
+            cls = cls,
+            path = path,
+            above = above,
+            distribution = placing.distribution,
+            nested = nested,
+            )
+        )
 
 
 def _build_nested(

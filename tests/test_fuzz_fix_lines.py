@@ -27,9 +27,15 @@ RUNNER = Runner(Main(tool), program = "app")
 LONG_NAMES = ("name", "level", "tags", "ratio", "verbose")
 
 
+def _long_flag(unit: list[str]) -> str:
+    """A unit's long flag's name (`--name v`, `--name=v`: `name`), or `""`: a positional is none, whatever its text."""
+    head = unit[0].partition("=")[0]
+    return head[2:] if head.startswith("--") else ""
+
+
 def _misspelled(units: list[list[str]], data: st.DataObject) -> list[list[str]]:
     """A long flag with a letter dropped from inside its name (`--name` as `--nme`), its value kept as typed."""
-    places = [index for index, unit in enumerate(units) if unit[0].partition("=")[0].removeprefix("--") in LONG_NAMES]
+    places = [index for index, unit in enumerate(units) if _long_flag(unit) in LONG_NAMES]
     assume(places)
     at = data.draw(st.sampled_from(places))
     head, equals, value = units[at][0].partition("=")
@@ -41,7 +47,7 @@ def _misspelled(units: list[list[str]], data: st.DataObject) -> list[list[str]]:
 
 def _one_dash(units: list[list[str]], data: st.DataObject) -> list[list[str]]:
     """A long flag typed with one dash (`-name v`, `-name=v`)."""
-    places = [index for index, unit in enumerate(units) if unit[0].partition("=")[0].removeprefix("--") in LONG_NAMES]
+    places = [index for index, unit in enumerate(units) if _long_flag(unit) in LONG_NAMES]
     assume(places)
     at = data.draw(st.sampled_from(places))
     return [*units[:at], [units[at][0][1:], *units[at][1:]], *units[at + 1:]]
@@ -87,3 +93,10 @@ def test_a_line_one_mistake_away_is_fixed_to_the_line_meant(
     CALLS.clear()
     rerun = RUNNER.invoke(fixed)
     assert (rerun.exit_code, CALLS) == (0, [("tool", expected)]), f"{wrong!r} was fixed as {fixed!r}:\n{rerun.output}"
+
+
+def test_a_positional_with_a_flag_s_name_is_no_flag_to_make_a_mistake_in() -> None:
+    #* A target typed `verbose` is the positional, never `--verbose` to misspell or give one dash.
+    assert [_long_flag(unit) for unit in (["verbose"], ["--verbose"], ["--name=x"], ["--name", "x"])] == [
+        "", "verbose", "name", "name",
+        ]

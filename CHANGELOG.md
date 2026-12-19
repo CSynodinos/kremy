@@ -5,6 +5,70 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.6.1] - Unreleased
+
+### Fixed
+
+- **A secret was written back in a fix line.** A usage problem's `write:` line rebuilt the line from what was typed,
+  so a `SecretStr` value typed with a mistake elsewhere in the line (`--password hunter2 --tims 2`) was printed to
+  stderr, into CI logs and captured output. Every secret value is now written as `<secret>`, the help's placeholder:
+  typed as the flag's own word, after `=`, glued to a short flag or at a bundle's end (`-qp=…`, `-qp…`), by place or
+  after `--`, as a `dict[str, SecretStr]` pair's value (`db=<secret>`), after a misspelled flag the fix names, and for
+  a command the fix reaches by correcting a command word (its own secret flags and positionals). A problem's sentence
+  hides the secret its own word holds (`-qp<secret>: -p takes a value`), a secret pair it quotes, and a word typed
+  right after a secret flag left without a value (`--key -s3cret`: it was meant as the secret). A group's secret flag
+  is hidden wherever the line puts it. A secret is found by its place in the line, never by its text, so a command or
+  another value that happens to be the same text is written as it is.
+- **A fix line could break over lines, or send the terminal a code of its own:** a word typed with a newline or an
+  escape in it (`$'a\nb'`) was written as it was, inside quotes. It is now written as bash and zsh write it,
+  `$'a\nb'`, each control character and line separator escaped.
+- **Ending a `--log` run could remove another library's logging hook.** kremy told its own wrapper of
+  `logging.Logger.callHandlers` by an attribute, which a hook made with `functools.wraps` copies; it then took that
+  hook for its own and removed it. kremy now compares the wrapper it installed by identity: another's hook stays, and
+  is still called.
+- **`from_distribution()` could name two distributions for one module** (so `--version` exited 1) when a virtual
+  environment sits inside an editable project's folder: a package installed in it was counted as the project's too.
+  A distribution that installed the very file now comes first, and a file under `site-packages` is never counted as
+  an editable project's.
+- **A value in a bundle of short flags was lost from the fix line:** `-qn5` and `-qn=5` were "not a flag", and the
+  `write:` line dropped `-n 5`. They are now read as `-qn 5` is: "`-n` takes a value, so it is a word of its own",
+  written `-q -n 5`, the value as typed (`-qn5=3` is `-q -n 5=3`), and the words after it read as usual.
+- **A misspelled value flag typed without its value** got no fix (`a --tims`), or, with another problem, a fix where
+  the next fix's placeholder became its value (`write: app --times <name>`). Its fix now has its value's placeholder:
+  `write: app a --times <int>`, `write: app --times <int> <name>`; so has a bundle ending in a value flag with nothing
+  after it (`-qn` is `-q -n <int>`).
+- **A bundle ending in a value flag, typed before the command, got no fix** (`-qn5 deploy run`, `deploy -qn5 run`),
+  or one that lost its value (`-ln5 deploy run` became `--loud deploy run`). It is now "`-qn5` must come after the
+  command", written `deploy run -q -n 5`, its value with it (`-qn5`, `-qn=5` or `-qn 5`); one of another group's flags
+  is told by its first letter the command doesn't have (`-q is a flag of "app stock", not of "app shelf count"`).
+- **`--n5` lost its number:** a one-letter value flag typed with two dashes and its number glued was fixed as
+  `-n <int>`. It is now `-n 5`, the number as typed.
+- **A secret typed after a misspelled secret flag that nothing reads** (`--help valt ---vault-key hunter2`, the help
+  asked for) was written back in the fix line. An unknown long flag closest to a secret flag (`---token`, `--tokn`)
+  now hides the word after it, as the flag it means does.
+- **A problem's sentence printed a control character the user typed as it was:** a newline broke the sentence over
+  lines, an escape sent the terminal a code. It is now shown escaped, as Python writes it (`"a\nb\x1b[0m" is not an
+  int`), its marks still on the words they were on.
+- **On Windows, a fix line with a line separator in a word (U+2028) broke over lines.** No Windows shell can type
+  one in a word: such a word is now shown escaped as a placeholder (`<a\u2028b>`), to be replaced by hand.
+- **A typed U+E000 was written as a space,** in a sentence and in a fix line: kremy marks a space it keeps from
+  wrapping with that character. One typed is now written escaped (`\ue000`; `$'\ue000'` in a fix line).
+- The README's examples are checked against the real path of their temporary folder as well as the one given (on
+  macOS `/var` is a link to `/private/var`, and a traceback names the real one).
+
+### Added
+
+- **Fuzz and soak tests** (`tests/test_fuzz_*.py`, `tests/test_soak.py`, built on Hypothesis, a `dev` dependency,
+  skipped without it): any command line, near valid or wild (control characters, bytes that are no UTF-8, hundreds of
+  words), ends in the app's result or a usage error, never a traceback, the same twice, a secret never written back,
+  and every `write:` line reads clean; a valid line one mistake away is fixed to exactly that line; the values typed
+  in any spelling and order reach the function exactly; command trees of any shape run every path with each layer's
+  values, refuse a depth past their limit, and fix a near path; a class app's lines (its flags at every layer, a
+  secret positional among them) round trip and never write a secret back; thousands of runs keep no memory, thread, open file or
+  logging hook, another library's hook installed mid-run is kept and called once a record, and runs at the same
+  time keep their `--log` files apart. A fix line is read back on Windows too, by Windows' own rules. `pytest` runs them small (the same examples
+  every run); `--fuzz deep` and `--soak N` run them hard, as the CI's own job does.
+
 ## [0.6.0] - 2024-06-14
 
 ### Added

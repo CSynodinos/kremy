@@ -15,7 +15,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .meant import ONE_WORD, unknown_flag_problem, would_guess
+from .meant import is_one_word, unknown_flag_problem, would_guess
 from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, without_trailing_underscore
 from itertools import groupby
 from typing import Final
@@ -120,7 +120,7 @@ def scan_commandspec(
             )
         misread.problem.at = at
         problems.append(misread.problem)
-        if misread.problem.kind in ONE_WORD:
+        if is_one_word(misread.problem, misread.meant):
             continue
         meant = misread.meant
         if meant is None or would_guess(

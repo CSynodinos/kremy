@@ -11,6 +11,9 @@
 # When it runs: a pull request to any branch, and a push to main or staging (the branch a change is tried on before main).
 # free-threaded: 3.14t with the GIL off (0.4.1; enforced 0.3.2 supports it), on Linux and Windows: the suite. A step
 # fails the job when the GIL is on: it would then test nothing new.
+# The fuzz and soak tests (tests/test_fuzz_*.py, tests/test_soak.py) run in every suite above at their small budget
+# (Hypothesis's ci profile, a few hundred soak rounds); the fuzz-and-soak job runs them harder, on Linux and 3.14
+# (--fuzz deep, --soak 5000), and keeps no Hypothesis database between runs: a failure prints its smallest case.
 # Left out for now: the examples (examples/ isn't in the repository; python examples is run by hand)
 # and the start-up times (tests/import_time.py measures, and a shared runner's figures say nothing).
 name: tests
@@ -81,7 +84,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14t"
-      - run: pip install -e . pytest
+      - run: pip install -e . pytest hypothesis
 
       - name: The GIL is off, and stays off once kremy is imported
         run: >-
@@ -89,3 +92,16 @@ jobs:
 
       - name: Suite
         run: python -m pytest -q tests
+
+  fuzz-and-soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -e ".[dev]"
+
+      - name: Fuzz and soak, deep
+        run: python -m pytest -q tests -m "fuzz or soak" --fuzz deep --soak 5000

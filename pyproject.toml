@@ -39,7 +39,7 @@ Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 # pip install -e ".[dev]": what the tests need (pyright too: tests/test_classes.py runs it on tests/typing_check.py,
 # and is skipped without it), the build and twine check publish.sh and the CI run, and the coverage the CI reports.
-dev = ["pytest", "pytest-cov", "pyright", "build", "twine"]
+dev = ["pytest", "pytest-cov", "pyright", "build", "twine", "hypothesis"]
 # The site (mkdocs.yml): pip install -e ".[docs]", then mkdocs serve.
 docs = ["mkdocs-material>=9.5,<10"]
 

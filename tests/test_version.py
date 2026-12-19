@@ -350,3 +350,31 @@ def test_a_distribution_without_a_name_and_an_editable_one_elsewhere_are_passed_
     holder = _Dist("shop-cli", root = tmp_path / "site", editable = tmp_path)
     _installed(monkeypatch, [nameless, elsewhere, holder], {})
     assert run(Main(_in_module("shop.app"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")
+
+
+def test_a_package_installed_in_a_venv_inside_an_editable_project_is_its_own(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+    #* The project's .venv is under its folder: the dependency installed there is the dependency's, not the project's.
+    site = tmp_path / ".venv" / "lib" / "python3.14" / "site-packages"
+    _module(monkeypatch, "billing.cli", site / "billing" / "cli.py")
+    dists = [
+        _Dist("shop-cli", root = site, editable = tmp_path),
+        _Dist("billing", root = site, files = ("billing/__init__.py", "billing/cli.py")),
+        ]
+    _installed(monkeypatch, dists, {})
+    assert run(Main(_in_module("billing.cli"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")
+
+
+def test_a_file_under_a_venv_s_site_packages_never_belongs_to_the_project_around_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+    #* A package installed with no file list (no RECORD) is found by its top-level name, never as the project's.
+    site = tmp_path / ".venv" / "lib" / "python3.14" / "site-packages"
+    _module(monkeypatch, "billing.cli", site / "billing" / "cli.py")
+    _installed(monkeypatch, [_Dist("shop-cli", root = site, editable = tmp_path), _Dist("billing", root = site)], {"billing": ["billing"]})
+    import importlib.metadata as metadata
+    monkeypatch.setattr(metadata, "version", lambda name: {"shop-cli": "9.9.9", "billing": "3.0.0"}[name])
+    assert run(Main(_in_module("billing.cli"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")

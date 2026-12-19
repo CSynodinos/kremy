@@ -120,8 +120,10 @@ def distribution_of(app: object) -> str:
 
 def _distributions_with(file: str) -> list[str]:
     """
-    The installed distributions a module file belongs to: one of the files a distribution installed, or under the
-    folder an editable install points at (`direct_url.json`, which every build backend writes).
+    The installed distributions a module file belongs to: those that installed that very file; only when none did,
+    those whose editable install points at a folder holding it (`direct_url.json`, which every build backend writes).
+    A file under `site-packages` was installed, never edited in place: a virtual environment inside a project's folder
+    doesn't make its packages the project's.
     """
     import json
     from importlib.metadata import distributions
@@ -130,14 +132,15 @@ def _distributions_with(file: str) -> list[str]:
     from urllib.request import url2pathname
 
     wanted = Path(file).resolve()
-    found: list[str] = []
+    installed: list[str] = []
+    editable: list[str] = []
     for dist in distributions():
         dist_name = dist.metadata["Name"]
         if not dist_name:
             continue
         files = dist.files or []
         if any(entry.name == wanted.name and Path(str(dist.locate_file(entry))).resolve() == wanted for entry in files):
-            found.append(dist_name)
+            installed.append(dist_name)
             continue
         direct = dist.read_text("direct_url.json")
         if not direct:
@@ -147,9 +150,14 @@ def _distributions_with(file: str) -> list[str]:
         if data.get("dir_info", {}).get("editable") and url.startswith("file:"):
             #* A file URL's path is not a path on Windows (`/C:/work/shop`): url2pathname makes it one, and unquotes it.
             root = Path(url2pathname(urlparse(url).path)).resolve()
-            if wanted.is_relative_to(root):
-                found.append(dist_name)
-    return found
+            if wanted.is_relative_to(root) and not _installed_under(wanted.relative_to(root).parts):
+                editable.append(dist_name)
+    return installed or editable
+
+
+def _installed_under(parts: tuple[str, ...]) -> bool:
+    """Whether a path (its parts, under an editable project's folder) is in a folder packages are installed to."""
+    return any(part.lower() in ("site-packages", "dist-packages") for part in parts)
 
 
 #* `--version` is kremy's when an app gives a version: typed alone, anywhere before `--`.

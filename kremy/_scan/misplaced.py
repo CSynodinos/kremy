@@ -12,7 +12,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .meant import is_one_word, unknown_flag_problem, would_guess
+from .meant import is_one_word, switches_then_value, unknown_flag_problem, would_guess
 from .tree import glued_anywhere
 from .._spec import AppSpec, Flag, GroupSpec, Positional
 from typing import NamedTuple
@@ -96,6 +96,23 @@ def _misplaced_flag(
             moved = 1,
             )
         return _Skipped(problem, 1)
+    bundle = switches_then_value(form, word, entries) if anywhere is None else None
+    if bundle is not None and (bundle[1] is None or _value_follows(words, index)):
+        #* -qn5 (or -qn 5) before the command, short flags of the app's ending in one that takes a value: moved after
+        #* the command, each flag a word of its own (`-q -n 5`), its value with it.
+        count = 1 if bundle[1] is None else 2
+        moved = [*words[:index], *words[index + count:]]
+        at = moved.index("--") if "--" in moved else len(moved)
+        problem = UsageProblem(
+            kind = "flag_too_early",
+            word = word,
+            spec = node,
+            fix = bundle[0],
+            at = index,
+            line = (*moved[:at], *bundle[0].split(" "), *words[index + 1:index + count], *moved[at:]),
+            moved = count,
+            )
+        return _Skipped(problem, count)
     if anywhere is None:
         problem, meant = unknown_flag_problem(node, word, form, flag_table(node))
         problem.at = index
@@ -113,8 +130,7 @@ def _misplaced_flag(
             return _Skipped(problem, None)
         return _Skipped(problem, 1 + value_word_count(meant, value, words, index + 1))
     count = 1
-    takes_value = value is None and not is_switch(anywhere)
-    if takes_value and index + 1 < len(words) and words[index + 1] != "--" and not looks_like_flag(words[index + 1]):
+    if value is None and not is_switch(anywhere) and _value_follows(words, index):
         count = 2
     moved = [*words[:index], *words[index + count:]]
     at = moved.index("--") if "--" in moved else len(moved)
@@ -128,3 +144,8 @@ def _misplaced_flag(
         moved = count,
         )
     return _Skipped(problem, count)
+
+
+def _value_follows(words: list[str], index: int) -> bool:
+    """Whether the word after a flag word is its value: there is one, and it is neither `--` nor a flag."""
+    return index + 1 < len(words) and words[index + 1] != "--" and not looks_like_flag(words[index + 1])

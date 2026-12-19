@@ -15,6 +15,7 @@ __all__ = [
     "closest_name",
     "ONE_WORD",
     "is_one_word",
+    "switches_then_value",
     "unknown_flag_problem",
     "would_guess",
     ]
@@ -76,7 +77,7 @@ def is_one_word(problem: UsageProblem, meant: Flag | Positional | None) -> bool:
     return problem.kind in ONE_WORD or (problem.kind == "bundled_value" and meant is None)
 
 
-def _switches_then_value(
+def switches_then_value(
     form: str,
     word: str,
     table: dict[str, Flag | Positional],
@@ -106,6 +107,13 @@ def _switches_then_value(
         written = [f"-{letter}={value}"] if looks_like_flag(value) or not value else [f"-{letter}", value]
         return " ".join([*switches, *written]), None
     return None
+
+
+def _is_number(text: str) -> bool:
+    """Whether a word's rest is a number as typed (`5`, `-2`, `0.5`, `1_000`)."""
+    import re
+
+    return re.fullmatch(r"[-+]?\d[\d_]*(\.\d+)?", text) is not None
 
 
 def _with_value(spelling: str, entry: Flag | Positional, word: str) -> str:
@@ -152,6 +160,10 @@ def unknown_flag_problem(
         elsewhere (dict[str, Flag | Positional] | None): Every flag of a class app, for a name another branch has.
     """
     dashes, name = ("--", form[2:]) if form.startswith("--") else ("-", form[1:])
+    glued = table.get(f"-{name[:1]}") if dashes == "--" and len(name) > 1 else None
+    if glued is not None and not is_switch(glued) and _is_number(name[1:]) and f"--{name}" not in table:
+        #* --n5: -n with its number glued, typed with two dashes; the number kept (`-n 5`), never left for a placeholder.
+        return _Misread(UsageProblem("glued_value", word, spec, fix = f"-{name[0]} {word[3:]}"), None)
     if dashes == "--" and len(name) == 1 and f"-{name}" in table:
         #* --v for -v (a one-letter name, or a short one): the fix is -v, as typed with one dash.
         entry = table[f"-{name}"]
@@ -173,7 +185,7 @@ def unknown_flag_problem(
     switch = table.get(f"--{name[3:]}") if dashes == "--" and name.startswith("no-") else None
     if switch is not None and is_switch(switch):
         return _Misread(UsageProblem("negated_switch", word, spec, fix = switch.form), None)
-    if (ended := _switches_then_value(form, word, table)) is not None:
+    if (ended := switches_then_value(form, word, table)) is not None:
         fixed, last = ended
         return _Misread(UsageProblem("bundled_value", word, spec, fix = fixed), last)
     #* Only one typed by place only can be here: one that can be typed by name is in the table.

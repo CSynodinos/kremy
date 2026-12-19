@@ -15,7 +15,7 @@ from .words import (
     switch_bundle,
     typed_at,
     )
-from .meant import closest_name
+from .meant import closest_name, switches_then_value
 from .command import read_known, scan_commandspec
 from .misplaced import read_past_misplaced
 from .tree import broken_plugin, every_entry, glued_anywhere, help_path, owners_of, plugin_on_path
@@ -271,11 +271,19 @@ def _name_foreign_early_flags(app: AppSpec, command: CommandSpec, problems: list
         form = split_flag_word(problem.word)[0]
         if form in table or find_glued_int_flag(problem.word, table) is not None or switch_bundle(form, table):
             continue
-        if owners := owners_of(app, command, problem.word):
-            glued = glued_anywhere(app, problem.word) is not None
+        if switches_then_value(form, problem.word, table) is not None:
+            continue
+        word = problem.word
+        if owners := owners_of(app, command, word):
+            word = word[:2] if glued_anywhere(app, word) is not None else word
+        elif problem.fix or switch_bundle(form, every_entry(app)):
+            #* A bundle (`-qn5`): told by its first letter the command doesn't have, as that flag typed alone is.
+            letter = next((f"-{letter}" for letter in form[1:] if f"-{letter}" not in table), "")
+            word, owners = letter, owners_of(app, command, letter) if letter else ()
+        if owners:
             problems[place] = UsageProblem(
                 kind = "foreign_flag",
-                word = problem.word[:2] if glued else problem.word,
+                word = word,
                 spec = command,
                 owners = owners,
                 at = problem.at,

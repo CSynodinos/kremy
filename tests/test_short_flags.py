@@ -127,16 +127,48 @@ class Stock(CommandGroup):
         return f"{self.quiet} {self.number}"
 
 
-def test_a_value_in_a_bundle_before_the_command_leaves_the_next_word_to_be_read() -> None:
-    #* Where a group's flags are read before its command: the bundle is one word, so the command after it is read too.
+def test_a_value_in_a_bundle_before_the_command_is_moved_after_it_and_the_next_word_read() -> None:
+    #* The bundle is one word, so the command after it is read too; the fix moves its flags after the command.
     runner = Runner(Main(app_with(Shop, [Stock])), program = "app")
     assert runner.invoke("stock -qn5 shw").stderr == (
-        "error: -qn5: -n takes a value, so it is a word of its own\n"
+        "error: -qn5 must come after the command\n"
         'error: "shw" is not a command of "app stock"\n'
+        "write: app stock show -q -n 5\n"
         "usage: app stock <command> [--quiet] [--number <int>]\n"
         "see: app stock --help\n"
         )
 
+
+
+class Shelf(CommandGroup):
+    def count(self) -> str:
+        return "0"
+
+
+@pytest.mark.parametrize(("argv", "lines"), [
+    #* Its value in the word, after =, or the next word: moved after the command, a word each.
+    ("-qn5 stock show", ["error: -qn5 must come after the command", "write: app stock show -q -n 5"]),
+    ("stock -qn=7 show", ["error: -qn must come after the command", "write: app stock show -q -n 7"]),
+    ("-qn 5 stock show", ["error: -qn must come after the command", "write: app stock show -q -n 5"]),
+    #* Another group's: told by the first letter its command doesn't have, as that flag alone is.
+    ("-qn5 shelf count", ['error: -q is a flag of "app stock", not of "app shelf count"', "usage: app shelf count"]),
+    ])
+def test_a_bundle_ending_in_a_value_flag_before_the_command(argv: str, lines: list[str]) -> None:
+    runner = Runner(Main(app_with(Shop, [Stock, Shelf])), program = "app")
+    assert _first_lines(runner, argv) == lines
+    if lines[1].startswith("write: "):
+        result = runner.invoke(lines[1].removeprefix("write: app "))
+        assert (result.exit_code, result.stdout) == (0, "True 5\n" if "5" in argv else "True 7\n")
+
+
+def test_a_glued_value_typed_with_two_dashes_keeps_its_value() -> None:
+    #* --n5 is -n 5, its number kept; --nope, no number after the letter, is a name that isn't there.
+    assert _first_lines(function_app, "--n5") == ["error: --n5: a flag's value is a word of its own", "write: app -n 5"]
+    assert _first_lines(function_app, "--n-2") == [
+        "error: --n-2: a flag's value is a word of its own",
+        "write: app -n -2",
+        ]
+    assert _first_lines(function_app, "--nope")[0] == "error: --nope is not a flag of app"
 
 def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
     assert _first_lines(function_app, "-n3k") == [

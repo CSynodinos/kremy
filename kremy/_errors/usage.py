@@ -189,6 +189,9 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             at = problem.at
             end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
             moved = tuple(ctx.argv[at:at + problem.moved])
+            if problem.fix:
+                #* A bundle (`-qn5`) moves as its flags, a word each (`-q -n 5`).
+                moved = (*_bundle_words(problem.fix), *moved[1:])
             edits = (Edit(at, problem.moved), Edit(end, 0, moved, last = True))
             return f"{shown} must come after the command", Fix(edits)
         case "foreign_flag":

@@ -110,9 +110,15 @@ class ErrorDisplay:
 
         def said(problem: ErrorLine) -> Text:
             #* The sentence, with the parts its type marked in their style (same length: `sentence` swaps characters).
-            line = Text(sentence(problem.text))
+            #* A control character the user typed is shown escaped (`\n`, `\x1b`): the sentence stays one line, and
+            #* sends the terminal no code of its own; `at` keeps the marks on the characters they were on.
+            shown = [_visible(char) for char in problem.text]
+            at = [0]
+            for part in shown:
+                at.append(at[-1] + len(part))
+            line = Text(sentence("".join(shown)))
             for start, end, style in problem.marks:
-                line.stylize(style, start, end)
+                line.stylize(style, at[start], at[end])
             return line
 
         if terminal:
@@ -148,6 +154,19 @@ class ErrorDisplay:
         see = Text.assemble(ONION if terminal else "", ("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help"))
         console.print(see)
         return drawn_text(buffer)
+
+
+def _visible(char: str) -> str:
+    """
+    A character as a sentence shows it: itself, or a control character escaped (`\\n`, `\\x1b`), and the character
+    kremy marks a space it keeps from wrapping with, which would be drawn as a space.
+    """
+    import unicodedata
+
+    if unicodedata.category(char) not in ("Cc", "Zl", "Zp") and char != KEPT_SPACE:
+        return char
+    named = {"\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    return named.get(char) or (f"\\x{ord(char):02x}" if ord(char) < 0x100 else f"\\u{ord(char):04x}")
 
 
 @dataclass(frozen = True, slots = True)

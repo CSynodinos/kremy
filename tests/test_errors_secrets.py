@@ -316,6 +316,36 @@ def test_a_control_character_is_quoted_as_bash_writes_it() -> None:
         )
 
 
+
+def counted(*, times: int = 1) -> None:
+    """Count."""
+
+
+def test_a_control_character_in_a_sentence_is_shown_escaped() -> None:
+    #* The sentence stays one line and sends the terminal no code: the character written as Python writes it.
+    assert _stderr(counted, ["--times", "a\nb\x1b[0m\x85\u2028"]) == (
+        'error: --times: "a\\nb\\x1b[0m\\x85\\u2028" is not an int\n'
+        "usage: app [--times <int>]\n"
+        "see: app --help\n"
+        )
+
+
+def test_kremy_s_marker_character_typed_is_written_escaped() -> None:
+    #* U+E000 marks a space kremy keeps from wrapping, drawn as a space: one typed is escaped, never drawn as a space.
+    assert _stderr(counted, ["--times", "a b\ue000"]) == (
+        'error: --times: "a b\\ue000" is not an int\n'
+        "usage: app [--times <int>]\n"
+        "see: app --help\n"
+        )
+    if sys.platform != "win32":
+        assert _stderr(named, ["--nme", "a b\ue000"]) == (
+            "error: --nme is not a flag of app\n"
+            "write: app --name $'a b\\ue000'\n"
+            "usage: app [--name <text>]\n"
+            "see: app --help\n"
+            )
+
+
 def signin(name: str = "anon", *, password: SecretStr = SecretStr("unset"), times: int = 1, quiet: bool = False) -> None:
     """Sign in."""
 

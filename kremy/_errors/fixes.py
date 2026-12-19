@@ -3,6 +3,7 @@ A fix line: the edits a problem's fix makes to the words typed, made at once for
 to be shown only if it reads clean, and quoted for the shell (a placeholder, `<name>`, left as the help writes it).
 """
 from .displays import RunContext
+from .._help import KEPT_SPACE
 from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, forms_of
 from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass
@@ -411,7 +412,10 @@ def _posix_quote(word: str) -> str:
 
 
 def _is_control(char: str) -> bool:
-    """Whether a character is a control character or a line or paragraph separator (`unicodedata`'s Cc, Zl, Zp)."""
+    """
+    Whether a character is written escaped: a control character or a line or paragraph separator (`unicodedata`'s Cc,
+    Zl, Zp), or the one kremy marks a space it keeps from wrapping with, which would be drawn as a space.
+    """
     import unicodedata
 
-    return unicodedata.category(char) in ("Cc", "Zl", "Zp")
+    return unicodedata.category(char) in ("Cc", "Zl", "Zp") or char == KEPT_SPACE

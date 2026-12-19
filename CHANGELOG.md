@@ -5,6 +5,18 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [Unreleased]
+
+### Added
+
+- **`PositiveNumber`, `NegativeNumber` and `NonNegativeNumber`** in `kremy.models`, enforced 0.5.0's new types (a
+  finite number above, below, or from 0), worded in the help and the errors as kremy's other numbers are
+  (`"inf" is not a number above 0 (not infinite)`).
+
+### Changed
+
+- **Requires enforced 0.5.0 or later** (was 0.4.0), for those types.
+
 ## [0.6.2] - 2026-12-19
 
 ### Changed

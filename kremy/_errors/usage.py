@@ -4,15 +4,19 @@ line (`fixes`).
 """
 from .displays import ErrorLine, RunContext
 from .fixes import (
+    SECRET_PLACEHOLDER,
     Edit,
     Fix,
     Placeholder,
     apply_edits,
+    node_reached,
     positional_in_place,
     reads_clean,
     replace_value,
     replace_word,
+    sentence_with_secrets_hidden,
     shell_line,
+    words_with_secrets_hidden,
     )
 from .._spec import (
     AppSpec,
@@ -25,7 +29,7 @@ from .._spec import (
     listed,
     without_trailing_underscore,
     )
-from .._scan import UsageProblem, flag_table, is_switch, split_flag_word
+from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from .._help import named_aliases, type_wording
 from .._run.program import program_word
 
@@ -48,9 +52,31 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
         words: list[str] | None = list(fix.whole_line)
     else:
         words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
+    text = sentence_with_secrets_hidden(text, problem, ctx)
     if words is None or not reads_clean(ctx, words):
         return ErrorLine(text)
-    return ErrorLine(text, shell_line(ctx, words), shell_line(ctx, list(ctx.argv)))
+    return ErrorLine(
+        text,
+        shell_line(ctx, words_with_secrets_hidden(ctx, node_reached(ctx, words, problem.spec), words)),
+        shell_line(ctx, words_with_secrets_hidden(ctx, problem.spec, list(ctx.argv), read_positionals = False)),
+        )
+
+
+def _bundle_words(fix: str) -> list[str]:
+    """
+    A bundle's fix as its words: the flags (`-q`, `-n`, or `-n=-x`), then the value as typed, one word even with spaces
+    in it (`-q -n my file` is `-q`, `-n`, `my file`).
+    """
+    written: list[str] = []
+    rest = fix
+    while rest:
+        head, _, tail = rest.partition(" ")
+        if not (head.startswith("-") and (len(head) == 2 or head[2:3] == "=")):
+            written.append(rest)
+            break
+        written.append(head)
+        rest = tail
+    return written
 
 
 def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
@@ -65,7 +91,8 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             if not fix:
                 return text, Fix()
             #* No "did you mean": the fix line names the flag, and it is the line that is copied.
-            return text, replace_word(problem, ctx, _keep_value(spec, word, _first_spelling(fix)))
+            written = _keep_value(spec, word, _first_spelling(fix))
+            return text, replace_word(problem, ctx, written, *_value_to_choose(problem, ctx, written))
         case "negated_switch":
             #* --no-verbose for the switch --verbose: the word is left out, never turned into its opposite.
             return f"{fix} is a switch, off unless typed: leave it out", replace_word(problem, ctx)
@@ -75,9 +102,13 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
             return f"{shown} {rule}", replace_word(problem, ctx, spelling)
         case "bundled_value":
-            #* -qn 3: the switches are words of their own, and the value flag keeps the value after it.
-            text = f"{word}: -{word[-1]} takes a value, so it is a word of its own"
-            return text, replace_word(problem, ctx, *fix.split())
+            #* -qn 3, -qn5, -qn=5: the switches are words of their own, and the value flag keeps its value after it.
+            written = _bundle_words(fix)
+            value_flag = next(word for word in reversed(written) if word.startswith("-") and word[1:2].isalpha())
+            text = f"{word}: {value_flag[:2]} takes a value, so it is a word of its own"
+            if written[-1] == value_flag:                   # -qn with no value after it: the value's placeholder
+                written += _value_to_choose(problem, ctx, value_flag)
+            return text, replace_word(problem, ctx, *written)
         case "glued_value":
             #* The value as typed, one word, even with spaces in it: never split again.
             flag_word, _, value = fix.partition(" ")
@@ -104,11 +135,20 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
                 return f"{shown} is given twice: type it once, as -{entry.short * 2} to count two", Fix()
             return f"{shown} is given twice: type it once", Fix()
         case "pair_no_equals":
+            if _holds_secrets(spec, form):
+                #* What was typed may be the key or the value: neither is written back, the pair left to the user.
+                return f'{shown} needs KEY=VALUE: "{SECRET_PLACEHOLDER}" has no =', replace_value(
+                    problem, ctx, Placeholder("<KEY=secret>"),
+                    )
             return (
                 f'{shown} needs KEY=VALUE: "{problem.value}" has no =',
                 replace_value(problem, ctx, f"{problem.value}=VALUE"),
                 )
         case "pair_no_key":
+            if _holds_secrets(spec, form):
+                return f'{shown} needs a key before the =: "={SECRET_PLACEHOLDER}"', replace_value(
+                    problem, ctx, Placeholder("<KEY=secret>"),
+                    )
             return (
                 f'{shown} needs a key before the =: "{problem.value}"',
                 replace_value(problem, ctx, f"KEY{problem.value}"),
@@ -149,6 +189,9 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             at = problem.at
             end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
             moved = tuple(ctx.argv[at:at + problem.moved])
+            if problem.fix:
+                #* A bundle (`-qn5`) moves as its flags, a word each (`-q -n 5`).
+                moved = (*_bundle_words(problem.fix), *moved[1:])
             edits = (Edit(at, problem.moved), Edit(end, 0, moved, last = True))
             return f"{shown} must come after the command", Fix(edits)
         case "foreign_flag":
@@ -201,6 +244,34 @@ def _command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str,
 def _first_spelling(fix: str) -> str:
     """The first of a fix's spellings (`--dry-run` of `--dry-run or --dry_run`): the one a fix line writes."""
     return fix.split(" or ")[0]
+
+
+def _holds_secrets(spec: Node, form: str) -> bool:
+    """Whether the flag typed as `form` holds secrets (`dict[str, SecretStr]`)."""
+    from .._values.bind import is_secret
+
+    entry = flag_table(spec).get(form)
+    return entry is not None and is_secret(entry.annotation)
+
+
+def _value_to_choose(problem: UsageProblem, ctx: RunContext, written: str) -> tuple[str, ...]:
+    """
+    The placeholder for the value of a flag a fix writes (in place of an unknown one, or out of a bundle: `-qn`), when
+    none was typed with it: the line ended there, or the next word is no value (`--tims --name x`). Without it, whatever
+    a fix line put next (another fix's `<name>`) would be read as its value.
+    """
+    entry = flag_table(problem.spec).get(written)
+    if entry is None or is_switch(entry) or "=" in written:
+        return ()
+    if problem.at >= 0:
+        at = problem.at
+    else:
+        at = ctx.argv.index(problem.word) if problem.word in ctx.argv else -1
+    following = ctx.argv[at + 1] if 0 <= at < len(ctx.argv) - 1 else None
+    if following is not None and not looks_like_flag(following):
+        return ()
+    kind = type_wording(entry.annotation, short = True, aliases = named_aliases(problem.spec))
+    return (Placeholder(f"<{kind}>"),)
 
 
 def _keep_value(spec: Node, word: str, spelling: str) -> str:

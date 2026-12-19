@@ -689,6 +689,37 @@ def test_a_hook_another_library_put_on_logging_during_the_run_is_kept() -> None:
     assert _log_text() == "WARNING shop: first\nWARNING shop: first\n"     # once a run: never copied twice
 
 
+def test_a_hook_made_with_functools_wraps_is_kept_and_called() -> None:
+    import functools
+
+    called: list[str] = []
+    hooks: list[object] = []
+
+    def work() -> None:
+        if not hooks:                                               # wraps copies the wrapped function's attributes
+            under = logging.Logger.callHandlers
+
+            @functools.wraps(under)
+            def their_hook(self: logging.Logger, record: logging.LogRecord) -> None:
+                called.append(record.getMessage())
+                under(self, record)
+
+            hooks.append(their_hook)
+            logging.Logger.callHandlers = their_hook                # type: ignore[method-assign]
+        logging.getLogger("shop").warning("in the run")
+
+    before = logging.Logger.callHandlers
+    try:
+        Runner(Main(work, log = True), program = "app").invoke("--log app.log")
+        assert logging.Logger.callHandlers is hooks[0]
+        logging.getLogger("shop").warning("after the run")
+        Runner(Main(work, log = True), program = "app").invoke("--log app.log")
+    finally:
+        logging.Logger.callHandlers = before                        # type: ignore[method-assign]
+    assert called == ["in the run", "after the run", "in the run"]
+    assert _log_text() == "WARNING shop: in the run\nWARNING shop: in the run\n"     # once a run: never copied twice
+
+
 def test_a_quiet_stretch_never_holds_a_line_back() -> None:
     import time
 

@@ -66,21 +66,21 @@ class Runner:
     and `sys.argv[0]` are the run's own, and are put back afterwards. The arguments are checked by enforced: a wrong
     one is an `InvalidDataError`. Not thread-safe: the streams and the environment belong to the process.
 
-        >>> from kremy import Main
-        >>> from kremy.testing import Runner
-        >>> def add(x: int, y: int) -> int:
-        ...     return x + y
-        >>> runner = Runner(Main(add))
-        >>> result = runner.invoke(["2", 3])
-        >>> result.exit_code, result.stdout
-        (0, '5\n')
-        >>> result = runner.invoke("2 three")
-        >>> result.exit_code
-        2
-        >>> print(result.stderr, end = "")
-        error: <y>: "three" is not an int
-        usage: app <x: int> <y: int>
-        see: app --help
+    >>> from kremy import Main
+    >>> from kremy.testing import Runner
+    >>> def add(x: int, y: int) -> int:
+    ...     return x + y
+    >>> runner = Runner(Main(add))
+    >>> result = runner.invoke(["2", 3])
+    >>> result.exit_code, result.stdout
+    (0, '5\n')
+    >>> result = runner.invoke("2 three")
+    >>> result.exit_code
+    2
+    >>> print(result.stderr, end = "")
+    error: <y>: "three" is not an int
+    usage: app <x: int> <y: int>
+    see: app --help
 
     With `strict = True`, what each command returns is also checked against its return annotation, after the call
     (a generator's items as they are printed): a command returning `"5"` for `-> int` makes `invoke` raise enforced's

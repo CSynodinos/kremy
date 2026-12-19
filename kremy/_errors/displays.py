@@ -4,10 +4,10 @@ What a display of something gone wrong holds, already worded, and how it is draw
 1), the app's `Fail` (`FailDisplay`, 1); and what a display needs to know of the run (`RunContext`). rich is imported
 only in `render()`.
 """
-from .._spec import CommandSpec
+from .._spec import CommandSpec, Flag
 from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, style_line, usage_grid
 from .._scan import ScannedCommand
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Final
 import re
@@ -110,9 +110,15 @@ class ErrorDisplay:
 
         def said(problem: ErrorLine) -> Text:
             #* The sentence, with the parts its type marked in their style (same length: `sentence` swaps characters).
-            line = Text(sentence(problem.text))
+            #* A control character the user typed is shown escaped (`\n`, `\x1b`): the sentence stays one line, and
+            #* sends the terminal no code of its own; `at` keeps the marks on the characters they were on.
+            shown = [_visible(char) for char in problem.text]
+            at = [0]
+            for part in shown:
+                at.append(at[-1] + len(part))
+            line = Text(sentence("".join(shown)))
             for start, end, style in problem.marks:
-                line.stylize(style, start, end)
+                line.stylize(style, at[start], at[end])
             return line
 
         if terminal:
@@ -148,6 +154,19 @@ class ErrorDisplay:
         see = Text.assemble(ONION if terminal else "", ("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help"))
         console.print(see)
         return drawn_text(buffer)
+
+
+def _visible(char: str) -> str:
+    """
+    A character as a sentence shows it: itself, or a control character escaped (`\\n`, `\\x1b`), and the character
+    kremy marks a space it keeps from wrapping with, which would be drawn as a space.
+    """
+    import unicodedata
+
+    if unicodedata.category(char) not in ("Cc", "Zl", "Zp") and char != KEPT_SPACE:
+        return char
+    named = {"\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    return named.get(char) or (f"\\x{ord(char):02x}" if ord(char) < 0x100 else f"\\u{ord(char):04x}")
 
 
 @dataclass(frozen = True, slots = True)
@@ -270,6 +289,9 @@ class RunContext:
         debug (bool): `KREMY_DEBUG` is on: nothing hidden.
         rescan (Callable[[list[str]], object] | None): Reads a command line as the run read its own, raising
             `UsageProblem` if it can't: a `write:` line is shown only if it reads clean. `None`: not checked.
+        secret_flags (Mapping[str, Flag]): Every flag the app takes a secret by, at any layer, by form (`--token`, a
+            group's `--signing-key`): its value is hidden wherever it is typed, also where the line reaches another
+            command than the one that has it.
     """
     argv: tuple[str, ...]
     program: str
@@ -278,6 +300,7 @@ class RunContext:
     scanned: ScannedCommand | None = None
     debug: bool = False
     rescan: Callable[[list[str]], object] | None = None
+    secret_flags: Mapping[str, Flag] = field(default_factory = dict[str, Flag])
 
 
 def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:

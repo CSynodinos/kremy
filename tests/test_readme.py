@@ -78,3 +78,28 @@ def test_a_failing_test_is_caught(tmp_path: Path) -> None:
     assert failure.startswith("README line 3: test_x.py fails\ntest_bad:\nTraceback (most recent call last):\n")
     assert failure.endswith("\nAssertionError")
     assert "test_ok" not in failure
+
+
+def test_a_linked_temporary_folder_is_taken_off_in_both_forms(tmp_path: Path) -> None:
+    #* macOS's temporary folder is a link (/var to /private/var): a traceback names the real path, the harness the link.
+    real = tmp_path / "private" / "apps"
+    real.mkdir(parents = True)
+    link = tmp_path / "apps"
+    try:
+        link.symlink_to(real, target_is_directory = True)
+    except OSError:
+        pytest.skip("no symbolic links here")
+    sep = examples.os.sep
+    output = f'File "{real}{sep}fetch.py", line 3\nFile "{link}{sep}fetch.py", line 4\n'
+    assert examples.without_folder(output, link) == 'File "fetch.py", line 3\nFile "fetch.py", line 4\n'
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason = "a POSIX path")
+def test_the_resolved_folder_is_taken_off_whole_when_the_given_one_ends_it() -> None:
+    #* /var/x/apps is the end of /private/var/x/apps: taken off first, it would leave /privatefetch.py.
+    class Linked(type(Path())):
+        def resolve(self, strict: bool = False) -> Path:
+            return Path("/private" + str(self))
+
+    output = 'File "/private/var/x/apps/fetch.py", line 3\n'
+    assert examples.without_folder(output, Linked("/var/x/apps")) == 'File "fetch.py", line 3\n'

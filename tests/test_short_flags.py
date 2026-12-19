@@ -8,11 +8,12 @@ from typing import Annotated
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag, hide
 from kremy._errors import ErrorLine, RunContext, usage_problem_line
 from kremy._scan import UsageProblem, scan_app, scan_commandspec
+from kremy._scan.meant import switches_then_value
 from kremy._app import build_app_spec
-from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, get_function_spec
+from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, get_function_spec
 from kremy.testing import Runner
 from app_cases import app_with
 
@@ -42,6 +43,9 @@ class Deploy(CommandGroup[App]):
 
 
 function_app = Runner(Main(tool), program = "app")
+quiet_flag, number_flag = (
+    next(flag for flag in get_function_spec(tool).flags if flag.name == name) for name in ("quiet", "number")
+    )
 class_app = Runner(Main(app_with(App, [Deploy])), program = "app")
 
 
@@ -84,6 +88,127 @@ def test_a_value_flag_ends_a_bundle_and_the_fix_writes_it_apart() -> None:
         "write: app -l -q -n 3",
         ]
 
+
+_FUNCTION_TAIL = "usage: app [--long] [--quiet] [--number <int>]\nsee: app --help\n"
+
+
+@pytest.mark.parametrize(("argv", "written"), [
+    ("-qn5", "-q -n 5"),
+    ("-qn=5", "-q -n 5"),
+    ("-lqn5", "-l -q -n 5"),
+    ("-qn5=3", "-q -n 5=3"),                            # the value as typed, as -n5=3 alone keeps it
+    ("-qn=-5", "-q -n -5"),                             # a negative number is a value, written apart
+    ("-qn", "-q -n <int>"),                             # no value after it: the value's placeholder
+    ])
+def test_a_value_in_the_bundle_is_written_apart_and_kept(argv: str, written: str) -> None:
+    result = function_app.invoke(argv)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert result.stderr == (
+        f"error: {argv}: -n takes a value, so it is a word of its own\n"
+        f"write: app {written}\n"
+        f"{_FUNCTION_TAIL}"
+        )
+
+
+def test_a_value_in_the_bundle_leaves_the_next_word_to_be_read() -> None:
+    assert function_app.invoke("-qn5 --lng").stderr == (
+        "error: -qn5: -n takes a value, so it is a word of its own\n"
+        "error: --lng is not a flag of app\n"
+        "write: app -q -n 5 --long\n"
+        f"{_FUNCTION_TAIL}"
+        )
+
+
+class Shop(BaseApp):
+    pass
+
+
+class Stock(CommandGroup):
+    quiet: bool = flag(default = False, short = "q")
+    number: int = flag(default = 0, short = "n")
+
+    def show(self) -> str:
+        return f"{self.quiet} {self.number}"
+
+
+def test_a_value_in_a_bundle_before_the_command_is_moved_after_it_and_the_next_word_read() -> None:
+    #* The bundle is one word, so the command after it is read too; the fix moves its flags after the command.
+    runner = Runner(Main(app_with(Shop, [Stock])), program = "app")
+    assert runner.invoke("stock -qn5 shw").stderr == (
+        "error: -qn5 must come after the command\n"
+        'error: "shw" is not a command of "app stock"\n'
+        "write: app stock show -q -n 5\n"
+        "usage: app stock <command> [--quiet] [--number <int>]\n"
+        "see: app stock --help\n"
+        )
+
+
+
+class Shelf(CommandGroup):
+    def count(self) -> str:
+        return "0"
+
+
+@pytest.mark.parametrize(("argv", "lines"), [
+    #* Its value in the word, after =, or the next word: moved after the command, a word each.
+    ("-qn5 stock show", ["error: -qn5 must come after the command", "write: app stock show -q -n 5"]),
+    ("stock -qn=7 show", ["error: -qn must come after the command", "write: app stock show -q -n 7"]),
+    ("-qn 5 stock show", ["error: -qn must come after the command", "write: app stock show -q -n 5"]),
+    #* Another group's: told by the first letter its command doesn't have, as that flag alone is.
+    ("-qn5 shelf count", ['error: -q is a flag of "app stock", not of "app shelf count"', "usage: app shelf count"]),
+    ])
+def test_a_bundle_ending_in_a_value_flag_before_the_command(argv: str, lines: list[str]) -> None:
+    runner = Runner(Main(app_with(Shop, [Stock, Shelf])), program = "app")
+    assert _first_lines(runner, argv) == lines
+    if lines[1].startswith("write: "):
+        result = runner.invoke(lines[1].removeprefix("write: app "))
+        assert (result.exit_code, result.stdout) == (0, "True 5\n" if "5" in argv else "True 7\n")
+
+
+def test_a_glued_value_typed_with_two_dashes_keeps_its_value() -> None:
+    #* --n5 is -n 5, its number kept; --nope, no number after the letter, is a name that isn't there.
+    assert _first_lines(function_app, "--n5") == ["error: --n5: a flag's value is a word of its own", "write: app -n 5"]
+    assert _first_lines(function_app, "--n-2") == [
+        "error: --n-2: a flag's value is a word of its own",
+        "write: app -n -2",
+        ]
+    assert _first_lines(function_app, "--nope")[0] == "error: --nope is not a flag of app"
+
+
+@hide
+class Vault(CommandGroup):
+    quiet: bool = flag(default = False, short = "q")
+    number: int = flag(default = 0, short = "n")
+    depth: int = flag(default = 0)
+
+    def show(self) -> None: ...
+
+
+@pytest.mark.parametrize("argv", ["-qn5 shelf count", "--depth 3 shelf count"])
+def test_a_hidden_group_s_flag_before_another_command_never_names_its_group(argv: str) -> None:
+    #* The group is hidden, so no line names it: the flag is told as typed too early, with no fix.
+    runner = Runner(Main(app_with(Shop, [Vault, Shelf])), program = "app")
+    flag_word = argv.split()[0]
+    assert runner.invoke(argv).stderr == (
+        f"error: {flag_word} must come after the command\n"
+        "usage: app <command>\n"
+        "see: app --help\n"
+        )
+
+
+def test_a_bundle_starting_with_a_value_flag_is_left_to_the_glued_value_rule() -> None:
+    #* -nq is -n with the value q: never split as a bundle of switches.
+    table: dict[str, Flag | Positional] = {"-n": number_flag, "-q": quiet_flag}
+    assert switches_then_value("-nq", "-nq", table) is None
+    assert switches_then_value("-qn5", "-qn5", table) == ("-q -n 5", None)
+
+
+def test_a_problem_made_by_hand_finds_its_word_in_the_line() -> None:
+    #* With no place of its own, its word is looked for in the line: the value it needs is a placeholder.
+    spec = get_function_spec(tool)
+    problem = UsageProblem("unknown_flag", "--numbr", spec, fix = "--number")
+    line = usage_problem_line(problem, RunContext(argv = ("--numbr",), program = "app", target = tool))
+    assert (line.text, line.fix) == ("--numbr is not a flag of app", "app --number <int>")
 
 def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
     assert _first_lines(function_app, "-n3k") == [

@@ -35,7 +35,9 @@ from .._spec import (
     GroupSpec,
     LayerSpec,
     CommandSpec,
+    Flag,
     KremyDefinitionError,
+    Node,
     every_command,
     function_label,
     get_function_spec,
@@ -329,6 +331,7 @@ class Main:
                 spec = spec,
                 scanned = scanned,
                 rescan = self._rescan(),
+                secret_flags = self._secret_flags(),
                 debug = env_flag(KremyEnv.DEBUG),
                 )
             if isinstance(problem, ValueProblems) and any(found.name == "log" for found in problem.problems):
@@ -400,15 +403,31 @@ class Main:
         except ValueError as refusal:
             raise _log_path_problem(text, str(refusal), scanned, node) from None
 
+    def _secret_flags(self) -> dict[str, Flag]:
+        """Every flag the app takes a secret by, at any layer, by form: what a fix line hides wherever it is typed."""
+        from .._scan import flag_table
+        from .._values.bind import is_secret
+
+        commands = every_command(self._app.commands) if self._app is not None else [self._spec]
+        return {
+            form: entry
+            for command in commands
+            for form, entry in flag_table(command).items()
+            if isinstance(entry, Flag) and is_secret(entry.annotation)
+            }
+
     def _rescan(self) -> Callable[[list[str]], object]:
-        """How a fix line is read again before it is shown: as this app reads a line, `--version` first."""
+        """
+        How a fix line is read again before it is shown: as this app reads a line, `--version` first. It gives what the
+        line reaches (the command, or the group where it stops), so the fix line is written by that one's flags.
+        """
         app, has_version = self._app, self._version is not None
         scan: Callable[[list[str]], object]
         if app is not None:
-            scan = lambda words: scan_app(app, words)
+            scan = lambda words: _node_at(app, scan_app(app, words).command_sequence)
         else:
             spec = self._spec
-            scan = lambda words: scan_commandspec(spec, words)
+            scan = lambda words: (scan_commandspec(spec, words), spec)[1]
 
         def rescan(words: list[str]) -> object:
             return None if has_version and asks_for_version(words) else scan(words)
@@ -588,3 +607,11 @@ def _check_defaults(spec: CommandSpec) -> None:
     except ValueProblems:
         pass
     return
+
+
+def _node_at(app: AppSpec, command_sequence: tuple[str, ...]) -> Node:
+    """What a class app's command words reach, as the scanner read them: the app, a group, or the command."""
+    node: Node = app
+    for word in command_sequence:
+        node = cast(AppSpec | GroupSpec, node).commands[word]    # only the last word names a command
+    return node

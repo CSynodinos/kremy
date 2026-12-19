@@ -12,7 +12,14 @@ from .displays import (
     TracebackDisplay,
     )
 from .usage import usage_problem_line, word_problem
-from .fixes import apply_edits, reads_clean, shell_line
+from .fixes import (
+    apply_edits,
+    node_reached,
+    reads_clean,
+    sentence_with_secrets_hidden,
+    shell_line,
+    words_with_secrets_hidden,
+    )
 from .values import value_problem_line
 from .tracebacks import app_traceback, code_place, definition_place
 from .failures import Fail, UsageError
@@ -63,15 +70,20 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
         lines: tuple[ErrorLine, ...] = (usage_problem_line(e, ctx),)
     else:
         worded = [word_problem(problem, ctx) for problem in problems]
-        combined = ""
+        typed = list(ctx.argv)
+        words = None
         if all(fix.edits for _, fix in worded):
             words = apply_edits(ctx.argv, [edit for _, fix in worded for edit in fix.edits])
-            if words is not None and reads_clean(ctx, words):
-                combined = shell_line(ctx, words)
+        node = problems[-1].spec
+        combined = ""
+        if words is not None and reads_clean(ctx, words):
+            combined = shell_line(ctx, words_with_secrets_hidden(ctx, node_reached(ctx, words, node), words))
+        typed_shown = shell_line(ctx, words_with_secrets_hidden(ctx, node, typed, read_positionals = False))
+        sentences = [sentence_with_secrets_hidden(text, problem, ctx) for problem, (text, _) in zip(problems, worded)]
         lines = tuple(
-            ErrorLine(text, combined, shell_line(ctx, list(ctx.argv))) if position == len(worded) - 1 and combined
-            else ErrorLine(text)
-            for position, (text, _) in enumerate(worded)
+            ErrorLine(sentence, combined, typed_shown) if position == len(sentences) - 1 and combined
+            else ErrorLine(sentence)
+            for position, sentence in enumerate(sentences)
             )
     return _error_display(problems = lines, spec = problems[-1].spec, ctx = ctx)
 

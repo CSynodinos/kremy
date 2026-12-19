@@ -109,7 +109,8 @@ def run_readme(readme: Path = README, *, colours: bool = False) -> Outcome:
     """Every block, in order: the apps written, the distributions installed, the commands run."""
     outcome = Outcome()
     with tempfile.TemporaryDirectory() as folder:
-        apps, site = Path(folder, "apps"), Path(folder, "site")
+        #* Resolved: on macOS the temporary folder is a link (/var to /private/var), and a traceback names the real path.
+        apps, site = Path(folder, "apps").resolve(), Path(folder, "site").resolve()
         apps.mkdir()
         site.mkdir()
         for block in blocks(readme.read_text(encoding = "utf-8")):
@@ -194,6 +195,16 @@ def _install(project: dict, site: Path) -> None:
         )
 
 
+def without_folder(output: str, folder: Path) -> str:
+    """
+    The output with the folder's path taken off the paths in it, as given and as resolved (a link: macOS's /var is
+    /private/var), the longest first so neither is cut from inside the other.
+    """
+    for path in sorted({str(folder), str(folder.resolve())}, key = len, reverse = True):
+        output = output.replace(f"{path}{os.sep}", "")
+    return output
+
+
 def _run(command: str, apps: Path, site: Path, *, colour: bool) -> str:
     """One `$ command`: `NAME=value` words set its environment, `python3 x.py` runs a script, `greet` the file."""
     words = shlex.split(command)
@@ -211,7 +222,7 @@ def _run(command: str, apps: Path, site: Path, *, colour: bool) -> str:
         text = True, encoding = "utf-8", timeout = 60,
         )
     #* A traceback names the script by its full path: here, the temporary folder's, so it is said as typed.
-    output = done.stdout.replace(f"{apps}{os.sep}", "")
+    output = without_folder(done.stdout, apps)
     return "\n".join(line.rstrip() for line in output.rstrip().splitlines())
 
 

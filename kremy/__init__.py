@@ -4,7 +4,6 @@ kremy: a class-based command-line framework, validated by enforced.
 A function app (`run(greet)`, or `cli = Main(greet)` then `cli()`) or a class app (`BaseApp`, `CommandGroup`,
 `flag`: `class App(BaseApp, groups = [Deploy, Status])`, then `run(App)`).
 """
-
 from ._classes import AppParent, BaseApp, CommandGroup, flag, flags
 from ._printing.echo import echo
 from ._run.main import Main, run
@@ -18,8 +17,8 @@ from ._main_flags.verbosity import verbosity_level
 from ._spec import KremyDefinitionError
 
 
-__version__ = "0.5.0"
-__all__: list[str] = [
+__version__ = "0.6.1"
+__all__ = [
     "AppParent",
     "BaseApp",
     "CommandGroup",

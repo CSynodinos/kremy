@@ -197,8 +197,10 @@ class RunLog:
 _run_of_this_context: ContextVar[RunLog | None] = ContextVar("kremy_log_run", default = None)
 _OPEN_RUNS_LOCK: Final = threading.RLock()
 _open_runs: list[RunLog] = []
-#* `logging.Logger.callHandlers` as it was before kremy copied records from it, while any run has a log.
-_call_handlers_before_wrapping: list[Any] = []
+#* While kremy's wrapper of `logging.Logger.callHandlers` is installed: what it wrapped, then the wrapper itself, the
+#* one object kremy compares by identity (a hook made with `functools.wraps` copies a function's attributes, so no
+#* marker tells kremy's from another's).
+_call_handlers_wrapping: list[Any] = []
 
 
 def any_run_has_a_log() -> bool:
@@ -259,9 +261,9 @@ def _call_handlers_needs_wrapping() -> bool:
     """
     import logging
 
-    if not _call_handlers_before_wrapping:
+    if not _call_handlers_wrapping:
         return True
-    return logging.Logger.callHandlers is _call_handlers_before_wrapping[0]
+    return logging.Logger.callHandlers is _call_handlers_wrapping[0]
 
 
 def _wrap_call_handlers_to_copy_records() -> None:
@@ -272,7 +274,6 @@ def _wrap_call_handlers_to_copy_records() -> None:
     import logging
 
     original_call_handlers = logging.Logger.callHandlers
-    _call_handlers_before_wrapping[:] = [original_call_handlers]
 
     def call_handlers_and_copy_to_logs(self: logging.Logger, record: logging.LogRecord) -> None:
         """Call the logger's handlers as Python would, then write the record to the log if this logger's reach it."""
@@ -281,7 +282,7 @@ def _wrap_call_handlers_to_copy_records() -> None:
             _write_record_to_open_logs(record)
         return
 
-    setattr(call_handlers_and_copy_to_logs, "__kremy_copies_records__", True)
+    _call_handlers_wrapping[:] = [original_call_handlers, call_handlers_and_copy_to_logs]
     logging.Logger.callHandlers = call_handlers_and_copy_to_logs         # type: ignore[method-assign]
     return
 
@@ -291,8 +292,9 @@ def _restore_call_handlers() -> None:
 
     #* Put back only over kremy's own wrapper: a library that wrapped it since keeps its hook, and calls kremy's, which
     #* copies nothing with no run open (and stays installed, so the next run doesn't wrap it twice).
-    if _call_handlers_before_wrapping and getattr(logging.Logger.callHandlers, "__kremy_copies_records__", False):
-        logging.Logger.callHandlers = _call_handlers_before_wrapping.pop()       # type: ignore[method-assign]
+    if _call_handlers_wrapping and logging.Logger.callHandlers is _call_handlers_wrapping[1]:
+        logging.Logger.callHandlers = _call_handlers_wrapping[0]                 # type: ignore[method-assign]
+        _call_handlers_wrapping.clear()
     return
 
 

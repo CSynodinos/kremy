@@ -11,6 +11,7 @@ lives in the app, `tree`; what they return, `problems`.
 """
 from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem
 from .words import flag_table, is_switch, looks_like_flag, split_flag_word
+from .meant import closest_name
 from .command import scan_commandspec
 from .tree import plugin_on_path
 from .app import scan_app
@@ -21,6 +22,7 @@ __all__ = [
     "ProblemKind",
     "ScannedCommand",
     "UsageProblem",
+    "closest_name",
     "flag_table",
     "is_switch",
     "looks_like_flag",

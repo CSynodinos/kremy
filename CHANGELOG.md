@@ -5,7 +5,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
-## [Unreleased]
+## [0.7.0] - Unreleased
 
 ### Added
 

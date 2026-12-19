@@ -1,7 +1,8 @@
 """
-The README's examples run, and print what it says (`tools/readme_examples.py`): every app is
-written and every `$ command` run in a fresh interpreter, its whole output compared; the coloured images in
-`assets/readme` are what those commands print today, and each is shown.
+The examples of the README and of the site's pages run, and print what they say (`tools/readme_examples.py`): every
+app is written and every `$ command` run in a fresh interpreter, its whole output compared, and every file a page
+says a run wrote holds what it says; the coloured images in `assets/readme` are what those commands print today, and
+each is shown.
 """
 from pathlib import Path
 import importlib.util
@@ -33,9 +34,11 @@ def test_every_command_prints_what_the_readme_says(made: tuple[dict[Path, str], 
     assert not failures, "\n\n".join(failures)
 
 
-def test_the_readme_runs_its_examples() -> None:
-    found = examples.blocks(examples.README.read_text(encoding = "utf-8"))
-    assert sum(len(examples.commands(block)) for block in found if block.kind == "console") >= 15
+def test_the_pages_run_their_examples() -> None:
+    found = [block for page in examples.PAGES for block in examples.blocks(page.read_text(encoding = "utf-8"))]
+    readme = examples.blocks(examples.README.read_text(encoding = "utf-8"))
+    assert sum(len(examples.commands(block)) for block in readme if block.kind == "console") >= 12
+    assert sum(len(examples.commands(block)) for block in found if block.kind == "console") >= 60
     assert all({"file", "test", "not run"} & block.marks.keys() for block in found if block.kind == "python")
     assert any("test" in block.marks for block in found), "the test runner's example is never run"
 
@@ -47,10 +50,10 @@ def test_the_images_are_what_the_examples_print(made: tuple[dict[Path, str], lis
     stale = [str(path.relative_to(ROOT)) for path, content in images.items()
              if not path.exists() or path.read_text(encoding = "utf-8") != content]
     assert not stale, f"run python tools/readme_examples.py: {stale}"
-    text = examples.README.read_text(encoding = "utf-8")
+    text = "".join(page.read_text(encoding = "utf-8") for page in examples.PAGES)
     for path in images:
         assert f"https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/{path.name}" in text, (
-            f"{path.name} is made but the README never shows it"
+            f"{path.name} is made but no page shows it"
             )
 
 
@@ -65,7 +68,22 @@ def test_a_wrong_output_is_caught(tmp_path: Path) -> None:
     failures = examples.run_readme(readme).failures
     assert len(failures) == 2
     assert any(failure.startswith("README line 17: a python block needs") for failure in failures)
-    assert any("--- the README says:\nhello\n--- it prints:\nhi" in failure for failure in failures)
+    assert any("--- the page says:\nhello\n--- it prints:\nhi" in failure for failure in failures)
+
+
+def test_a_file_that_holds_something_else_is_caught(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "<!-- file: note -->\n```python\nfrom pathlib import Path\nfrom kremy import run\n\n"
+        "def note() -> None:\n    Path('out.txt').write_text('said\\n')\n\nrun(note)\n```\n\n"
+        "```console\n$ note\n```\n\n<!-- holds: out.txt -->\n```text\nnot said\n```\n"
+        "\n<!-- holds: missing.txt -->\n```text\nanything\n```\n",
+        encoding = "utf-8",
+        )
+    assert examples.run_readme(readme).failures == [
+        "README line 18: out.txt\n--- the page says:\nnot said\n--- it holds:\nsaid",
+        "README line 23: missing.txt\n--- the page says:\nanything\n--- it holds:\n(no file missing.txt)",
+        ]
 
 
 def test_a_failing_test_is_caught(tmp_path: Path) -> None:

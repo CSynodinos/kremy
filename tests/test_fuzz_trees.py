@@ -11,8 +11,6 @@ pytest.importorskip("hypothesis")
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import re
-import shlex
-import sys
 import types
 
 from hypothesis import assume, given, strategies as st
@@ -20,7 +18,7 @@ from hypothesis import assume, given, strategies as st
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy.testing import Runner
 from fuzzing.apps import CALLS
-from fuzzing.oracles import check_run
+from fuzzing.oracles import check_run, split_fix_line
 
 
 WORDS = ["alpha", "beta", "gamma", "delta", "sync", "build", "push", "pull", "clean", "show", "stop", "list"]
@@ -137,9 +135,9 @@ def test_every_path_runs_its_command_and_a_near_one_is_fixed(tree: Tree, data: s
     near = [*path[:at], *([mistake] if mistake else []), *path[at + 1:]]
     result = check_run(cli, near, program = "app")
     fixes = [line.removeprefix("write: ") for line in result.stderr.splitlines() if line.startswith("write: ")]
-    if fixes and "<" not in fixes[0] and sys.platform != "win32":
+    if fixes and "<" not in fixes[0]:
         CALLS.clear()
-        fixed = runner.invoke(shlex.split(fixes[0])[1:])
+        fixed = runner.invoke(split_fix_line(fixes[0])[1:])
         #* It runs a command, or the words left after the command it names are values it refuses (`gamma beta alpha`
         #* fixed as `gamma delta alpha`: alpha is delta's value, no int): the line reads clean, only a value is wrong.
         errors = [line for line in fixed.stderr.splitlines() if line.startswith("error: ")]

@@ -112,6 +112,12 @@ def test_on_windows_the_line_is_quoted_for_cmd(monkeypatch: pytest.MonkeyPatch) 
     assert _shell_join(["two words", "--loud", '"q"', Placeholder("<name>")]) == '"two words" --loud \\"q\\" <name>'
 
 
+def test_on_windows_a_control_character_is_a_placeholder(monkeypatch: pytest.MonkeyPatch) -> None:
+    #* No Windows shell types one in a word: shown escaped, to be replaced by hand, the line still one line.
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert _shell_join(["a\nb ", "--loud"]) == "<a\\nb\\u2028> --loud"
+
+
 def test_a_placeholder_is_never_quoted() -> None:
     assert _shell_join([Placeholder("<eu|us>"), "a b"]) == "<eu|us> 'a b'"
 

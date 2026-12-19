@@ -134,9 +134,12 @@ _ANSI_C_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'"}
 
 def split_fix_line(fix: str) -> list[str]:
     """
-    A fix line's words, as a POSIX shell reads them: `'...'` as written, `"..."` and a bare word with `\\` escaping
-    the next character, and bash's `$'...'` with its escapes (`\\n`, `\\xHH`, `\\uHHHH`) decoded.
+    A fix line's words, as the platform's shell reads them: on Windows as a program's arguments are (`_split_windows`);
+    elsewhere as a POSIX shell does: `'...'` as written, `"..."` and a bare word with `\\` escaping the next character,
+    and bash's `$'...'` with its escapes (`\\n`, `\\xHH`, `\\uHHHH`) decoded.
     """
+    if sys.platform == "win32":
+        return _split_windows(fix)
     words: list[str] = []
     word: list[str] | None = None
     at = 0
@@ -187,10 +190,51 @@ def split_fix_line(fix: str) -> list[str]:
     return words
 
 
+def _split_windows(line: str) -> list[str]:
+    """
+    A line's words as a Windows program reads its arguments (the rules `subprocess.list2cmdline` quotes for): spaces
+    apart outside quotes, `"` opens and closes a quote, and backslashes are literal except before a `"`, where each
+    pair is one backslash and an odd one left makes the `"` literal.
+    """
+    words: list[str] = []
+    word: list[str] | None = None
+    quoted = False
+    at = 0
+    while at < len(line):
+        char = line[at]
+        if char in " \t" and not quoted:
+            if word is not None:
+                words.append("".join(word))
+                word = None
+            at += 1
+            continue
+        word = word if word is not None else []
+        if char == "\\":
+            end = at
+            while end < len(line) and line[end] == "\\":
+                end += 1
+            count = end - at
+            if end < len(line) and line[end] == '"':
+                word.append("\\" * (count // 2))
+                if count % 2:
+                    word.append('"')
+                    end += 1
+            else:
+                word.append("\\" * count)
+            at = end
+            continue
+        if char == '"':
+            quoted = not quoted
+        else:
+            word.append(char)
+        at += 1
+    if word is not None:
+        words.append("".join(word))
+    return words
+
+
 def _check_fix_line(cli: Main, argv: list[str], fix: str, program: str, shown: str) -> None:
     """A fix line reads clean as the app reads one (a placeholder as its first choice), and changes the line typed."""
-    if sys.platform == "win32":
-        return                                          # quoted for cmd.exe there: shlex can't read it back
     words = split_fix_line(fix)
     assert words[:len(program.split())] == program.split(), shown
     words = words[len(program.split()):]

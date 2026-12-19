@@ -11,6 +11,7 @@ pytest.importorskip("hypothesis")
 
 from collections.abc import Callable
 import sys
+import unicodedata
 
 from hypothesis import assume, given, strategies as st
 
@@ -63,7 +64,6 @@ def _bundled(units: list[list[str]], data: st.DataObject) -> list[list[str]]:
 
 
 @pytest.mark.fuzz
-@pytest.mark.skipif(sys.platform == "win32", reason = "a fix line is read back as a POSIX shell reads it")
 @given(
     line = tool_lines(secrets = False),
     mistake = st.sampled_from([_misspelled, _one_dash, _bundled]),
@@ -76,6 +76,10 @@ def test_a_line_one_mistake_away_is_fixed_to_the_line_meant(
     ) -> None:
     units, expected = line
     wrong = [word for unit in mistake(units, data) for word in unit]
+    #* No Windows shell can type a line separator in a word (nor kremy's own marker, U+E000, which it escapes as one):
+    #* its fix shows it as a placeholder, to be replaced by hand.
+    escaped = [char for char in "".join(wrong) if unicodedata.category(char) in ("Zl", "Zp") or char == "\ue000"]
+    assume(sys.platform != "win32" or not escaped)
     result = RUNNER.invoke(wrong)
     fixes = [line.removeprefix("write: ") for line in result.stderr.splitlines() if line.startswith("write: ")]
     assert result.exit_code == 2 and len(fixes) == 1, f"{wrong!r} got no fix:\n{result.stderr}"

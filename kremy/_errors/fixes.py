@@ -384,11 +384,22 @@ def _shell_join(words: list[str]) -> str:
     Words as one command line a shell reads back as the same words: `shlex.join` on POSIX, `subprocess.list2cmdline`
     on Windows. A placeholder (`<name>`) stays as the help writes it: it is replaced by hand, never run as it is.
     """
-    placeholder = [isinstance(word, Placeholder) for word in words]
-    if sys.platform == "win32":
-        import subprocess
-        return " ".join(word if keep else subprocess.list2cmdline([word]) for word, keep in zip(words, placeholder))
-    return " ".join(word if keep else _posix_quote(word) for word, keep in zip(words, placeholder))
+    return " ".join(word if isinstance(word, Placeholder) else _quoted(word) for word in words)
+
+
+def _quoted(word: str) -> str:
+    """
+    A word quoted for the platform's shell: `_posix_quote`, or on Windows as `subprocess.list2cmdline` quotes it; there
+    a word with a control character, which no Windows shell can type, is shown escaped as a placeholder (`<a\\nb>`):
+    the line stays one line, the word replaced by hand.
+    """
+    if sys.platform != "win32":
+        return _posix_quote(word)
+    import subprocess
+
+    if any(_is_control(char) for char in word):
+        return f"<{_posix_quote(word)[2:-1]}>"
+    return subprocess.list2cmdline([word])
 
 
 def _posix_quote(word: str) -> str:

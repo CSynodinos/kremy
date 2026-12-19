@@ -8,11 +8,12 @@ from typing import Annotated
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag, hide
 from kremy._errors import ErrorLine, RunContext, usage_problem_line
 from kremy._scan import UsageProblem, scan_app, scan_commandspec
+from kremy._scan.meant import switches_then_value
 from kremy._app import build_app_spec
-from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, get_function_spec
+from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, get_function_spec
 from kremy.testing import Runner
 from app_cases import app_with
 
@@ -42,6 +43,9 @@ class Deploy(CommandGroup[App]):
 
 
 function_app = Runner(Main(tool), program = "app")
+quiet_flag, number_flag = (
+    next(flag for flag in get_function_spec(tool).flags if flag.name == name) for name in ("quiet", "number")
+    )
 class_app = Runner(Main(app_with(App, [Deploy])), program = "app")
 
 
@@ -169,6 +173,42 @@ def test_a_glued_value_typed_with_two_dashes_keeps_its_value() -> None:
         "write: app -n -2",
         ]
     assert _first_lines(function_app, "--nope")[0] == "error: --nope is not a flag of app"
+
+
+@hide
+class Vault(CommandGroup):
+    quiet: bool = flag(default = False, short = "q")
+    number: int = flag(default = 0, short = "n")
+    depth: int = flag(default = 0)
+
+    def show(self) -> None: ...
+
+
+@pytest.mark.parametrize("argv", ["-qn5 shelf count", "--depth 3 shelf count"])
+def test_a_hidden_group_s_flag_before_another_command_never_names_its_group(argv: str) -> None:
+    #* The group is hidden, so no line names it: the flag is told as typed too early, with no fix.
+    runner = Runner(Main(app_with(Shop, [Vault, Shelf])), program = "app")
+    flag_word = argv.split()[0]
+    assert runner.invoke(argv).stderr == (
+        f"error: {flag_word} must come after the command\n"
+        "usage: app <command>\n"
+        "see: app --help\n"
+        )
+
+
+def test_a_bundle_starting_with_a_value_flag_is_left_to_the_glued_value_rule() -> None:
+    #* -nq is -n with the value q: never split as a bundle of switches.
+    table: dict[str, Flag | Positional] = {"-n": number_flag, "-q": quiet_flag}
+    assert switches_then_value("-nq", "-nq", table) is None
+    assert switches_then_value("-qn5", "-qn5", table) == ("-q -n 5", None)
+
+
+def test_a_problem_made_by_hand_finds_its_word_in_the_line() -> None:
+    #* With no place of its own, its word is looked for in the line: the value it needs is a placeholder.
+    spec = get_function_spec(tool)
+    problem = UsageProblem("unknown_flag", "--numbr", spec, fix = "--number")
+    line = usage_problem_line(problem, RunContext(argv = ("--numbr",), program = "app", target = tool))
+    assert (line.text, line.fix) == ("--numbr is not a flag of app", "app --number <int>")
 
 def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
     assert _first_lines(function_app, "-n3k") == [

@@ -207,12 +207,9 @@ def sentence_with_secrets_hidden(text: str, problem: UsageProblem, ctx: RunConte
 
 
 def _word_hidden(text: str, word: str, shown: str) -> str:
-    """A sentence with a word it quotes, or that stands alone in it, written as `shown`: the first place only."""
+    """A sentence with a word that stands alone in it (quoted or not), written as `shown`: the first place only."""
     import re
 
-    quoted = f'"{word}"'
-    if quoted in text:
-        return text.replace(quoted, f'"{shown}"', 1)
     alone = rf"(?<![^\s\"']){re.escape(word)}(?![^\s\"',:;.!?])"
     return re.sub(alone, lambda _: shown, text, count = 1)
 

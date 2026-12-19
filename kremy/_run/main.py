@@ -610,10 +610,8 @@ def _check_defaults(spec: CommandSpec) -> None:
 
 
 def _node_at(app: AppSpec, command_sequence: tuple[str, ...]) -> Node:
-    """What a class app's command words reach: the app, a group, or the command."""
+    """What a class app's command words reach, as the scanner read them: the app, a group, or the command."""
     node: Node = app
     for word in command_sequence:
-        if isinstance(node, CommandSpec) or word not in node.commands:
-            break
-        node = node.commands[word]
+        node = cast(AppSpec | GroupSpec, node).commands[word]    # only the last word names a command
     return node

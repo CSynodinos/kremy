@@ -5,6 +5,18 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.6.2] - Unreleased
+
+### Changed
+
+- **The README is cut down to three examples** (from 1500 lines to about 300): a function, commands in a group, and a
+  function with `--version`, `-v` and `--log`, then a link a topic. **The rest moved, as it was, to the site's pages**
+  (<https://csynodinos.github.io/kremy/>): a function app, class apps, flags and values, when it goes wrong, version,
+  verbose output and logs, plugins, testing. The comparison with Typer, Click and Fire is left out for now. No change
+  to kremy itself.
+- The examples of every page are run by the tests, as the README's were, and the files a page shows a run writing
+  (a `--log` file) are compared with what it wrote.
+
 ## [0.6.1] - Unreleased
 
 ### Fixed

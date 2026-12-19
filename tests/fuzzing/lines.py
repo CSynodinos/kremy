@@ -88,3 +88,56 @@ def tool_lines(draw: st.DrawFn, secrets: bool = True) -> tuple[list[list[str]], 
         units.insert(draw(st.integers(min_value = 0, max_value = len(units))), chunk)
     expected["tags"] = [unit[-1].removeprefix("--tags=") for unit in units if unit[0].startswith("--tags")]
     return units, expected
+
+
+@st.composite
+def shop_lines(draw: st.DrawFn) -> tuple[list[str], tuple[str, dict[str, object]], str]:
+    """
+    A valid line for the class app (`apps.Shop`): a command's path, its values, the flags of every layer on the path
+    after it in any order (the app's before the path too), what the command must be given, and what it prints.
+    """
+    region, loud, token = draw(st.sampled_from(["eu", "us"])), draw(st.booleans()), draw(TEXT)
+    app_flags: list[list[str]] = [draw(_valued("--region", region))]
+    if loud:
+        app_flags.append([draw(st.sampled_from(["--loud", "-l"]))])
+    app_flags.append(draw(_valued("--token", token)))
+    path = draw(st.sampled_from(["status", "deploy run", "deploy rollback", "deploy unlock", "deploy canary promote"]))
+    placed: list[str] = []
+    flags: list[list[str]] = []
+    printed, dry_run = "", False
+    expected: dict[str, object] = {"region": region, "loud": loud, "token": token}
+    if path == "status":
+        printed = f"status of {region}\n"
+    else:
+        dry_run = draw(st.booleans())
+        if dry_run:
+            flags.append(["--dry-run"])
+        flags.append(draw(_valued("--signing-key", draw(TEXT))))
+    if path == "deploy run":
+        target, replicas = draw(PLACED), draw(st.integers(min_value = -9, max_value = 99))
+        placed = [target, str(replicas)]
+        expected = {"target": target, "replicas": replicas, "dry_run": dry_run}
+    elif path == "deploy rollback":
+        version = draw(st.integers(min_value = -9, max_value = 99))
+        #* By place, or by name (a plain positional may be): a negative number by place reads as a flag.
+        by_name = version < 0 or draw(st.booleans())
+        flags += [draw(_valued("--version", str(version)))] if by_name else []
+        placed = [] if by_name else [str(version)]
+        expected = {"version": version}
+    elif path == "deploy unlock":
+        password, tries = draw(PLACED), draw(st.integers(min_value = -9, max_value = 99))
+        placed = [password]
+        flags.append(draw(_valued("--tries", str(tries))))
+        expected = {"password": password, "tries": tries}
+    elif path == "deploy canary promote":
+        percent, step = draw(st.integers(min_value = 0, max_value = 100)), draw(st.integers(min_value = 0, max_value = 9))
+        placed = [str(step)]
+        flags.append(draw(_valued("--percent", str(percent))))
+        expected = {"percent": percent, "step": step}
+    #* The app's flags before the path or after the command, each; the rest after it, in any order.
+    before = [chunk for chunk in app_flags if draw(st.booleans())]
+    flags += [chunk for chunk in app_flags if chunk not in before]
+    after = draw(st.permutations(flags))
+    argv = [*[word for chunk in before for word in chunk], *path.split(), *placed]
+    argv += [word for chunk in after for word in chunk]
+    return argv, (path, expected), printed

@@ -5,7 +5,7 @@ to be shown only if it reads clean, and quoted for the shell (a placeholder, `<n
 from .displays import RunContext
 from .._help import KEPT_SPACE
 from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, forms_of
-from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
+from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass
 from typing import NamedTuple
 import shlex
@@ -308,7 +308,9 @@ def _flags_named_by_word(
     if entry is not None:
         return [(entry, value, value is None and not is_switch(entry))]
     if word.startswith("--"):
-        return []
+        #* A long form it doesn't know (`--tokn`, `---token`): the flag the scanner would offer for it, if a secret's.
+        near = _secret_flag_offered(form, table)
+        return [(near, value, value is None)] if near is not None else []
     flags_named: list[tuple[Flag | Positional, str | None, bool]] = []
     unknown_letter = False
     for index, letter in enumerate(word[1:], start = 1):
@@ -326,6 +328,19 @@ def _flags_named_by_word(
             return flags_named
         flags_named.append((entry, None, False))
     return flags_named
+
+
+def _secret_flag_offered(form: str, table: dict[str, Flag | Positional]) -> Flag | Positional | None:
+    """
+    The flag a long form no flag has is closest to, its dashes made two (`---token` is `--token`), when it is a secret
+    flag: what the user meant to type a secret after. `None` when it is another flag, or none.
+    """
+    from .._values.bind import is_secret
+
+    bare = "--" + form.lstrip("-")
+    offered = bare if bare in table else closest_name(bare, [typed for typed in table if typed.startswith("--")])
+    entry = table.get(offered) if offered else None
+    return entry if entry is not None and is_secret(entry.annotation) else None
 
 
 def positional_in_place(

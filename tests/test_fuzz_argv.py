@@ -8,12 +8,12 @@ import pytest
 
 pytest.importorskip("hypothesis")
 
-from hypothesis import example, given
+from hypothesis import example, given, strategies as st
 
 from kremy import Main
 from fuzzing.apps import Shop, tool
 from fuzzing.oracles import SecretSpots, check_run
-from fuzzing.strategies import LONG_ARGV, argv_near
+from fuzzing.strategies import LONG_ARGV, SECRETS, argv_near, words_near
 
 
 TOOL = Main(tool)
@@ -29,7 +29,23 @@ SHOP_WORDS = [
     "--percent", "--target", "--replicas", "--version", "--step", "unlock", "--signing-key", "--tries", "--help",
     "--help-all", "--",
     ]
-SHOP_SECRETS = SecretSpots(flags = ("--token", "--signing-key"), positional_after = ("deploy", "unlock"))
+SHOP_SECRETS = SecretSpots(
+    flags = ("--token", "--signing-key"),
+    positional_after = ("deploy", "unlock"),
+    valued = ("--region", "--token", "--signing-key", "--percent", "--tries"),
+    unvalued = ("--loud", "-l", "--dry-run"),
+    )
+#* Lines that reach `deploy unlock`, its password among flags (the app's before the path or after it, the group's and
+#* the command's after it, misspelled now and then) and words near the app's: where a positional secret may leak.
+UNLOCK_ARGV = st.tuples(
+    argv_near(["--loud", "-l", "--region", "eu", "--regin"], max_size = 2),
+    st.lists(st.one_of(
+        st.sampled_from(["--tries", "2", "--tris", "--dry-run", "--dryrun", "-l", "--loud", "--", "x"]),
+        words_near(SHOP_WORDS),
+        ), max_size = 4),
+    st.integers(min_value = 0, max_value = 4),
+    SECRETS,
+    ).map(lambda parts: [*parts[0], "deploy", "unlock", *parts[1][:parts[2]], parts[3], *parts[1][parts[2]:]])
 
 
 @pytest.mark.fuzz
@@ -60,6 +76,14 @@ def test_any_line_of_a_function_app(argv: list[str]) -> None:
 @example(argv = ["SAS", "--token", "status"])                               # the secret's text is a command's too
 @example(argv = ["--", "--token", "S3CR3T"])                                # after --, no flag: no secret
 def test_any_line_of_a_class_app(argv: list[str]) -> None:
+    check_run(SHOP, argv, program = "shop", secrets = SHOP_SECRETS)
+
+
+@pytest.mark.fuzz
+@given(argv = UNLOCK_ARGV)
+@example(argv = ["--loud", "deploy", "unlock", "S3CR3T", "--tris", "2"])
+@example(argv = ["deploy", "unlock", "--tries", "2", "S3CR3T", "x"])
+def test_a_secret_positional_is_never_written_back(argv: list[str]) -> None:
     check_run(SHOP, argv, program = "shop", secrets = SHOP_SECRETS)
 
 

@@ -175,6 +175,19 @@ def pairs(*, keys: dict[str, SecretStr] = {}, times: int = 1) -> None:
 
 
 @pytest.mark.parametrize(("app", "argv", "expected"), [
+    #* A secret flag misspelled where nothing reads it (the help asked for): the flag it is closest to says it is one.
+    (Keeper, ["--help", "valt", "---vault-key", "hunter2"], (
+        'error: "valt" is not a command of app\n'
+        "write: app --help vault ---vault-key <secret>\n"
+        "usage: app <command>\n"
+        "see: app --help\n"
+        )),
+    (Keeper, ["--help", "valt", "--vault-kye", "hunter2"], (
+        'error: "valt" is not a command of app\n'
+        "write: app --help vault --vault-kye <secret>\n"
+        "usage: app <command>\n"
+        "see: app --help\n"
+        )),
     #* The fix names another command than the one the problem was found in: its secrets are hidden by its own flags.
     (Keeper, ["vault", "pt", "hunter2"], (
         'error: "pt" is not a command of "app vault"\n'

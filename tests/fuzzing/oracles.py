@@ -25,13 +25,16 @@ class SecretSpots:
     """
     Where an app takes a secret: its long flags (`--key`), those of its dicts of secrets (`--vault NAME=SECRET`: only
     the value is secret), its short ones and the switches a bundle may hold before them (`-qk`), and the command words a
-    secret positional follows (`deploy unlock <password>`).
+    secret positional follows (`deploy unlock <password>`), with the flags that take a value, whose value is no
+    positional (`deploy unlock --tries 2 <password>`), and those that take none.
     """
     flags: tuple[str, ...] = ()
     pairs: tuple[str, ...] = ()
     short: str = ""
     switches: str = ""
     positional_after: tuple[str, ...] = ()
+    valued: tuple[str, ...] = ()
+    unvalued: tuple[str, ...] = ()
 
 
 
@@ -95,12 +98,40 @@ def _secrets_typed(argv: list[str], spots: SecretSpots) -> list[str]:
             letters = word[1:word.index(SECRET_MARK)].rstrip("=")
             if letters and letters[-1] in spots.short and all(letter in spots.switches for letter in letters[:-1]):
                 found.append(word)
-    if argv[:len(spots.positional_after)] == list(spots.positional_after) and spots.positional_after:
-        placed = argv[len(spots.positional_after):]
-        if placed and not placed[0].startswith("-"):
-            found.append(placed[0])
+    if placed := _positional_after(argv, spots):
+        found.append(placed)
     secrets = [value[value.index(SECRET_MARK):] for value in found if SECRET_MARK in value]
     return [secret for secret in secrets if sum(secret in word for word in argv) == 1]
+
+
+def _positional_after(argv: list[str], spots: SecretSpots) -> str:
+    """
+    The word typed for the secret positional: the first one after its command's path (wherever the path starts: the
+    app's flags may come first) that is no flag nor a flag's value; past `--`, every word is by place. `""` if none, or
+    after a flag the app hasn't (`-TR`), which the scanner reads as the flag it is closest to: whether that one takes
+    the next word is its guess, not the user's.
+    """
+    path = list(spots.positional_after)
+    if not path:
+        return ""
+    starts = [index for index in range(len(argv)) if argv[index:index + len(path)] == path]
+    if not starts or "--" in argv[:starts[0]]:
+        return ""
+    after = argv[starts[0] + len(path):]
+    index, by_place = 0, False
+    while index < len(after):
+        word = after[index]
+        if word == "--" and not by_place:
+            by_place = True
+        elif by_place or not looks_like_flag(word):
+            return word
+        elif word in spots.valued:
+            if index + 1 < len(after) and not looks_like_flag(after[index + 1]):
+                index += 1                              # its value, never the positional (`--`, a flag: none)
+        elif word not in spots.unvalued:
+            return ""
+        index += 1
+    return ""
 
 
 def _pair_value(pair: str) -> str:

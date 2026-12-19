@@ -4,6 +4,7 @@ typed in (a flag's own word, after `=`, glued to a short form, a bundle's last l
 does a problem's sentence that quotes the word. The rest of the line is written as it would be.
 """
 from collections.abc import Callable
+import sys
 
 import pytest
 
@@ -303,6 +304,16 @@ def test_a_secret_is_hidden_only_where_it_is(
     ) -> None:
     assert _stderr(app, argv) == expected
 
+
+@pytest.mark.skipif(sys.platform == "win32", reason = "a POSIX shell's quoting")
+def test_a_control_character_is_quoted_as_bash_writes_it() -> None:
+    #* One line, and no code of its own sent to the terminal: $'...' with the character escaped.
+    assert _stderr(named, ["--nme", "a\nb\x1b[0m\x85"]) == (
+        "error: --nme is not a flag of app\n"
+        "write: app --name $'a\\nb\\x1b[0m\\u0085'\n"
+        "usage: app [--name <text>]\n"
+        "see: app --help\n"
+        )
 
 
 def signin(name: str = "anon", *, password: SecretStr = SecretStr("unset"), times: int = 1, quiet: bool = False) -> None:

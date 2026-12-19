@@ -387,5 +387,31 @@ def _shell_join(words: list[str]) -> str:
     if sys.platform == "win32":
         import subprocess
         return " ".join(word if keep else subprocess.list2cmdline([word]) for word, keep in zip(words, placeholder))
-    return " ".join(word if keep else shlex.quote(word) for word, keep in zip(words, placeholder))
+    return " ".join(word if keep else _posix_quote(word) for word, keep in zip(words, placeholder))
 
+
+def _posix_quote(word: str) -> str:
+    """
+    A word quoted for a POSIX shell: `shlex.quote`, or, when it holds a control character or a line separator (a
+    newline, an escape, NEL, U+2028), as bash and zsh write one, `$'...'` with each such character escaped: the fix line
+    stays one line, and never sends the terminal a code of its own.
+    """
+    if not any(_is_control(char) for char in word):
+        return shlex.quote(word)
+    named = {"\n": "\\n", "\t": "\\t", "\r": "\\r", "\\": "\\\\", "'": "\\'"}
+
+    def escaped(char: str) -> str:
+        if char in named:
+            return named[char]
+        if not _is_control(char):
+            return char
+        return f"\\x{ord(char):02x}" if ord(char) < 0x80 else f"\\u{ord(char):04x}"
+
+    return "$'" + "".join(escaped(char) for char in word) + "'"
+
+
+def _is_control(char: str) -> bool:
+    """Whether a character is a control character or a line or paragraph separator (`unicodedata`'s Cc, Zl, Zp)."""
+    import unicodedata
+
+    return unicodedata.category(char) in ("Cc", "Zl", "Zp")

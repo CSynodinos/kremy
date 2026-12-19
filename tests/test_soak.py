@@ -3,7 +3,9 @@ Many runs in one process leave nothing behind: no memory kept, no thread, no ope
 logging, no run's log left open; and runs at the same time, each with its `--log`, never write into each other's files.
 The rounds are `--soak`'s (a few hundred by default; `pytest --soak 20000 -m soak` to go hard).
 """
+from collections.abc import Callable
 from pathlib import Path
+import functools
 import gc
 import logging
 import os
@@ -174,4 +176,45 @@ def test_runs_at_the_same_time_keep_their_logs_apart(
         warned = [line for line in logged if line.startswith(who + " warned")]
         assert echoed == expected * 3, f"{who}.log holds another run's lines"
         assert len(warned) == lines * 3
+    assert not log_module.any_run_has_a_log()
+
+
+@pytest.mark.soak
+@pytest.mark.filterwarnings("error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning")
+def test_another_library_s_logging_hook_is_kept_through_many_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    soak_rounds: int,
+    ) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    monkeypatch.setattr(logging.Logger, "callHandlers", logging.Logger.callHandlers)       # put back after the test
+    seen: list[str] = []
+    installed: list[Callable[[logging.Logger, logging.LogRecord], None]] = []
+
+    def hooked() -> None:
+        """Log a line; the first run, with its log open, installs another library's hook, as an app's import may."""
+        if not installed:
+            wrapped = logging.Logger.callHandlers
+
+            @functools.wraps(wrapped)
+            def hook(self: logging.Logger, record: logging.LogRecord) -> None:
+                seen.append(record.getMessage())
+                wrapped(self, record)
+
+            logging.Logger.callHandlers = hook                  # type: ignore[method-assign]
+            installed.append(hook)
+        logging.getLogger("soak").warning("hooked")
+        return
+
+    runner = Runner(Main(hooked, log = True), program = "app")
+    rounds = max(soak_rounds // 4, 20)
+    for round_number in range(rounds):
+        argv = ["--log", "soak.log"] if round_number % 2 == 0 else []
+        assert runner.invoke(argv).exit_code == 0
+    #* The hook is still there and called once a record, and each run with a log wrote its line once, never twice.
+    assert logging.Logger.callHandlers is installed[0]
+    assert seen == ["hooked"] * rounds
+    logged = [line for line in Path("soak.log").read_text(encoding = "utf-8").splitlines() if "hooked" in line]
+    assert len(logged) == (rounds + 1) // 2
     assert not log_module.any_run_has_a_log()

@@ -4,15 +4,19 @@ line (`fixes`).
 """
 from .displays import ErrorLine, RunContext
 from .fixes import (
+    SECRET_PLACEHOLDER,
     Edit,
     Fix,
     Placeholder,
     apply_edits,
+    node_reached,
     positional_in_place,
     reads_clean,
     replace_value,
     replace_word,
+    sentence_with_secrets_hidden,
     shell_line,
+    words_with_secrets_hidden,
     )
 from .._spec import (
     AppSpec,
@@ -48,9 +52,14 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
         words: list[str] | None = list(fix.whole_line)
     else:
         words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
+    text = sentence_with_secrets_hidden(text, problem, ctx)
     if words is None or not reads_clean(ctx, words):
         return ErrorLine(text)
-    return ErrorLine(text, shell_line(ctx, words), shell_line(ctx, list(ctx.argv)))
+    return ErrorLine(
+        text,
+        shell_line(ctx, words_with_secrets_hidden(ctx, node_reached(ctx, words, problem.spec), words)),
+        shell_line(ctx, words_with_secrets_hidden(ctx, problem.spec, list(ctx.argv), read_positionals = False)),
+        )
 
 
 def _bundle_words(fix: str) -> list[str]:
@@ -126,11 +135,20 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
                 return f"{shown} is given twice: type it once, as -{entry.short * 2} to count two", Fix()
             return f"{shown} is given twice: type it once", Fix()
         case "pair_no_equals":
+            if _holds_secrets(spec, form):
+                #* What was typed may be the key or the value: neither is written back, the pair left to the user.
+                return f'{shown} needs KEY=VALUE: "{SECRET_PLACEHOLDER}" has no =', replace_value(
+                    problem, ctx, Placeholder("<KEY=secret>"),
+                    )
             return (
                 f'{shown} needs KEY=VALUE: "{problem.value}" has no =',
                 replace_value(problem, ctx, f"{problem.value}=VALUE"),
                 )
         case "pair_no_key":
+            if _holds_secrets(spec, form):
+                return f'{shown} needs a key before the =: "={SECRET_PLACEHOLDER}"', replace_value(
+                    problem, ctx, Placeholder("<KEY=secret>"),
+                    )
             return (
                 f'{shown} needs a key before the =: "{problem.value}"',
                 replace_value(problem, ctx, f"KEY{problem.value}"),
@@ -223,6 +241,14 @@ def _command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str,
 def _first_spelling(fix: str) -> str:
     """The first of a fix's spellings (`--dry-run` of `--dry-run or --dry_run`): the one a fix line writes."""
     return fix.split(" or ")[0]
+
+
+def _holds_secrets(spec: Node, form: str) -> bool:
+    """Whether the flag typed as `form` holds secrets (`dict[str, SecretStr]`)."""
+    from .._values.bind import is_secret
+
+    entry = flag_table(spec).get(form)
+    return entry is not None and is_secret(entry.annotation)
 
 
 def _value_to_choose(problem: UsageProblem, ctx: RunContext, written: str) -> tuple[str, ...]:

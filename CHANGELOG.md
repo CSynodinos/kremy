@@ -5,7 +5,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
-## [0.6.2] - Unreleased
+## [0.6.2] - 2026-12-19
 
 ### Changed
 
@@ -17,7 +17,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 - The examples of every page are run by the tests, as the README's were, and the files a page shows a run writing
   (a `--log` file) are compared with what it wrote.
 
-## [0.6.1] - Unreleased
+## [0.6.1] - 2026-12-19
 
 ### Fixed
 

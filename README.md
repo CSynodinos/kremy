@@ -159,7 +159,8 @@ class Todo(BaseApp, groups = [Tasks]):
         return f"{self.board}: 2 open"
 
 
-run(Todo)
+if __name__ == "__main__":
+  run(Todo)
 ```
 
 ```console

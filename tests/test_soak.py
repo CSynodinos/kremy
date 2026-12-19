@@ -98,12 +98,14 @@ def test_many_runs_leave_nothing_behind(tmp_path: Path, monkeypatch: pytest.Monk
     for round_number in range(half):
         assert runner.invoke(LINES[round_number % len(LINES)]).exit_code in (0, 1, 2)
     gc.collect()
-    middle = tracemalloc.take_snapshot()
+    #* Not what a coverage run's tracer keeps (on 3.12 one for each thread started, as a log's flush timer is): its own.
+    not_coverage = [tracemalloc.Filter(False, f"*{os.sep}coverage{os.sep}*", all_frames = True)]
+    middle = tracemalloc.take_snapshot().filter_traces(not_coverage)
     for round_number in range(half):
         assert runner.invoke(LINES[round_number % len(LINES)]).exit_code in (0, 1, 2)
     gc.collect()
     #* What the second half kept: the caches are full by then, so anything that grows with the runs shows here.
-    grown = tracemalloc.take_snapshot().compare_to(middle, "traceback")
+    grown = tracemalloc.take_snapshot().filter_traces(not_coverage).compare_to(middle, "traceback")
     tracemalloc.stop()
     kept_bytes = sum(stat.size_diff for stat in grown)
     assert kept_bytes < 32 * 1024, f"{kept_bytes} bytes kept by {half} runs; the most:\n" + "\n".join(

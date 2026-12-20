@@ -15,22 +15,32 @@ from .display import (
     HelpSection,
     drawing_console,
     drawn_text,
+    fitted_usage,
     style_line,
     usage_grid,
     )
 from .spec_to_rows import get_help_display, usage_line
-from .wording import default_wording, named_aliases, type_wording
+from .wording import (
+    CHOICES_SHOWN,
+    choice_values,
+    default_wording,
+    named_aliases,
+    type_wording,
+    )
 
 
 __all__ = [
+    "CHOICES_SHOWN",
     "KEPT_SPACE",
     "ONION",
     "HelpDisplay",
     "HelpRow",
     "HelpSection",
+    "choice_values",
     "default_wording",
     "drawing_console",
     "drawn_text",
+    "fitted_usage",
     "get_help_display",
     "named_aliases",
     "style_line",

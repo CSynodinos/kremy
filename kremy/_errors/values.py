@@ -1,12 +1,14 @@
 """
 A value problem worded, from what enforced refused: the type in the help's words (`--times: "two" is not an int`), a
-required value missing, an item by its place, how a word typed by place came to fill its positional.
+required value missing, an item by its place, how a word typed by place came to fill its positional, the values of a
+long choice closest to what was typed.
 """
 from .displays import ErrorLine, RunContext
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
 from .._spec import dict_types, listed, without_trailing_underscore
-from .._help import named_aliases, type_wording
+from .._help import CHOICES_SHOWN, choice_values, named_aliases, type_wording
+from .._scan import closest_values
 from typing import Annotated, Any, Final, get_args, get_origin
 
 
@@ -39,6 +41,8 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             sentence = f"{head}: {typed} is not {_as_a(wording)}"
             if (reason := _refusal_of(annotation, problem.text)) is not None:
                 sentence = f"{sentence}: {reason}"          # a checked path's own reason (`it is a folder`)
+            elif meant := _meant_values(annotation, problem.text):
+                sentence = f"{sentence}: did you mean {meant}?"
         case "invalid" if problem.reason.startswith("failed check ") and _has_words(annotation):
             #* A check's own source (`failed check x > 0`) is no reason for a user: the type's wording says it.
             sentence = f"{head}: {typed} is not {_as_a(wording)}"
@@ -53,6 +57,23 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
     return ErrorLine(f"{sentence} {hint}" if hint else sentence, marks = marks)
+
+
+def _meant_values(annotation: object, text: str | None) -> str:
+    """
+    The values of a long choice closest to the text typed (`region-05`, `region-04 or region-14`), at most three, for
+    a sentence that lists the choice cut: what it left out may be what was meant. Empty for a choice shown whole,
+    nothing close, or nothing typed (a secret).
+    """
+    values = choice_values(annotation)
+    if text is None or len(values) <= CHOICES_SHOWN:
+        return ""
+    meant = closest_values(text, values, most = _MEANT_AT_MOST)
+    return f"{', '.join(meant[:-1])} or {meant[-1]}" if len(meant) > 1 else "".join(meant)
+
+
+#* How many of a long choice's values a sentence offers as meant.
+_MEANT_AT_MOST: Final = 3
 
 
 def _refusal_of(annotation: object, text: str | None) -> str | None:

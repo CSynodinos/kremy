@@ -3,6 +3,7 @@ The help as it is shown (`HelpDisplay`, its rows and sections, every part alread
 drawn: a console into a buffer, a line of what can be typed styled, the usage line, an example's prompts. rich is
 imported only when something is drawn.
 """
+from .wording import fit_choices, fit_words
 from typing import TYPE_CHECKING, Any, Final
 from dataclasses import dataclass, field
 import re
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 __all__ = [
     "drawing_console",
     "drawn_text",
+    "fitted_usage",
     "HelpDisplay",
     "HelpRow",
     "HelpSection",
@@ -35,7 +37,7 @@ class HelpRow:
     Args:
         name (str): As it is typed: `<name>, --name`, `<name>` (`<extra>...` for `*args`), `--times`, `deploy`.
         wording (str): Its type as the user meets it (`int`, `a port (1-65535)`, `repeatable int`); empty for a
-            switch or a command.
+            switch or a command. A long choice in it is cut to the width when it is drawn.
         default (str): Its default as it would be typed (`1`, `5m`); empty when there is nothing to show.
         required (bool): It must be typed.
         doc (str): Its doc, or empty.
@@ -82,6 +84,7 @@ class HelpDisplay:
 
     Args:
         usage (str): The usage line after `usage: `, every flag in it: `mycli <name: text> [<times: int>] [--loud]`.
+            A long choice in it is cut to the width when it is drawn (`fitted_usage`).
         usage_short (str): The same with the optional flags as `[flags]`, for a terminal too narrow for `usage`.
         summary (str): The docstring's first paragraph, or empty.
         description (str): The docstring's other paragraphs before its first section, or empty.
@@ -128,8 +131,7 @@ class HelpDisplay:
         from rich.text import Text
 
         console, terminal, buffer = drawing_console(width, colour, stderr = False)
-        #* The width decides: every flag on the line while it fits, else [flags].
-        usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
+        usage = fitted_usage(self.usage, self.usage_short, width = console.width, terminal = terminal)
         console.print(usage_grid(usage, terminal = terminal))
         for paragraph in (self.summary, self.description):
             if paragraph:
@@ -145,7 +147,12 @@ class HelpDisplay:
         for heading, entries, commands in tables:
             if entries:
                 console.print()
-                table = _rows_table(entries, commands = commands, coloured = console.color_system is not None)
+                table = _rows_table(
+                    entries,
+                    commands = commands,
+                    coloured = console.color_system is not None,
+                    width = console.width - (_IN_A_BOX if terminal else _UNDER_A_HEADING),
+                    )
                 console.print(_framed(heading, table, terminal = terminal))
         for section in self.sections:
             console.print()
@@ -156,33 +163,65 @@ class HelpDisplay:
         return drawn_text(buffer)
 
 
-def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool) -> "Table":
+def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool, width: int) -> "Table":
     """
     A table of rows: the name, the wording, then the doc with the default or `(required)` after it. A hidden row is
-    dim and italic when colour is on, and marked `(hidden)` when it is off, where styling can't say it.
+    dim and italic when colour is on, and marked `(hidden)` when it is off, where styling can't say it. A long choice
+    in a wording takes what the width leaves beside the names and some room for the docs.
     """
+    from rich.cells import cell_len
     from rich.table import Table
     from rich.text import Text
 
-    table = Table.grid(padding = (0, 2))
+    abouts = [_about(row, coloured = coloured) for row in entries]
+    names = max(cell_len(row.name) for row in entries)
+    docs = min(_DOC_ROOM, max(cell_len(about.plain) for about in abouts))
+    room = width - names - 2 * _PADDING - docs
+    wordings = [fit_choices(row.wording, room) for row in entries]
+    #* A cut choice wider than its room (the fewest values, on a narrow terminal) wraps in it, rather than be cropped:
+    #* nothing of it is lost, and a line ends after a `|`, never before one.
+    wraps = any(
+        fitted != row.wording and cell_len(fitted) > room for row, fitted in zip(entries, wordings, strict = True)
+        )
+    table = Table.grid(padding = (0, _PADDING))
     table.add_column(no_wrap = True)
-    table.add_column(no_wrap = True)
+    if wraps:
+        wordings = [fitted.replace(" | ", f"{KEPT_SPACE}| ") for fitted in wordings]
+        widest = max(cell_len(word) for fitted in wordings for word in fitted.split())
+        table.add_column(width = max(room, widest))
+    else:
+        table.add_column(no_wrap = True)
     table.add_column(ratio = 1)
-    for row in entries:
-        about = Text(f"broken: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
-        if row.required:
-            about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
-        elif row.default:
-            about.append((" " if row.doc else "") + f"(default:{KEPT_SPACE}{row.default})", style = _STYLE_NOTE)
-        if row.hidden and not coloured:
-            about.append((" " if about.plain else "") + "(hidden)", style = _STYLE_HIDDEN)
+    for row, fitted, about in zip(entries, wordings, abouts, strict = True):
         #* A command's name bold; a flag's or an argument's as typed.
         command_style = _STYLE_BROKEN if row.broken else _STYLE_GROUP if row.group else _STYLE_COMMAND
         name = Text(row.name, style = command_style) if commands else style_line(row.name)
         if row.hidden:
             name = Text(row.name, style = _STYLE_HIDDEN)          # dim and slanted: one look for everything hidden
-        table.add_row(name, Text(row.wording, style = _STYLE_HIDDEN if row.hidden else _STYLE_WORDING), about)
+        table.add_row(name, Text(fitted, style = _STYLE_HIDDEN if row.hidden else _STYLE_WORDING), about)
     return table
+
+
+def _about(row: HelpRow, *, coloured: bool) -> "Text":
+    """A row's last column: its doc (or why a plugin is broken), then `(required)` or its default, and `(hidden)`."""
+    from rich.text import Text
+
+    about = Text(f"broken: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
+    if row.required:
+        about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
+    elif row.default:
+        about.append((" " if row.doc else "") + f"(default:{KEPT_SPACE}{row.default})", style = _STYLE_NOTE)
+    if row.hidden and not coloured:
+        about.append((" " if about.plain else "") + "(hidden)", style = _STYLE_HIDDEN)
+    return about
+
+
+#* The columns between a table's columns; what a box takes of the width (its sides and padding), and the indent under
+#* a plain heading; the room a long choice leaves for the docs beside it (less when every doc is shorter).
+_PADDING: Final = 2
+_IN_A_BOX: Final = 4
+_UNDER_A_HEADING: Final = 2
+_DOC_ROOM: Final = 24
 
 
 def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":
@@ -285,6 +324,24 @@ def style_line(text: str) -> "Text":
     return result
 
 
+def fitted_usage(usage: str, usage_short: str, *, width: int, terminal: bool) -> str:
+    """
+    The usage line drawn at a width: every flag on it while it fits on one line, else the optional ones as `[flags]`;
+    a long choice in it cut to fit the line beside `usage:` (`fit_words`).
+
+    Args:
+        usage (str): The line with every flag.
+        usage_short (str): The line with `[flags]`.
+        width (int): The console's width.
+        terminal (bool): Drawn for a terminal, where the onion is before `usage:` (`usage_grid`).
+    """
+    from rich.cells import cell_len
+
+    room = width - cell_len(f"{ONION if terminal else ''}usage: ")
+    whole = fit_words(usage, room)
+    return whole if len(f"usage: {whole}") <= width else fit_words(usage_short, room)
+
+
 def usage_grid(usage: str, *, terminal: bool) -> "Table":
     """
     `usage:` and the line, in two columns: a line too long for the width wraps under itself, not under `usage:`. On a
@@ -294,7 +351,8 @@ def usage_grid(usage: str, *, terminal: bool) -> "Table":
     from rich.text import Text
     line = Table.grid(padding = (0, 1))
     line.add_column(no_wrap = True)
-    line.add_column(ratio = 1)
+    #* A word wider than the line (a cut choice's fewest values, on a narrow terminal) is folded, never cropped.
+    line.add_column(ratio = 1, overflow = "fold")
     heading = Text.assemble(ONION if terminal else "", ("usage:", _STYLE_HEADING))
     line.add_row(heading, style_line(usage))
     return line

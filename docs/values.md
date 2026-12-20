@@ -62,6 +62,11 @@ written: the annotation is the validation.
 | `X \| None` | `X`, or nothing | as `X` |
 | enforced's `Port`, `SecretStr` ... | `8080`, `s3cret` | `a port (1-65535)`, `secret text` |
 
+A choice of more than six values (a long `Literal` or `Enum`) is cut where it is shown: the usage line and the help
+show as many of the first values as the terminal's width leaves, then `...` and the last
+(`region-00 | region-01 | region-02 | ... | region-39`); an error, which also goes to logs, the first five, `...` and
+the last, with the closest values when one was mistyped (`did you mean region-04, region-14 or region-24?`).
+
 <!-- file: backup -->
 ```python
 from datetime import date, timedelta

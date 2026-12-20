@@ -5,7 +5,7 @@ What a display of something gone wrong holds, already worded, and how it is draw
 only in `render()`.
 """
 from .._spec import CommandSpec, Flag
-from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, style_line, usage_grid
+from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, fitted_usage, style_line, usage_grid
 from .._scan import ScannedCommand
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -67,7 +67,8 @@ class ErrorDisplay:
     Args:
         problems (tuple[ErrorLine, ...]): Every problem: usage problems in the order typed (several share one
             `write:` line, under the last), value problems in the signature's order.
-        usage (str): The usage line after `usage: `, as the help writes it, every flag in it.
+        usage (str): The usage line after `usage: `, as the help writes it, every flag in it (a long choice in it cut
+            to the width when it is drawn).
         usage_short (str): The same with the optional flags as `[flags]`, for a narrow terminal.
         program (str): The program's name, for `see: <program> --help`.
         exit_code (int): 2, the command line is wrong.
@@ -148,8 +149,8 @@ class ErrorDisplay:
                 console.print(Text.assemble(("error:", _STYLE_ERROR), " ", said(problem)))
                 if problem.fix:
                     console.print(written(problem), soft_wrap = True)
-        #* The width decides, as in the help: every flag while the line fits, else [flags].
-        usage = self.usage if len(f"usage: {self.usage}") <= console.width else self.usage_short
+        #* The width decides, as in the help: every flag while the line fits, else [flags]; a long choice cut to it.
+        usage = fitted_usage(self.usage, self.usage_short, width = console.width, terminal = terminal)
         console.print(usage_grid(usage, terminal = terminal))
         see = Text.assemble(ONION if terminal else "", ("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help"))
         console.print(see)

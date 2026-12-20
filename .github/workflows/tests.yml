@@ -1,6 +1,6 @@
 # The test workflow (2026-12-06, as enforced's: ../enforced/.github/workflows/tests.yml).
 #
-# What it runs, on 3.12, 3.13 and 3.14, on Linux and Windows (the suite; the rest on Linux):
+# What it runs, on 3.12, 3.13, 3.14 and 3.15, on Linux and Windows (the suite; the rest on Linux):
 #   - the suite (tests/, the README's examples included: tests/test_readme.py; run_tests.sh is private), with pyright installed, so
 #     tests/test_classes.py checks tests/typing_check.py rather than skipping it;
 #   - the coverage of kremy by the suite, measured on Linux with 3.12 and 3.14 and sent to Codecov, which merges them:
@@ -8,6 +8,10 @@
 #   - pyright on kremy, tests and tools, and the build and its twine check (as publish.sh does before an upload), on
 #     Linux only: neither differs on Windows.
 # Windows blocks a merge like Linux does.
+# 3.15 is allowed to fail for now (continue-on-error), on Linux and Windows: it runs what 3.13 runs on each (on Linux
+# the suite, pyright reading the code as 3.15, the build), and a failure shows on its job without failing the run or
+# blocking a merge. Its coverage isn't sent: kremy has no branch of its own for 3.15, which takes 3.14's. To make it
+# required, remove its continue-on-error and allow-prereleases.
 # When it runs: a pull request to any branch, and a push to main or staging (the branch a change is tried on before main).
 # free-threaded: 3.14t with the GIL off (0.4.1; enforced 0.3.2 supports it), on Linux and Windows: the suite. A step
 # fails the job when the GIL is on: it would then test nothing new.
@@ -31,20 +35,22 @@ jobs:
   tests:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    continue-on-error: ${{ matrix.python-version == '3.15' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          allow-prereleases: ${{ matrix.python-version == '3.15' }}
       - run: pip install -e ".[dev]"
 
       - name: Suite
-        if: matrix.os != 'ubuntu-latest' || matrix.python-version == '3.13'
+        if: matrix.os != 'ubuntu-latest' || matrix.python-version == '3.13' || matrix.python-version == '3.15'
         run: python -m pytest -q tests
 
       - name: Suite, with its coverage

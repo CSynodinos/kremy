@@ -60,6 +60,8 @@ def check_shadowed_builtins(cls: type) -> None:
     for owner in owners:
         try:
             inspect.get_annotations(owner)
+        except NameError:
+            continue                                    # a name not found: refused by its command's spec
         except TypeError:
             name = _shadowing_in(owner, shadowing)
             if name is None:

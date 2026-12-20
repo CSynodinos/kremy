@@ -141,6 +141,29 @@ def test_its_flags_may_be_hidden_by_name(monkeypatch: pytest.MonkeyPatch) -> Non
 
 # ── refused, with the fix ─────────────────────────────────────────────────────────────────────
 
+def test_a_post_init_is_refused_its_own_or_a_mixin_s() -> None:
+    #* It runs before __call__ is given its inputs: a check of them, or set-up, belongs at the top of __call__.
+    class Early(PluginCommand[Verbose]):
+        def __post_init__(self) -> None: ...
+
+        def __call__(self) -> None: ...
+
+    class Setup:
+        def __post_init__(self) -> None: ...
+
+    class Mixed(Setup, PluginCommand[Verbose]):
+        def __call__(self) -> None: ...
+
+    assert _reason(Early) == (
+        "Early.__post_init__ runs before __call__ is given its inputs, and a PluginCommand is run by its __call__ "
+        "alone: move it to the top of __call__"
+        )
+    assert _reason(Mixed) == (
+        "Mixed's Setup.__post_init__ runs before __call__ is given its inputs, and a PluginCommand is run by its "
+        "__call__ alone: move it to the top of __call__"
+        )
+
+
 def test_a_docstring_on_call_is_refused() -> None:
     class Odd(PluginCommand[Verbose]):
         def __call__(self) -> None:

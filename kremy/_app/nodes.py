@@ -224,7 +224,7 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
 
     Raises:
         KremyDefinitionError: As its members are refused; a public attribute (its own or a mixin's); a docstring on
-            `__call__`; an `Args:` entry naming no parameter of `__call__`.
+            `__call__`; a `__post_init__` (its own or a mixin's); an `Args:` entry naming no parameter of `__call__`.
     """
     refuse_command_attributes(cls)
     layer = class_layer(cls)
@@ -239,6 +239,13 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
         raise KremyDefinitionError(
             f"{name}.__call__ has a docstring, and a PluginCommand's doc is its class's: move it there (its Args: "
             "describe __call__'s parameters)"
+            )
+    if (owner := next((klass for klass in cls.__mro__ if "__post_init__" in vars(klass)), None)) is not None:
+        #* It runs as the object is made, before __call__ is given its inputs: the one place that sees them is __call__.
+        where = name if owner is cls else f"{name}'s {owner.__name__}"
+        raise KremyDefinitionError(
+            f"{where}.__post_init__ runs before __call__ is given its inputs, and a PluginCommand is run by its "
+            "__call__ alone: move it to the top of __call__"
             )
     if is_hidden(call):
         raise KremyDefinitionError(

@@ -318,7 +318,10 @@ closing notes.db
 To check flags against each other, or to work out state every command of a class shares, write `__post_init__`, the
 dataclass hook: it runs as soon as the object's flags are set, the app first, before the object is entered, and
 `self.kremy` (the app, the group above) is already there. A `UsageError` raised in it is the command line's mistake
-(exit 2, with the usage line); `Fail`, the app's (exit 1). `--help` makes nothing, so it runs none:
+(exit 2, with the usage line); `Fail`, the app's (exit 1). `--help` makes nothing, so it runs none. It is for the
+layers whose flags are attributes, the app and its groups (a `PluginGroup` too): a `PluginCommand`'s inputs are its
+`__call__`'s parameters, which `__post_init__` can't see, so a `__post_init__` on one is refused, its work done at the
+top of `__call__`:
 
 <!-- file: rollout -->
 ```python

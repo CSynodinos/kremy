@@ -89,7 +89,9 @@ cache cleared (verbose) | status: web: up, api: up
 </details>
 
 A single job done in steps is a `PluginCommand`: `class Warm(PluginCommand[AppInterface])` with
-`def __call__(self, *, size: int = 64) -> str` and its steps as private methods is `shop warm --size 128`.
+`def __call__(self, *, size: int = 64) -> str` and its steps as private methods is `shop warm --size 128`. Its
+inputs are `__call__`'s, so whatever checks them, or sets the command up, goes at the top of `__call__`: a
+`__post_init__`, which runs before `__call__` is given them, is refused.
 
 A plugin is checked as your own commands are, each on its own, and added to the app's top level only, never into one
 of the app's groups. **A broken plugin never breaks the app:** one that can't be imported, or breaks any rule (a name

@@ -1,6 +1,7 @@
 """
 `kremy._help.wording`: a type and a default as the user meets them, and nothing Python in any help.
 """
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -274,3 +275,7 @@ def test_the_table_words_its_own_models() -> None:
 def test_a_named_check_found_by_value_without_the_app_s_module() -> None:
     assert type_wording(PositiveInt, aliases = (("PositiveInt", PositiveInt),)) == "PositiveInt[int]"
     assert type_wording(PositiveInt) == "int"
+
+
+def test_a_generic_alias_kremy_does_not_know_is_a_value_never_its_repr() -> None:
+    assert type_wording(Callable[[int], str]) == "value"

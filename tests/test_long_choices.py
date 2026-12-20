@@ -18,6 +18,7 @@ from kremy._scan import closest_values
 
 REGIONS = tuple(f"region-{index:02}" for index in range(40))
 Region = Literal[REGIONS]                                                   # type: ignore[valid-type]
+type Place = Literal["north", "south"]
 Zone = Enum("Zone", {f"Z{index:02}": f"zone-{index:02}" for index in range(40)})
 
 
@@ -109,6 +110,7 @@ def test_a_choice_is_cut_where_it_is_drawn_beside_the_rest_of_its_text() -> None
 
 def test_an_enum_is_cut_by_its_values() -> None:
     assert choice_values(Zone) == tuple(f"zone-{index:02}" for index in range(40))
+    assert choice_values(Place) == ("north", "south")                       # through a type alias
     assert type_wording(Zone) == "zone-00 | zone-01 | zone-02 | zone-03 | zone-04 | ... | zone-39"
 
 
@@ -128,6 +130,8 @@ def test_the_closest_values_are_those_as_close_as_the_closest() -> None:
     assert closest_values("nowhere", REGIONS, most = 3) == []
     #* Every value as close as the best says nothing: none offered.
     assert closest_values("colour-x", [f"colour-{index}" for index in range(10)], most = 3) == []
+    #* A value that shares the letters but not their order is no match, whatever else is: the ratio decides, not the quick ones.
+    assert closest_values("region-4", ["r-e-g-i-o-n", "region-04"], most = 3) == ["region-04"]
 
 
 def test_a_wide_value_takes_two_columns() -> None:

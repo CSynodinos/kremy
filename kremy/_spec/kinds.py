@@ -5,13 +5,8 @@ What an annotation is to a command line: a switch, a list or a dict flag, a valu
 from .layers import UNANNOTATED, FlagKind
 from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin
 from types import UnionType, get_original_bases
-from decimal import Decimal
 from enum import Enum
-from fractions import Fraction
-from pathlib import PurePath
-from uuid import UUID
 from collections.abc import Iterable, Mapping
-from datetime import date, datetime, time, timedelta
 from enforced import Transform, TypeModel
 import inspect
 
@@ -27,8 +22,9 @@ __all__ = [
     "is_repeated",
     "is_transform",
     "is_type_model",
+    "is_one_of",
+    "reads_from_text",
     "reads_as_int",
-    "READABLE_FROM_TEXT",
     "the_mapping",
     "transform_input",
     "typemodel_base",
@@ -99,7 +95,7 @@ def unreadable_type(annotation: object) -> object | None:
     """
     The part of an annotation no text can be read as, or `None` when a command line can type it.
 
-    Read from text: `READABLE_FROM_TEXT`, an `Enum`, a `Literal`, no annotation, `Any` or `object` (the text as it
+    Read from text: `reads_from_text`, an `Enum`, a `Literal`, no annotation, `Any` or `object` (the text as it
     is), a `TypeModel` by what it is made from, a `Transform` by what it takes; through `Annotated` and a type alias;
     a collection by its items; a union when any member but `None` is. Any other class is refused (`dict`, an app's
     own class).
@@ -139,7 +135,7 @@ def unreadable_type(annotation: object) -> object | None:
 
 def _is_read_from_text(cls: type) -> bool:
     """Whether text is read as a class: one of `READABLE_FROM_TEXT`, an `Enum`, or a bare collection (of text)."""
-    return cls in _REPEATED or issubclass(cls, (*READABLE_FROM_TEXT, Enum))
+    return cls in _REPEATED or reads_from_text(cls) or issubclass(cls, Enum)
 
 
 def _is_abstract_collection(cls: object) -> bool:
@@ -147,10 +143,40 @@ def _is_abstract_collection(cls: object) -> bool:
     return isinstance(cls, type) and issubclass(cls, Iterable) and cls.__module__ == "collections.abc"
 
 
-#* What enforced reads from text (its coercions from str); an Enum member is read by its value's.
-READABLE_FROM_TEXT: Final = (
-    str, int, float, complex, bytes, Decimal, Fraction, UUID, PurePath, date, datetime, time, timedelta,
+#* What enforced reads from text (its coercions from str); an Enum member is read by its value's. The standard
+#* library's classes are named by their module, not imported: see `is_one_of`.
+_BUILTINS_READ_FROM_TEXT: Final[tuple[type, ...]] = (str, int, float, complex, bytes)
+_STDLIB_READ_FROM_TEXT: Final = (
+    ("decimal", "Decimal"),
+    ("fractions", "Fraction"),
+    ("uuid", "UUID"),
+    ("pathlib", "PurePath"),
+    ("datetime", "date"),
+    ("datetime", "datetime"),
+    ("datetime", "time"),
+    ("datetime", "timedelta"),
     )
+
+
+def is_one_of(cls: type, builtins: tuple[type, ...], named: Iterable[tuple[str, str]]) -> bool:
+    """
+    Whether a class is one of these builtins, or one of the classes named `(module, name)`, or made from one: those
+    are told by the names along its MRO (the module's top package: `PurePath` is `pathlib._local`'s from 3.13), so
+    nothing is imported to find that a flag is none of them (a command line without a `UUID` never loads `uuid`), and
+    a class is found even when its module is no longer in `sys.modules`.
+    """
+    if issubclass(cls, builtins):
+        return True
+    wanted = set(named)
+    return any((klass.__module__.partition(".")[0], klass.__qualname__) in wanted for klass in cls.__mro__)
+
+
+def reads_from_text(cls: type) -> bool:
+    """
+    Whether enforced reads a class from text: `str`, the numbers, `bytes`, and the standard library's `Decimal`,
+    `Fraction`, `UUID`, `PurePath` and the `datetime` classes, or one made from them (`is_one_of`).
+    """
+    return is_one_of(cls, _BUILTINS_READ_FROM_TEXT, _STDLIB_READ_FROM_TEXT)
 
 
 def is_plain_switch(parameter: inspect.Parameter, annotation: object) -> bool:

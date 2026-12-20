@@ -313,9 +313,9 @@ def _cell_text(value: object, row: int, column: str) -> str:
     if isinstance(value, str):
         return value
 
-    from ._printing.returns import WORDED
+    from ._printing.returns import is_worded
     from ._printing.wording import value_wording_maker
-    if isinstance(value, WORDED):
+    if is_worded(type(value)):
         return value_wording_maker(value)
     is_collection = isinstance(value, _COLLECTIONS)
     if is_collection or type(value).__str__ is object.__str__:

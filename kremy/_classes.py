@@ -502,7 +502,8 @@ class PluginCommand(KremyBase, Generic[RootT]):
     One command another package adds to an app, through an entry point, run by its `__call__`: for a single job done in
     steps (private methods, private state, a context manager), `shop notify "the cache is warm"`. Every input is a
     parameter of `__call__`, read as a function's; its doc is the class's docstring, whose `Args:` describe
-    `__call__`'s parameters. No flag as an attribute, no other public method, no `groups`. Named after the class in
+    `__call__`'s parameters. No flag as an attribute, no other public method, no `groups`, no `__post_init__` (it runs
+    before `__call__` is given the inputs: what checks them goes at its top). Named after the class in
     lower case, or `name = ...`. Its root is typed by its generic: `class Notify(PluginCommand[Verbose])`.
     """
     __slots__ = ()

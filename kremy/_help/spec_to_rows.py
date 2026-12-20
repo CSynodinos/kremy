@@ -178,7 +178,7 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
     """
     The usage line after `usage: `: no dash means a value goes there, a dash is typed as shown, brackets are what can
     be left out (`mycli deploy run <tag: text> --token <text> [--loud] [--tag <text>]...`). The app or a group is
-    followed by `<command>`.
+    followed by `<command>`. A long choice is marked, to be cut to the width when the line is drawn (`fitted_usage`).
 
     Args:
         spec (Node): The command, the group or the app.
@@ -190,7 +190,7 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
     if not isinstance(spec, CommandSpec):
         words.append("<command>")
     for positional in spec.positionals:
-        wording = type_wording(positional.annotation, short = True, aliases = aliases)
+        wording = type_wording(positional.annotation, short = True, aliases = aliases, fitted = True)
         token = f"<{without_trailing_underscore(positional.name)}: {wording}>"
         if positional.variadic:
             words.append(f"[{token}...]")
@@ -215,7 +215,8 @@ def _flag_usage(flag: Flag, *, aliases: Aliases = ()) -> str:
     """A flag in the usage line: `[--loud]`, `--token <text>`, `[--times <int>]`, `[--tag <text>]...` for a list."""
     if flag.kind in ("switch", "count"):
         return f"[{flag.form}]"
-    typed = f"{flag.form} <{type_wording(flag.annotation, short = True, aliases = aliases)}>"
+    wording = type_wording(flag.annotation, short = True, aliases = aliases, fitted = True)
+    typed = f"{flag.form} <{wording}>"
     repeated = "..." if flag.kind in ("list", "dict") else ""
     return f"{typed}{repeated}" if flag.default is REQUIRED else f"[{typed}]{repeated}"
 
@@ -225,7 +226,7 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
     shown = f"<{without_trailing_underscore(positional.name)}>" + ("..." if positional.variadic else "")
     return HelpRow(
         name = ", ".join((shown, *reversed(forms_of(positional)))) if positional.form else shown,
-        wording = type_wording(positional.annotation, aliases = aliases),
+        wording = type_wording(positional.annotation, aliases = aliases, fitted = True),
         default = default_wording(positional.annotation, positional.default),
         required = positional.default is REQUIRED and not positional.variadic,
         doc = positional.doc,
@@ -234,12 +235,13 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
 
 def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
     """A flag's row: its form (`--dry-run`), its wording (none for a switch, `repeatable ...` for a list)."""
-    wording = "" if flag.kind in ("switch", "count") else type_wording(flag.annotation, aliases = aliases)
+    switch = flag.kind in ("switch", "count")
+    wording = "" if switch else type_wording(flag.annotation, aliases = aliases, fitted = True)
     return HelpRow(
         name = ", ".join(reversed(forms_of(flag))),
         wording = f"repeatable {wording}" if flag.kind in ("list", "dict") else wording,
         #* A switch is off until typed: its False says nothing. Any other False is a value (an unannotated one's).
-        default = "" if flag.kind in ("switch", "count") else default_wording(flag.annotation, flag.default),
+        default = "" if switch else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
         doc = flag.doc,
         hidden = not word_is_displayed(flag),

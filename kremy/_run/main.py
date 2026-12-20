@@ -7,7 +7,6 @@ reads argv), and calling the result runs one command line: scan, bind, call, pri
 from .call import call
 from .program import program_name, program_word
 from .._values.bind import BoundCall, ValueProblem, ValueProblems, bind_parameters, check_layer_defaults
-from .._classes import BaseApp, CommandGroup
 from .._errors import Fail, UsageError
 from .._printing.returns import check_return
 from .._scan import ScannedCommand, UsageProblem, plugin_on_path, scan_app, scan_commandspec
@@ -45,13 +44,14 @@ from .._spec import (
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
-from pathlib import Path
-from typing import TYPE_CHECKING, Final, NoReturn, cast
+from typing import TYPE_CHECKING, Final, Literal, NoReturn, cast
 from enforced import validate
 import sys
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from .._app import Plugin
+    from .._classes import BaseApp
 
 
 __all__ = ["Main", "disabled_plugins", "run"]
@@ -99,7 +99,7 @@ class Main:
 
     def __init__(
         self,
-        app: Callable[..., object] | type[BaseApp],
+        app: "Callable[..., object] | type[BaseApp]",
         *,
         version: str | FromDistribution | None = None,
         verbosity: bool = False,
@@ -114,8 +114,10 @@ class Main:
         self._app: AppSpec | None = None
         self._plain_app: AppSpec | None = None
         self._version: str | FromDistribution | None = checked_version(version)
-        if isinstance(app, type) and issubclass(app, BaseApp):
+        kind = _class_kind(app)
+        if kind == "app":
             from .._app import build_app_spec            # only for a class app: a function app never loads it
+            app = cast("type[BaseApp]", app)
             #* The app's own class is checked before any plugin, so its fault is never blamed on a plugin; a plugin must
             #* pass everything the app does, on its own: one that doesn't is disabled, never the app.
             self._app = build_app_spec(
@@ -143,7 +145,8 @@ class Main:
                 assert isinstance(scanning, AppSpec)
                 self._app = scanning
             return
-        if isinstance(app, type) and issubclass(app, CommandGroup):
+        if kind == "group":
+            assert isinstance(app, type)
             raise KremyDefinitionError(
                 f"Main({app.__name__}): {app.__name__} is a group, which goes under an app: list it in the app's "
                 f"groups = [...] (class App(BaseApp, groups = [{app.__name__}])), and give Main the app"
@@ -385,7 +388,7 @@ class Main:
         return EXIT_OK
 
     @staticmethod
-    def _path_typed_for_log(scanned: ScannedCommand, node: CommandSpec) -> Path | None:
+    def _path_typed_for_log(scanned: ScannedCommand, node: CommandSpec) -> "Path | None":
         """
         The path typed for `--log`, checked (a folder is refused), or `None` when it wasn't typed.
 
@@ -396,6 +399,7 @@ class Main:
         if text is None:
             return None
         from ..models import File
+        from pathlib import Path                        # only for --log: a run without it never loads pathlib
 
         assert isinstance(text, str)
         try:
@@ -479,7 +483,7 @@ class Main:
 
 
 def run(
-    app: Callable[..., object] | type[BaseApp],
+    app: "Callable[..., object] | type[BaseApp]",
     *,
     version: str | FromDistribution | None = None,
     verbosity: bool = False,
@@ -521,6 +525,14 @@ def run(
     raise AssertionError("unreachable: Main()() exits")    # for a type checker: Main.__call__ returns when given argv
 
 
+def _class_kind(app: object) -> Literal["app", "group"] | None:
+    """Whether what `Main` is given is a `BaseApp` or a `CommandGroup` class; `None` for anything else (a function)."""
+    if not isinstance(app, type):
+        return None                                     # a function app never loads the classes
+    from .._classes import BaseApp, CommandGroup
+    return "app" if issubclass(app, BaseApp) else "group" if issubclass(app, CommandGroup) else None
+
+
 def _log_kremy_error_if_a_log_is_open(text: str) -> None:
     """An error kremy showed, in the log open now (any run's, nested or not); nothing, and nothing imported, without one."""
     if "kremy._main_flags.log" in sys.modules:
@@ -529,7 +541,7 @@ def _log_kremy_error_if_a_log_is_open(text: str) -> None:
     return
 
 
-def _open_the_run_log(path: Path, scanned: ScannedCommand, node: CommandSpec) -> AbstractContextManager[object]:
+def _open_the_run_log(path: "Path", scanned: ScannedCommand, node: CommandSpec) -> AbstractContextManager[object]:
     """
     The run's log, opened: its folders made, the file opened to append.
 

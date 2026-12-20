@@ -9,7 +9,7 @@ import functools
 from typing import Any
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 from enforced import InvalidDataError
@@ -17,7 +17,7 @@ from enforced import InvalidDataError
 import kremy
 from kremy import Main
 from kremy._run.main import EXIT_DEFINITION, EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE
-from kremy._run.program import program_name
+from kremy._run.program import path_parts, program_name, program_word
 from kremy._spec import KremyDefinitionError
 
 
@@ -290,6 +290,39 @@ def test_program_name_on_each_platform(platform: str, argv0: str, name: str, mon
     monkeypatch.setattr(sys, "argv", [argv0])
     monkeypatch.setattr(sys, "platform", platform)
     assert program_name() == name
+
+
+_PATHS = [
+    "app.py", "tools/app.py", "./app.py", "tools//app.py", "tools/./app.py", "tools/../app.py", "tools/", "/", "//x/y",
+    "/home/me/mytool/__main__.py", "__main__.py", ".py", "..", "a/..", "mycli", ".hidden",
+    "C:\\tools\\mytool\\__main__.py", "C:app.py", "C:", "C:\\", "\\\\server\\share", "\\\\server\\share\\a\\b.py",
+    "tools\\app.py", "a\\b/c", "\\x\\",
+    ]
+
+
+@pytest.mark.parametrize("path", _PATHS)
+def test_a_path_s_parts_are_pathlib_s(path: str) -> None:
+    #* The program's name is read without pathlib (a module more to start): its parts must be pathlib's, on each.
+    posix, windows = PurePosixPath(path), PureWindowsPath(path)
+    assert path_parts(path, windows = False) == [part for part in posix.parts if part != posix.anchor]
+    assert path_parts(path, windows = True) == [part for part in windows.parts if part != windows.anchor]
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+@pytest.mark.parametrize("path", _PATHS)
+def test_the_program_s_name_is_pathlib_s(platform: str, path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    pure = PureWindowsPath(path) if platform == "win32" else PurePosixPath(path)
+    interpreter = "python" if platform == "win32" else "python3"
+    if pure.name == "__main__.py":
+        expected = f"{interpreter} -m {pure.parent.name}"
+    elif pure.suffix == ".py":
+        expected = f"{interpreter} {path}"
+    else:
+        expected = pure.name
+    monkeypatch.setattr(sys, "argv", [path])
+    monkeypatch.setattr(sys, "platform", platform)
+    assert program_name() == expected
+    assert program_word(f"python3 {path}") == (pure.name or path)
 
 
 @pytest.fixture

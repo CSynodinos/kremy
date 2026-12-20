@@ -14,6 +14,7 @@ from functools import partial
 from collections.abc import Callable
 from dataclasses import Field, MISSING, replace
 import inspect
+import sys
 
 
 __all__ = [
@@ -46,7 +47,7 @@ def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
             f"{function_label(fn)} is the app's only command, and an app with nothing to list can't hide it: remove "
             "@hide (@hide_flags hides flags)"
             )
-    all_parameters = list(inspect.signature(fn).parameters.values())
+    all_parameters = _parameters(fn)
     return _build_command_spec(fn, all_parameters, command_sequence = ())
 
 
@@ -87,7 +88,7 @@ def get_method_spec(
         raise KremyDefinitionError(
             f"get_method_spec takes a function stored in a class, got {_describe_refused_callable(method).kind}"
             )
-    parameters = list(inspect.signature(method).parameters.values())
+    parameters = _parameters(method)
     if static:
         return replace(_build_command_spec(method, parameters, command_sequence = command_sequence), static = True)
     #* self comes first and by position; anything else there would be a real parameter lost.
@@ -96,6 +97,18 @@ def get_method_spec(
             f"{function_label(method)} has no self: a command method takes self first: def {method.__name__}(self, ...)"
             )
     return _build_command_spec(method, parameters[1:], command_sequence = command_sequence)
+
+
+def _parameters(fn: Callable[..., object]) -> list[inspect.Parameter]:
+    """
+    A function's parameters, its annotations left unevaluated: from 3.14 `inspect.signature` evaluates them, and a name
+    that can't be found would escape as a bare `NameError`. `get_type_hints` reads them, and words that.
+    """
+    if sys.version_info >= (3, 14):
+        from annotationlib import Format
+
+        return list(inspect.signature(fn, annotation_format = Format.FORWARDREF).parameters.values())
+    return list(inspect.signature(fn).parameters.values())
 
 
 def _build_command_spec(

@@ -22,8 +22,10 @@ from kremy._values.text_transform import words_of
 from kremy.models import (
     AlphabeticStr, AlphanumericStr, AwareDatetime, DataSize, Dir, Email, Executable, ExistingDir, ExistingFile, File,
     HostPort, IpAddress,
-    FileOrStdin, FileOrStdout, Glob, NegativeFloat, NegativeInt, NewFile, NonEmptyStr, NonNegativeFloat, NonNegativeInt, Number,
-    NumericalStr, Percentage, PhoneNumber, Pipe, Port, PositiveFloat, PositiveInt, Probability, Regex, SecretStr, Slug,
+    FileOrStdin, FileOrStdout, Glob, NegativeFloat, NegativeInt, NegativeNumber, NewFile, NonEmptyStr, NonNegativeFloat,
+    NonNegativeInt, NonNegativeNumber, Number,
+    NumericalStr, Percentage, PhoneNumber, Pipe, Port, PositiveFloat, PositiveInt, PositiveNumber, Probability, Regex,
+    SecretStr, Slug,
     Sock, Url, Words,
     )
 from kremy.testing import Runner
@@ -471,6 +473,7 @@ _MODELS: dict[str, type] = {
 _ALIASES: dict[str, object] = {
     "Number": Number, "PositiveInt": PositiveInt, "NegativeInt": NegativeInt, "NonNegativeInt": NonNegativeInt,
     "PositiveFloat": PositiveFloat, "NegativeFloat": NegativeFloat, "NonNegativeFloat": NonNegativeFloat,
+    "PositiveNumber": PositiveNumber, "NegativeNumber": NegativeNumber, "NonNegativeNumber": NonNegativeNumber,
     "Probability": Probability, "Percentage": Percentage, "NumericalStr": NumericalStr,
     "AlphanumericStr": AlphanumericStr, "AlphabeticStr": AlphabeticStr, "NonEmptyStr": NonEmptyStr,
     "AwareDatetime": AwareDatetime,
@@ -512,6 +515,8 @@ def test_every_type_of_the_module_is_worded() -> None:
 
 @pytest.mark.parametrize(("annotation", "word", "message"), [
     (PositiveInt, "0", 'error: --value: "0" is not a positive int (1 or more)'),
+    (PositiveNumber, "inf", 'error: --value: "inf" is not a number above 0 (not infinite)'),
+    (NonNegativeNumber, "-1", 'error: --value: "-1" is not a number, 0 or more (not infinite)'),
     (Probability, "2", 'error: --value: "2" is not a number from 0 to 1: must be between 0 and 1'),
     (NonEmptyStr, " ", 'error: --value: " " is not text, not empty: must not be empty or only whitespace'),
     (NumericalStr, "12a", 'error: --value: "12a" is not text of digits only'),

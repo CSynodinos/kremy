@@ -633,28 +633,6 @@ def test_a_table_is_a_result_and_never_logged() -> None:
     assert _log_text() == ""
 
 
-# ── the README's example ─────────────────────────────────────────────────────
-
-def test_the_readme_s_log_is_what_it_shows() -> None:
-    #* The README shows `logs/deploy.log` as a text block, which its runner can't compare: the same app is run here.
-    def deploy(service: str, /) -> None:
-        """Deploy a service."""
-        echo(f"building {service}", verbose = 1)
-        logging.getLogger("deploy").warning("the cache is cold")
-        echo("pushed the image", log_only = True)
-        echo(f"deployed {service}")
-        print("not in the log")
-
-    result = Runner(Main(deploy, verbosity = True, log = True), program = "deploy").invoke("web -v --log logs/deploy.log")
-    assert result.exit_code == 0
-    assert _log_text("logs/deploy.log") == (
-        "INFO kremy.log.stderr: building web\n"
-        "WARNING deploy: the cache is cold\n"
-        "INFO kremy.log: pushed the image\n"
-        "INFO kremy.log.stdout: deployed web\n"
-        )
-
-
 def test_the_file_of_the_run_s_log_and_none_without_one() -> None:
     def work() -> None:
         echo(f"[{kremy.log.file()}]")

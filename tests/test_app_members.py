@@ -263,3 +263,37 @@ def test_another_type_error_in_an_annotation_is_left_as_it_is() -> None:
 
     with pytest.raises(TypeError, match = "unsupported operand"):
         Main(Shop)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason = "annotations are evaluated when made before 3.14")
+def test_a_name_an_annotation_can_t_find_is_refused_by_its_command() -> None:
+    #* Unquoted, so from 3.14 reading the signature evaluates it: still kremy's refusal, never a bare NameError.
+    def solo(*, count: Missing = 1) -> None: ...            # pyright: ignore[reportUndefinedVariable]   (on purpose)
+
+    class Shop(BaseApp):
+        def stock(self, *, count: Missing = 1) -> None: ...     # pyright: ignore[reportUndefinedVariable]
+
+        @staticmethod
+        def ping(*, count: Missing = 1) -> None: ...            # pyright: ignore[reportUndefinedVariable]
+
+    class Shelf(BaseApp):                                   # a member named like a builtin: read first
+        def list(self, *, count: Missing = 1) -> None: ...      # pyright: ignore[reportUndefinedVariable]
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(solo)
+    assert str(caught.value) == (
+        "solo: an annotation can't be resolved: name 'Missing' is not defined. Import it where solo is defined"
+        )
+    assert refused(Shop) == (
+        "Shop.stock: an annotation can't be resolved: name 'Missing' is not defined. Import it where Shop.stock is "
+        "defined"
+        )
+    del Shop.stock                                          # the static one next
+    assert refused(Shop) == (
+        "Shop.ping: an annotation can't be resolved: name 'Missing' is not defined. Import it where Shop.ping is "
+        "defined"
+        )
+    assert refused(Shelf) == (
+        "Shelf.list: an annotation can't be resolved: name 'Missing' is not defined. Import it where Shelf.list is "
+        "defined"
+        )

@@ -127,11 +127,8 @@ def test_an_object_made_outside_a_run_has_no_self_kremy_in_it() -> None:
 class Ping(PluginCommand[Shop]):
     """Answer."""
 
-    def __post_init__(self) -> None:
-        self.who = self.kremy.root.user
-
     def __call__(self) -> str:
-        return f"pong {self.who}"
+        return f"pong {self.kremy.root.user}"
 
 
 class Cache(PluginGroup[Shop]):

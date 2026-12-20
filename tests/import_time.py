@@ -1,6 +1,8 @@
 """
-How long kremy takes to start: `python -X importtime` on `import enforced` alone, on `import kremy`, and the wall
-time of a small app that runs and of its `--help`. Not a test: a measure, run by hand.
+How long kremy takes to start: `python -X importtime` on `import enforced` alone, on `import kremy` (the package
+alone: each name is imported when first asked for), on `from kremy import Main` (what an app imports), and the wall
+time of a small app that runs and of its `--help`. Not a test: a measure, run by hand (`test_startup_budget.py` holds
+the budget).
 
 kremy and enforced are copied to a folder on the Linux disk first: read from `/mnt/d` (WSL's view of Windows), every
 import is slowed by the file system, not by the code. rich comes from the venv, already on the Linux disk.
@@ -75,13 +77,17 @@ def main() -> None:
         figures = {
             "import enforced": statistics.median(_cumulative_us("import enforced", "enforced", folder) / 1000 for _ in range(runs)),
             "import kremy": statistics.median(_cumulative_us("import kremy", "kremy", folder) / 1000 for _ in range(runs)),
+            #* Timed as the module it loads: `-X importtime` lists no import made by a package's `__getattr__`.
+            "from kremy import Main": statistics.median(
+                _cumulative_us("import kremy._run.main", "kremy._run.main", folder) / 1000 for _ in range(runs)
+                ),
             "python -c pass": statistics.median(_wall_ms(["-c", "pass"], folder) for _ in range(runs)),
             "app.py Ana (a run)": statistics.median(_wall_ms([str(app), "Ana"], folder) for _ in range(runs)),
             "app.py --help": statistics.median(_wall_ms([str(app), "--help"], folder) for _ in range(runs)),
             }
     print(f"Python {sys.version.split()[0]}, median of {runs} runs")
     for label, value in figures.items():
-        kind = "cumulative import" if label.startswith("import") else "wall"
+        kind = "cumulative import" if label.startswith(("import", "from")) else "wall"
         print(f"  {label:<22} {value:7.1f} ms  ({kind})")
 
 

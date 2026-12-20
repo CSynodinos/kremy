@@ -17,6 +17,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
 from kremy._printing.returns import check_return
+from kremy._printing.wording import printed_lines
 from app_cases import app_with
 
 
@@ -244,3 +245,7 @@ def test_a_class_app_s_command_is_checked_too() -> None:
 
     assert refused(App).startswith("App.counts returns dict[str, int], which can't be printed")
     Main(app_with(Fine, [Shelf]))
+
+
+def test_a_text_result_is_one_line() -> None:
+    assert list(printed_lines("one\ntwo", lambda: None)) == ["one\ntwo"]

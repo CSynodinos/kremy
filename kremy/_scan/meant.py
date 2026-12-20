@@ -8,11 +8,11 @@ from .words import flag_spellings, is_switch, looks_like_flag
 from .._spec import Flag, Node, Positional, flag_form, get_displayed_entries
 from collections.abc import Iterable
 from typing import Final, NamedTuple
-import difflib
 
 
 __all__ = [
     "closest_name",
+    "closest_values",
     "ONE_WORD",
     "is_one_word",
     "switches_then_value",
@@ -58,11 +58,49 @@ def closest_name(word: str, candidates: Iterable[str]) -> str:
         word (str): As typed, in the candidates' form (a command's key, a flag's form).
         candidates (Iterable[str]): The names it may have meant.
     """
+    import difflib                                      # only for a word that is wrong: a line that runs never loads it
+
     lowered: dict[str, str] = {}
     for candidate in candidates:
         lowered.setdefault(candidate.lower(), candidate)
     match = difflib.get_close_matches(word.lower(), list(lowered), n = 1)
     return lowered[match[0]] if match else ""
+
+
+def closest_values(word: str, candidates: Iterable[str], *, most: int) -> list[str]:
+    """
+    The candidates closest to a word typed, ignoring case, as `closest_name` finds one: those as close as the
+    closest (`region-04`, `region-14` and `region-24` for `region-4`), in the candidates' order; none when none is
+    close, or when every candidate is as close as the best.
+
+    Args:
+        word (str): As typed.
+        candidates (Iterable[str]): The values it may have meant.
+        most (int): How many at most.
+    """
+    import difflib                                      # only for a value that is wrong, as in closest_name
+
+    lowered: dict[str, str] = {}
+    for candidate in candidates:
+        lowered.setdefault(candidate.lower(), candidate)
+    matcher = difflib.SequenceMatcher()
+    matcher.set_seq2(word.lower())
+    scored: list[tuple[float, int, str]] = []
+    for place, candidate in enumerate(lowered):
+        matcher.set_seq1(candidate)
+        #* get_close_matches' tests and cutoff, written out for the order: its ties go by the text, these by place.
+        if matcher.real_quick_ratio() < _CLOSE or matcher.quick_ratio() < _CLOSE:
+            continue
+        if (ratio := matcher.ratio()) >= _CLOSE:
+            scored.append((-ratio, place, lowered[candidate]))
+    best = min(scored)[0] if scored else 0.0
+    closest = [value for score, _, value in sorted(scored) if score == best]
+    #* None when every value is as close as the best: offering the first few of them says nothing (`colour-x`).
+    return [] if len(closest) == len(lowered) else closest[:most]
+
+
+#* How alike a candidate must be to a word typed to be offered (difflib's own cutoff).
+_CLOSE: Final = 0.6
 
 
 #* The problems whose word is one word, with no value after it to read past.

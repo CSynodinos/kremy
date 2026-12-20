@@ -1,11 +1,11 @@
 """
 The program, as the user types it: how it was started (`python3 app.py`, `mycli`), and its name in a sentence.
 """
-from pathlib import PurePosixPath, PureWindowsPath
 import sys
 
 
 __all__ = [
+    "path_parts",
     "program_name",
     "program_word",
     ]
@@ -26,16 +26,29 @@ def program_name() -> str:
         return ""
     #* Python's own command on each: python3 where python may be Python 2 or missing, python on Windows (the launcher).
     interpreter = "python" if sys.platform == "win32" else "python3"
-    #* Read as the platform's own path (the same as Path there), so that each can be tested on the other.
-    path = PureWindowsPath(started_as) if sys.platform == "win32" else PurePosixPath(started_as)
-    if path.name == "__main__.py":
-        return f"{interpreter} -m {path.parent.name}"
-    if path.suffix == ".py":
+    parts = path_parts(started_as, windows = sys.platform == "win32")
+    name = parts[-1] if parts else ""
+    if name == "__main__.py":
+        return f"{interpreter} -m {parts[-2] if len(parts) > 1 else ''}"
+    if name.lstrip(".").endswith(".py"):               # a suffix, as PurePath's: a name's leading dots are none
         return f"{interpreter} {started_as}"
-    return path.name
+    return name
 
 
 def program_word(program: str) -> str:
     """The program as a sentence names it: its last word's file name (`mycli`, `app.py`, `mytool` of `-m mytool`)."""
     last = program.split()[-1] if program.split() else program
-    return (PureWindowsPath(last) if sys.platform == "win32" else PurePosixPath(last)).name or last
+    parts = path_parts(last, windows = sys.platform == "win32")
+    return (parts[-1] if parts else "") or last
+
+
+def path_parts(path: str, *, windows: bool) -> list[str]:
+    """
+    A path's names, as `PurePosixPath` or `PureWindowsPath` reads them (the platform's own, so that each can be tested
+    on the other): its drive and root left out, separators repeated or trailing and `.` dropped. Plain text, not
+    pathlib: every run reads the program's name, and pathlib is a module more to start.
+    """
+    if windows:
+        from ntpath import splitdrive
+        path = splitdrive(path)[1].replace("\\", "/")
+    return [part for part in path.split("/") if part not in ("", ".")]

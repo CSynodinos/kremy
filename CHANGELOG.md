@@ -9,12 +9,38 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 
 ### Added
 
+- **A long `Literal` or `Enum` is cut down** (more than six values): the usage line and the help show as many of the
+  first values as the terminal's width leaves, then `...` and the last (`region-00 | region-01 | ... | region-39`),
+  never fewer than the first two; an error shows the first five, `...` and the last, and, for a value mistyped, the
+  closest ones (`did you mean region-04, region-14 or region-24?`). A union of choices is cut as one list, an `Annotated` one as
+  its choice. On a narrow terminal a long choice in the help wraps after a `|` instead of being cropped mid-word.
+- **Python 3.15** is in the CI (allowed to fail for now) and among the classifiers; the suite and the deep fuzz and
+  soak tests pass on 3.15.2, lazy imports (`lazy from`, `__lazy_modules__`) included.
 - **`PositiveNumber`, `NegativeNumber` and `NonNegativeNumber`** in `kremy.models`, enforced 0.5.0's new types (a
   finite number above, below, or from 0), worded in the help and the errors as kremy's other numbers are
   (`"inf" is not a number above 0 (not infinite)`).
 
+### Fixed
+
+- **A command whose annotation names nothing that exists** (`def go(self, *, n: Missing = 1)`) escaped as a bare
+  `NameError` on Python 3.14 and later, where `inspect.signature` evaluates annotations. It is now refused as a flag's
+  already was: `Broken.go: an annotation can't be resolved: name 'Missing' is not defined. Import it where Broken.go is
+  defined`.
+
 ### Changed
 
+- **Breaking: a `PluginCommand` with a `__post_init__` is refused** (its own or a mixin's), with the fix: it runs as
+  the object is made, before `__call__` is given its inputs, so it could never check them, and set-up had two places
+  of which one couldn't see them. What it did goes at the top of `__call__`, the one place that sees the command's
+  inputs and `self.kremy` both. A plugin that has one is disabled, as a broken plugin, with that message. The app, a
+  group and a `PluginGroup` keep theirs: their flags are attributes, set before it runs.
+- **`import kremy` costs almost nothing:** each name is imported when first used, so the import takes about 0.1 ms
+  beyond the interpreter's start (was about 35 ms on 3.14, 39 ms on 3.15). A run loads only what it uses: a function
+  app never loads the class machinery, kremy never imports a standard library type a flag may be (`Decimal`,
+  `UUID`...) to check one, nor `pathlib`, `difflib` or the error displays unless they are needed. What kremy itself adds to a run, after
+  enforced: 10.3 to 8.1 ms on 3.14, 14.9 to 9.1 ms on 3.15 (a run is about 56 ms in all on 3.14, most of it the
+  interpreter and enforced, which every run needs). A test fails if a plain run imports what it shouldn't (rich, the
+  help, the error displays, `importlib.metadata`...), and a start-up time ceiling backs it.
 - **Requires enforced 0.5.0 or later** (was 0.4.0), for those types.
 
 ## [0.6.2] - 2026-12-19

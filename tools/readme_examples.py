@@ -185,10 +185,18 @@ sys.exit(1 if failed else 0)
 """
 
 
+def _path(apps: Path, site: Path) -> str:
+    """
+    Where an example imports from: its apps, the distributions installed for it, then the kremy beside this tool, so
+    a checkout is run as it is, never another install of kremy.
+    """
+    return os.pathsep.join([str(apps), str(site), str(ROOT)])
+
+
 def _run_tests(file: str, apps: Path, site: Path) -> str:
     """A test module's `test_` functions, called in a fresh interpreter: what failed, or nothing."""
     env = {key: value for key, value in os.environ.items() if key not in ("FORCE_COLOR", "NO_COLOR", "KREMY_DEBUG")}
-    env |= {"PYTHONPATH": os.pathsep.join([str(apps), str(site)]), "PYTHONIOENCODING": "utf-8"}
+    env |= {"PYTHONPATH": _path(apps, site), "PYTHONIOENCODING": "utf-8"}
     done = subprocess.run(
         [sys.executable, "-c", _CALL_TESTS, file.removesuffix(".py")],
         cwd = apps,
@@ -234,7 +242,7 @@ def _run(command: str, apps: Path, site: Path, *, colour: bool) -> str:
     while words and re.fullmatch(r"[A-Z_]+=.*", words[0]):
         key, _, value = words.pop(0).partition("=")
         env[key] = value
-    env |= {"COLUMNS": str(WIDTH), "PYTHONPATH": os.pathsep.join([str(apps), str(site)]), "PYTHONIOENCODING": "utf-8"}
+    env |= {"COLUMNS": str(WIDTH), "PYTHONPATH": _path(apps, site), "PYTHONIOENCODING": "utf-8"}
     if colour:
         env |= {"FORCE_COLOR": "1", "TERM": "xterm"}
     script = words[1:] if words[0] in ("python3", "python") else words

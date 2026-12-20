@@ -120,11 +120,14 @@ class App(BaseApp, groups = [Deploy]):
 cli = Main(App)
 '''
 
-#* The script around an app: `import enforced`, then the app built and run on the line given, timed from after
-#* enforced (the interpreter's start and enforced's are not kremy's), then what kremy added, as JSON on stderr.
+#* The script around an app: `import enforced` and its data types (kremy's own types, `Fail`'s message and a secret,
+#* are enforced's: since 0.5.2 they load apart from `import enforced`, with `decimal` and `fractions`), then the app
+#* built and run on the line given, timed from after them (the interpreter's start and enforced's are not kremy's),
+#* then what kremy added, as JSON on stderr.
 _SCRIPT = '''
 import sys, time
 import enforced
+import enforced.data_types
 before = set(sys.modules)
 start = time.perf_counter()
 {app}

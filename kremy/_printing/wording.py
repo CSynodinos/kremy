@@ -7,7 +7,7 @@ a path, an `Enum`, a duration, a date) worded so, a list, tuple, set or generato
 as they come), anything else by its own `__str__`. A value whose text would be its repr is refused, with the fix,
 when it is returned (`returns` refuses it when `Main` builds, where the return annotation says so).
 """
-from .returns import NO_LINE, REPR, WORDED
+from .returns import NO_LINE, REPR, is_worded
 from .._spec import REQUIRED, KremyDefinitionError, describe_object, function_label
 from collections.abc import Callable, Iterable, Iterator
 from datetime import date, datetime, timedelta
@@ -162,7 +162,7 @@ def _is_collection(value: object) -> bool:
 
 def _line(value: object, label: str, what: str) -> str:
     """One value as a line: worded by kremy, else its own `__str__`."""
-    if isinstance(value, WORDED):
+    if is_worded(type(value)):
         return value_wording_maker(value) if not isinstance(value, str) else value
     if value is not None and type(value).__str__ is not object.__str__:
         return str(value)

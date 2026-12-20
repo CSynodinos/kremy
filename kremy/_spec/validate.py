@@ -5,7 +5,6 @@ The rules a parameter must pass to be typed on a command line (`ParameterValidat
 from .layers import KremyDefinitionError
 from .names import annotation_name, flag_form
 from .kinds import (
-    READABLE_FROM_TEXT,
     dict_types,
     fixed_tuple,
     how_bool_appears,
@@ -13,6 +12,7 @@ from .kinds import (
     is_mapping,
     is_plain_switch,
     is_repeated,
+    reads_from_text,
     the_mapping,
     unreadable_type,
     )
@@ -67,7 +67,8 @@ def _unreadable_enum_member(annotation: object) -> tuple[str, str, object] | Non
             )
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         for member in annotation:
-            if not isinstance(member.value, READABLE_FROM_TEXT):
+            value: object = member.value
+            if not reads_from_text(type(value)):
                 return annotation.__name__, member.name, member.value
     return None
 

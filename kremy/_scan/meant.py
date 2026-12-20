@@ -8,7 +8,6 @@ from .words import flag_spellings, is_switch, looks_like_flag
 from .._spec import Flag, Node, Positional, flag_form, get_displayed_entries
 from collections.abc import Iterable
 from typing import Final, NamedTuple
-import difflib
 
 
 __all__ = [
@@ -59,6 +58,8 @@ def closest_name(word: str, candidates: Iterable[str]) -> str:
         word (str): As typed, in the candidates' form (a command's key, a flag's form).
         candidates (Iterable[str]): The names it may have meant.
     """
+    import difflib                                      # only for a word that is wrong: a line that runs never loads it
+
     lowered: dict[str, str] = {}
     for candidate in candidates:
         lowered.setdefault(candidate.lower(), candidate)
@@ -77,6 +78,8 @@ def closest_values(word: str, candidates: Iterable[str], *, most: int) -> list[s
         candidates (Iterable[str]): The values it may have meant.
         most (int): How many at most.
     """
+    import difflib                                      # only for a value that is wrong, as in closest_name
+
     lowered: dict[str, str] = {}
     for candidate in candidates:
         lowered.setdefault(candidate.lower(), candidate)

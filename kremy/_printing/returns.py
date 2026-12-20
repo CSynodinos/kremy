@@ -6,11 +6,9 @@ collections (`-> list[list[str]]`), is refused there, with the fix. What is prin
 Light on purpose: every app is checked when it builds, and the wording (its `dispatch` versions) loads only when a
 result that isn't text is printed.
 """
-from .._spec import KremyDefinitionError, annotation_name, function_label
+from .._spec import KremyDefinitionError, annotation_name, function_label, is_one_of
 from collections.abc import Callable, Iterable
-from datetime import date, timedelta
 from enum import Enum
-from pathlib import PurePath
 from types import UnionType
 from typing import (
     Annotated,
@@ -29,15 +27,23 @@ from typing import (
 __all__ = [
     "NO_LINE",
     "REPR",
-    "WORDED",
     "check_return",
     "print_result",
+    "is_worded",
     ]
 
 
 #* The values kremy words itself (`wording.value_wording`'s versions): their `str()` may be a repr (`int`'s is
-#* `object`'s).
-WORDED: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum, timedelta, date, PurePath)
+#* `object`'s). The standard library's are named by their module, never imported to check one (`is_one_of`).
+_WORDED_BUILTINS: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum)
+_WORDED_STDLIB: Final = (("datetime", "timedelta"), ("datetime", "date"), ("pathlib", "PurePath"))
+
+
+def is_worded(cls: type) -> bool:
+    """Whether kremy words a class itself: text, the numbers, `bytes`, an `Enum`, a `timedelta`, a `date`, a path."""
+    return is_one_of(cls, _WORDED_BUILTINS, _WORDED_STDLIB)
+
+
 #* The two refusals' fixes, the same when `Main` builds and when a command returns.
 NO_LINE: Final = (
     "each item is printed on a line of its own, and an item that is itself a collection is no line. Format each item "
@@ -111,7 +117,7 @@ def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Li
         return None
     if annotation in _ITEMS or _is_iterable_abc(annotation) or (item and hasattr(annotation, "__kremy_print__")):
         return "nested" if item else None
-    if issubclass(annotation, WORDED) or annotation.__str__ is not object.__str__:
+    if is_worded(annotation) or annotation.__str__ is not object.__str__:
         return None
     return "repr"
 

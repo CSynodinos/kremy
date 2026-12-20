@@ -3,7 +3,6 @@ Calling a command once its values are bound: the objects along a class app's pat
 manager left once the result is printed), an `async def` run to its end, a mutable default copied for each run.
 """
 from .._values.bind import BoundCall
-from .._classes import attach
 from .._printing.returns import print_result
 from .strict import checked_result
 from .._spec import CommandSpec
@@ -82,6 +81,8 @@ def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
     dataclass's, which ends with the class's `__post_init__`), so a `__post_init__` already reaches the app and the
     group above. Nothing of the class is changed: an object made outside a run (`Deploy()` in a test) is as before.
     """
+    from .._classes import attach                       # only for a class app: a function app never loads the classes
+
     made_so_far: list[object] = []
     for layer, values in zip(spec.layers, bound.layers):
         made = cast("Callable[[type], object]", layer.cls.__new__)(layer.cls)

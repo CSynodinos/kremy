@@ -18,8 +18,10 @@
 # The fuzz and soak tests (tests/test_fuzz_*.py, tests/test_soak.py) run in every suite above at their small budget
 # (Hypothesis's ci profile, a few hundred soak rounds); the fuzz-and-soak job runs them harder, on Linux and 3.14
 # (--fuzz deep, --soak 5000), and keeps no Hypothesis database between runs: a failure prints its smallest case.
-# Left out for now: the examples (examples/ isn't in the repository; python examples is run by hand)
-# and the start-up times (tests/import_time.py measures, and a shared runner's figures say nothing).
+# The start-up guards (tests/test_startup_budget.py) run in every suite: what a run may import, and ceilings about ten
+# times a developer's figures, which a slow or Windows runner passes. Left out for now: the examples (examples/ isn't in
+# the repository; python examples is run by hand) and the start-up figures themselves (tests/import_time.py measures
+# them by hand: a shared runner's figures say nothing).
 name: tests
 
 on:

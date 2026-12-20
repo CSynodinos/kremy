@@ -46,7 +46,16 @@ from .hiding import (
     with_hidden_flags,
     word_is_displayed,
     )
-from .kinds import dict_types, flag_kind, is_transform, is_type_model, reads_as_int, transform_input, typemodel_base
+from .kinds import (
+    dict_types,
+    flag_kind,
+    is_transform,
+    is_type_model,
+    is_one_of,
+    reads_as_int,
+    transform_input,
+    typemodel_base,
+    )
 from .validate import check_parameter
 from .build import get_function_spec, get_method_spec
 from .docstrings import ARG_HEADINGS, arg_docs_from_docstring, indent_of
@@ -91,6 +100,7 @@ __all__ = [
     "is_transform",
     "is_type_model",
     "listed",
+    "is_one_of",
     "mark_hidden",
     "mark_hidden_flags",
     "reads_as_int",

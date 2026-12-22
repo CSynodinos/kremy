@@ -18,7 +18,7 @@ from enforced.data_types import Port
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import build_app_spec
 from kremy._errors import RunContext, WordedProblem, usage_problem_line
-from kremy._errors.fixes import apply_edits
+from kremy._errors.fix_lines import apply_edits
 from kremy._errors.usage_problems import sentence_and_fix
 from kremy._help import build_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app

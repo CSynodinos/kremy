@@ -19,7 +19,7 @@ import pytest
 
 import kremy.log
 from kremy import Fail, Main, echo
-from kremy._main_flags import log as log_module
+from kremy._main_flags import run_log as log_module
 from kremy.display import progress, status
 from kremy.testing import Runner
 

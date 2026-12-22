@@ -180,11 +180,11 @@ def test_without_the_log_s_module_loaded_nothing_is_logged(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     ) -> None:
-    monkeypatch.delitem(sys.modules, "kremy._main_flags.log", raising = False)
+    monkeypatch.delitem(sys.modules, "kremy._main_flags.run_log", raising = False)
     echo("printed only")
     echo("dropped", log_only = True)
     assert capsys.readouterr() == ("printed only\n", "")
-    assert "kremy._main_flags.log" not in sys.modules
+    assert "kremy._main_flags.run_log" not in sys.modules
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])

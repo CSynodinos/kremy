@@ -466,6 +466,6 @@ def _installed_plugins(app: type) -> Iterable[Plugin]:
             f'{app.__name__}: plugins = {shown} must name the app, as its plugins name it in their entry points: '
             'plugins = "mycli" reads the group mycli.plugins'
             )
-    from .plugins import load_plugins                   # only for an app that has plugins: entry points cost start-up
+    from .installed_plugins import load_plugins                   # only for an app that has plugins: entry points cost start-up
 
     return load_plugins(f"{given}.plugins")

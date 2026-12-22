@@ -12,7 +12,7 @@ from .error_displays import (
     )
 from .run_context import RunContext
 from .usage_problems import missing_flags_words, sentence_and_fix, usage_problem_line
-from .fixes import (
+from .fix_lines import (
     apply_edits,
     node_reached,
     shell_line,

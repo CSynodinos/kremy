@@ -1,9 +1,9 @@
 """
 A usage problem worded: its sentence by its kind (`--lod is not a flag of greet.py`), and its fix as a whole command
-line (`fixes`).
+line (`fix_lines`).
 """
 from .error_displays import WordedProblem
-from .fixes import (
+from .fix_lines import (
     Edit,
     Fix,
     apply_edits,

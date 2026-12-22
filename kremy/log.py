@@ -8,8 +8,8 @@ the file as the app configured logging (Python's default lets `WARNING` and abov
     >>> kremy.log.set_stderr_level("WARNING")          # a line printed on stderr is a warning in the log
     >>> kremy.log.logger.info("written to the log only")
 """
-from ._main_flags.log import Level, get_kremy_logger
-from ._main_flags import log as _log
+from ._main_flags.run_log import Level, get_kremy_logger
+from ._main_flags import run_log as _log
 from enforced import validate
 import logging
 

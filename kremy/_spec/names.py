@@ -10,7 +10,6 @@ from collections.abc import Callable, Iterable
 
 __all__ = [
     "annotation_name",
-    "value_as_code",
     "check_typed_once",
     "command_key",
     "describe_object",
@@ -18,6 +17,7 @@ __all__ = [
     "forms_of",
     "function_label",
     "joined_with_and",
+    "value_as_code",
     "without_trailing_underscore",
     ]
 

@@ -9,13 +9,13 @@ refusal is a `KremyDefinitionError` that names what is refused and how to write 
 """
 from .nodes import (
     GroupClass,
-    take_command_name,
     build_group_spec,
     class_command_name,
     method_command,
     plugin_command,
     resolve_item_type,
     resolve_plugin_type,
+    take_command_name,
     )
 from .members import check_class_can_be_made, check_shadowed_builtins, collect_cls_members
 from .flag_fields import build_layer_spec

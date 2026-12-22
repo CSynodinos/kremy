@@ -14,7 +14,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .unknown_flag import is_whole_in_its_word, switches_then_value, unknown_flag_problem, next_word_is_ambiguous
+from .unknown_flag import is_whole_in_its_word, next_word_is_ambiguous, switches_then_value, unknown_flag_problem
 from .tree import entries_at, find_glued_int_flag_in_app
 from .._spec import AppSpec, GroupSpec
 from typing import NamedTuple

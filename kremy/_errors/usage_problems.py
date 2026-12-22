@@ -2,7 +2,7 @@
 A usage problem worded: its sentence by its kind (`--lod is not a flag of greet.py`), and its fix as a whole command
 line (`fixes`).
 """
-from .error_displays import WordedProblem, RunContext
+from .error_displays import RunContext, WordedProblem
 from .fixes import (
     Edit,
     Fix,
@@ -29,9 +29,9 @@ from .._spec import (
     Flag,
     GroupSpec,
     Node,
+    displayed_only,
     flag_form,
     forms_of,
-    displayed_only,
     joined_with_and,
     without_trailing_underscore,
     )
@@ -43,8 +43,8 @@ from .._run.program import program_word
 __all__ = [
     "command_name",
     "missing_flags_words",
-    "usage_problem_line",
     "sentence_and_fix",
+    "usage_problem_line",
     ]
 
 

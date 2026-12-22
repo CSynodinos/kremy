@@ -14,14 +14,14 @@ import re
 
 
 __all__ = [
+    "AnyErrorDisplay",
     "changed_words",
     "ErrorDisplay",
-    "WordedProblem",
     "FailDisplay",
-    "AnyErrorDisplay",
     "RefusalDisplay",
     "RunContext",
     "TracebackDisplay",
+    "WordedProblem",
     ]
 
 

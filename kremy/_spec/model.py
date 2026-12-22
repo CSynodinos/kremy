@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 
 __all__ = [
     "AppSpec",
-    "DisabledPlugin",
     "CommandSpec",
     "DEEPEST",
+    "DisabledPlugin",
     "Entry",
     "every_command",
     "Flag",

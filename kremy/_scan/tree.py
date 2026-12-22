@@ -29,12 +29,12 @@ from .._spec import (
 
 
 __all__ = [
+    "app_entries",
     "disabled_plugin_sentence",
     "entries_at",
-    "app_entries",
+    "find_commands_with_flag",
     "find_glued_int_flag_in_app",
     "path_reached",
-    "find_commands_with_flag",
     "plugin_on_path",
     ]
 

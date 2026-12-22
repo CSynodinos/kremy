@@ -5,7 +5,7 @@ the fix.
 """
 from .flag_fields import RESERVED_NAME, field_default
 from .._classes import BaseApp, CommandGroup, KremyBase, PluginCommand, PluginGroup
-from .._spec import REQUIRED, KremyDefinitionError, annotation_name, value_as_code, hidden_flag_names, is_hidden
+from .._spec import REQUIRED, KremyDefinitionError, annotation_name, hidden_flag_names, is_hidden, value_as_code
 from collections.abc import Callable, Iterator
 from dataclasses import Field, fields
 from types import FunctionType

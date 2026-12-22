@@ -18,7 +18,7 @@ from enforced.data_types import Port, SecretStr
 from kremy import Main, TextTransform, flag
 from kremy.testing import Runner
 from kremy._values.bind import ValueProblems, bind_parameters
-from kremy._errors import WordedProblem, RunContext, value_problem_line
+from kremy._errors import RunContext, WordedProblem, value_problem_line
 from kremy._errors.value_problems import _as_a, _ordinal
 from kremy._help import type_wording
 from kremy._scan import UsageProblem, scan_commandspec

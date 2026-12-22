@@ -32,8 +32,8 @@ from .._spec import (
     Flag,
     GroupSpec,
     command_key,
-    forms_of,
     displayed_only,
+    forms_of,
     )
 from dataclasses import replace
 

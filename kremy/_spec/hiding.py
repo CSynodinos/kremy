@@ -12,12 +12,12 @@ from typing import Final, TypeVar
 __all__ = [
     "displayed_only",
     "hidden_flag_names",
-    "refuse_hide_with_hide_flags",
+    "is_displayed",
     "is_hidden",
     "mark_hidden",
     "mark_hidden_flags",
+    "refuse_hide_with_hide_flags",
     "with_hidden_flags",
-    "is_displayed",
     ]
 
 

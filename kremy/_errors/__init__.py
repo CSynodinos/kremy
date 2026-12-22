@@ -18,33 +18,33 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .choose_display import display_for, traceback_display
     from .error_displays import (
-        ErrorDisplay,
-        WordedProblem,
-        FailDisplay,
         AnyErrorDisplay,
+        ErrorDisplay,
+        FailDisplay,
         RefusalDisplay,
         RunContext,
         TracebackDisplay,
+        WordedProblem,
         changed_words,
         )
     from .hidden_secrets import Placeholder
-    from .choose_display import display_for, traceback_display
     from .usage_problems import usage_problem_line
     from .value_problems import value_problem_line
 
 
 __all__ = [
-    "Fail",
     "AnyErrorDisplay",
     "ErrorDisplay",
-    "WordedProblem",
+    "Fail",
     "FailDisplay",
-    "RefusalDisplay",
     "Placeholder",
+    "RefusalDisplay",
     "RunContext",
     "TracebackDisplay",
     "UsageError",
+    "WordedProblem",
     "changed_words",
     "display_for",
     "traceback_display",
@@ -54,15 +54,15 @@ __all__ = [
 
 #* Which module each name above comes from, for `__getattr__`.
 _WHERE = {
-    "ErrorDisplay": "error_displays",
-    "WordedProblem": "error_displays",
-    "FailDisplay": "error_displays",
     "AnyErrorDisplay": "error_displays",
+    "ErrorDisplay": "error_displays",
+    "FailDisplay": "error_displays",
+    "Placeholder": "hidden_secrets",
     "RefusalDisplay": "error_displays",
     "RunContext": "error_displays",
     "TracebackDisplay": "error_displays",
+    "WordedProblem": "error_displays",
     "changed_words": "error_displays",
-    "Placeholder": "hidden_secrets",
     "display_for": "choose_display",
     "traceback_display": "choose_display",
     "usage_problem_line": "usage_problems",

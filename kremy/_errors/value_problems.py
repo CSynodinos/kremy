@@ -4,7 +4,7 @@ required value missing, an item by its place, how a word typed by place came to 
 long choice closest to what was typed; a positional typed in brackets (`[a,b]`) whose word isn't, or has an empty
 item, or too few or too many.
 """
-from .error_displays import WordedProblem, RunContext
+from .error_displays import RunContext, WordedProblem
 from .hidden_secrets import typed_value_with_secret_hidden
 from .usage_problems import command_name, missing_flags_words
 from .._values.bind import ValueProblem

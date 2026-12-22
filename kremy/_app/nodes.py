@@ -11,13 +11,13 @@ from .._spec import (
     KremyDefinitionError,
     LayerSpec,
     arg_docs_from_docstring,
+    build_method_spec,
     command_key,
     describe_object,
     function_label,
-    build_method_spec,
     hidden_flag_names,
-    refuse_hide_with_hide_flags,
     is_hidden,
+    refuse_hide_with_hide_flags,
     with_hidden_flags,
     )
 from collections.abc import Callable

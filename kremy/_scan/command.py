@@ -16,7 +16,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .unknown_flag import is_whole_in_its_word, unknown_flag_problem, next_word_is_ambiguous
+from .unknown_flag import is_whole_in_its_word, next_word_is_ambiguous, unknown_flag_problem
 from .._spec import REQUIRED, CommandSpec, Entry, Flag, Node, Positional, bracket_shape, without_trailing_underscore
 from itertools import groupby
 from typing import Final

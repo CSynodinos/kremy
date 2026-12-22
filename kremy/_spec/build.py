@@ -4,7 +4,7 @@ flags in signature order, each parameter checked, `flag()`'s short name read fro
 """
 from .model import FLAG_DOC, FLAG_SHORT, REQUIRED, UNANNOTATED, CommandSpec, Flag, KremyDefinitionError, Positional
 from .annotations import metadata_in, without_alias
-from .names import annotation_name, value_as_code, check_typed_once, describe_object, flag_form, function_label
+from .names import annotation_name, check_typed_once, describe_object, flag_form, function_label, value_as_code
 from .annotation_kinds import flag_kind, is_plain_switch
 from .validate import check_parameter
 from .docstrings import arg_docs_from_docstring

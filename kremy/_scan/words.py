@@ -14,11 +14,11 @@ __all__ = [
     "HELP",
     "HELP_ALL",
     "help_asked",
+    "index_of_flag_word",
     "is_switch",
     "looks_like_flag",
     "split_flag_word",
     "switch_bundle",
-    "index_of_flag_word",
     "value_word_count",
     "VERSION",
     ]

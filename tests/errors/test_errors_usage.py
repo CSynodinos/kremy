@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from kremy import Main
-from kremy._errors import WordedProblem, Placeholder, RunContext, usage_problem_line
+from kremy._errors import Placeholder, RunContext, WordedProblem, usage_problem_line
 from kremy._errors.fixes import _shell_join
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import build_function_spec

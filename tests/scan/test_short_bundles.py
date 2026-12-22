@@ -9,7 +9,7 @@ from typing import Annotated
 import pytest
 
 from kremy import BaseApp, CommandGroup, Main, flag, hide
-from kremy._errors import WordedProblem, RunContext, usage_problem_line
+from kremy._errors import RunContext, WordedProblem, usage_problem_line
 from kremy._scan import UsageProblem, scan_app, scan_commandspec
 from kremy._scan.unknown_flag import switches_then_value
 from kremy._app import build_app_spec

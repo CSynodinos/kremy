@@ -53,7 +53,7 @@ __all__ = [
     ]
 
 #* Which module each name above comes from, for `__getattr__`.
-_WHERE = {
+_MODULE_OF = {
     "ErrorDisplay": "displays",
     "ErrorLine": "displays",
     "FailDisplay": "displays",
@@ -72,7 +72,7 @@ _WHERE = {
 
 def __getattr__(name: str) -> Any:
     """A display, loaded the first time it is asked for (`from kremy._errors import ErrorDisplay`)."""
-    module = _WHERE.get(name)
+    module = _MODULE_OF.get(name)
     if module is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     value = getattr(import_module(f".{module}", __name__), name)

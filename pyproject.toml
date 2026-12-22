@@ -42,7 +42,7 @@ test = ["pytest", "hypothesis"]
 # pip install -e ".[dev]": the tests' too, pyright (tests/app/test_building_blocks.py runs it on tests/typing_check.py, and is
 # skipped without it), the build and its twine check, and the coverage the CI reports. pyright is pinned: in strict
 # mode a new release may refuse what the last one took. Raise it by hand.
-dev = ["kremy-cli[test]", "pytest-cov", "pyright==1.1.414", "build", "twine"]
+dev = ["kremy-cli[test]", "pytest-cov>=7", "coverage>=7.10", "pyright==1.1.414", "build", "twine"]
 # The site (mkdocs.yml): pip install -e ".[docs]", then mkdocs serve.
 docs = ["mkdocs-material>=9.5,<10"]
 
@@ -61,10 +61,11 @@ testpaths = ["tests"]
 pythonpath = ["tests"]
 
 [tool.coverage.run]
-# python -m pytest --cov: what the suite runs of kremy, its branches too. The tests start fresh interpreters for what
-# a run imports (tests/startup/test_imports.py); those are measured by their own assertions, not here.
+# python -m pytest --cov: what the suite runs of kremy, its branches too, in the fresh interpreters the tests start as
+# well (`patch`: a broken pipe, a refusal while an app is imported).
 source = ["kremy"]
 branch = true
+patch = ["subprocess"]
 
 [tool.coverage.report]
 show_missing = true
@@ -72,6 +73,7 @@ skip_covered = false
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
+    "raise AssertionError",
     "^\\s*\\.\\.\\.$",
 ]
 

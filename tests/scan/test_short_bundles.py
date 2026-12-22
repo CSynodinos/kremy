@@ -223,7 +223,7 @@ def test_a_problem_made_by_hand_finds_its_word_in_the_line() -> None:
     spec = build_function_spec(tool)
     problem = UsageProblem("unknown_flag", "--numbr", spec, fix = ("--number",))
     line = usage_problem_line(problem, RunContext(argv = ("--numbr",), program = "app", target = tool))
-    assert (line.text, line.fix) == ("--numbr is not a flag of app", "app --number <int>")
+    assert (line.text, line.fix_line) == ("--numbr is not a flag of app", "app --number <int>")
 
 def test_a_value_flag_first_is_a_glued_value_as_before() -> None:
     assert _first_lines(function_app, "-n3k") == [
@@ -356,7 +356,7 @@ def test_a_counted_flag_is_never_typed_twice(argv: list[str], text: str) -> None
 
 def test_a_counted_flag_counts_to_three_at_most() -> None:
     assert _counted_problem("-vvvv") == WordedProblem("-vvvv: -v counts to three at most", "app -vvv")
-    assert _counted_problem("-lvvvv").fix == "app -lvvv"
+    assert _counted_problem("-lvvvv").fix_line == "app -lvvv"
 
 
 def test_a_counted_flag_takes_no_value() -> None:

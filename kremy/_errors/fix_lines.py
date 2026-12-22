@@ -21,7 +21,7 @@ __all__ = [
     "replace_word",
     "shell_line",
     "split_list_is_read",
-    "values_fix",
+    "values_fix_line",
     "word_index",
     ]
 
@@ -168,7 +168,7 @@ def positional_in_place(
     return [*head, *rest[:at], value, *rest[at:]]
 
 
-def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
+def values_fix_line(context: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
     """
     The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
     without brackets or with an empty item: each one's word written in brackets, its empty items left out (`a,b` as

@@ -46,7 +46,7 @@ def value_problem_line(problem: ValueProblem, context: RunContext) -> WordedProb
     invalid value with enforced's reason, `mycli needs --token <text>`, an item by its place (`--tag (the second)`), any
     other kind enforced's message; a positional typed in brackets: a word not in them (`"a" is not a list`), an empty
     item, a fixed-length tuple's items too few or too many. A secret's text is never shown. No fix line: the value is
-    the user's to choose (a word not in brackets has one, made for every such word at once, and so has a missing flag: `values_fix`).
+    the user's to choose (a word not in brackets has one, made for every such word at once, and so has a missing flag: `values_fix_line`).
     """
     spec = context.spec
     assert spec is not None, "a value problem comes from a command that was built"

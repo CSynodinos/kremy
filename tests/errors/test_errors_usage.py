@@ -106,18 +106,18 @@ def test_a_word_in_the_place_of_a_misspelled_flag_s_guess_is_not_one_too_many() 
 def test_a_help_fix_gives_the_help() -> None:
     for argv in (["--help=x"], ["Ana", "-h=x"]):
         line = worded(greet, argv)
-        assert scan_commandspec(build_function_spec(greet), shlex.split(line.fix)[2:]).help
+        assert scan_commandspec(build_function_spec(greet), shlex.split(line.fix_line)[2:]).help
 
 
 def test_a_fix_line_is_quoted_for_the_shell() -> None:
     line = worded(greet, ["it's a name", "--lod"])
-    assert line.fix == "python3 app.py 'it'\"'\"'s a name' --loud"
-    assert shlex.split(line.fix)[2:] == ["it's a name", "--loud"]
+    assert line.fix_line == "python3 app.py 'it'\"'\"'s a name' --loud"
+    assert shlex.split(line.fix_line)[2:] == ["it's a name", "--loud"]
 
 
 def test_a_value_with_spaces_stays_one_word() -> None:
     line = worded(greet, ["Ana", "--regoin=two words"])
-    assert shlex.split(line.fix)[2:] == ["Ana", "--region=two words"]
+    assert shlex.split(line.fix_line)[2:] == ["Ana", "--region=two words"]
 
 
 def test_on_windows_the_line_is_quoted_for_cmd(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -146,7 +146,7 @@ def test_the_command_is_named_by_its_file() -> None:
         problem, _ = problem_of(greet, [])
         line = usage_problem_line(problem, RunContext(argv = (), program = program, target = greet))
         assert line.text == f"{named} needs <name>"
-        assert line.fix == f"{program} <name>"
+        assert line.fix_line == f"{program} <name>"
 
 
 def tool(
@@ -202,7 +202,7 @@ def test_every_rule_in_every_position(position: int, word: str, kind: str, fixed
     if kind == "positional_as_flag":
         return                                             # its fix moves a value: tested with its own cases above
     #* every fix works here too: the fix line, scanned back, is accepted, and its word is the one expected
-    words = shlex.split(line.fix)[len(PROGRAM.split()):]
+    words = shlex.split(line.fix_line)[len(PROGRAM.split()):]
     scan_commandspec(TOOL, words)
     assert words == [part for chunk in [*_CHUNKS[:position], fixed, *_CHUNKS[position:]] for part in chunk]
 
@@ -228,7 +228,7 @@ def test_a_value_flag_with_no_value_in_every_position(position: int) -> None:
             scan_commandspec(TOOL, argv)
         line = usage_problem_line(caught.value, RunContext(argv = tuple(argv), program = PROGRAM, target = tool))
         assert (caught.value.kind, line.text) == ("missing_value", "-n needs a value")
-        words = [("4" if word == "<int>" else word) for word in shlex.split(line.fix)[len(PROGRAM.split()):]]
+        words = [("4" if word == "<int>" else word) for word in shlex.split(line.fix_line)[len(PROGRAM.split()):]]
         scan_commandspec(TOOL, words)
 
 
@@ -250,9 +250,9 @@ def test_random_lines_are_worded_and_their_fix_moves_on(seed: int) -> None:
             first = problem
         line = usage_problem_line(first, RunContext(argv = tuple(argv), program = PROGRAM, target = tool))
         assert line.text and first.kind not in line.text, argv
-        if not line.fix or first.kind in ("positional_as_flag", "help_value"):
+        if not line.fix_line or first.kind in ("positional_as_flag", "help_value"):
             continue
-        words = [("1" if word.startswith("<") else word) for word in shlex.split(line.fix)[len(PROGRAM.split()):]]
+        words = [("1" if word.startswith("<") else word) for word in shlex.split(line.fix_line)[len(PROGRAM.split()):]]
         try:
             scan_commandspec(TOOL, words)
         except UsageProblem as again:

@@ -16,7 +16,7 @@ from .fix_lines import (
     apply_edits,
     node_reached,
     shell_line,
-    values_fix,
+    values_fix_line,
     )
 from .hidden_secrets import fix_with_secrets_hidden, words_with_secrets_hidden
 from .value_problems import missing_flags, missing_flags_line, value_problem_line
@@ -93,7 +93,7 @@ def _(e: ValueProblems, context: RunContext) -> AnyErrorDisplay:
     """
     Every value enforced refused, a line each (`value_problem_line`), in their order, the required flags not typed in
     one. The positionals typed without brackets or with an empty item share one `write:` line, under the last of their
-    lines, that writes each in brackets without its empty items (`values_fix`: only if the line is then read without a
+    lines, that writes each in brackets without its empty items (`values_fix_line`: only if the line is then read without a
     problem); never for a secret. The flags not typed are in it too, or in one of their own when nothing else is wrong.
     """
     missing = [problem for problem in e.problems if problem.kind == "missing"]
@@ -107,13 +107,13 @@ def _(e: ValueProblems, context: RunContext) -> AnyErrorDisplay:
     only_missing = all(problem.kind == "missing" or problem.name in names for problem in problems)
     if (fixed or only_missing) and all(problem.text is not None for problem in fixed):
         flags = [word for words in missing_flags_words(e.spec, missing_flags(missing, e.spec)) for word in words]
-        fix, typed = values_fix(context, e.spec, names, flags)
-        if fix:
+        fix_line, typed = values_fix_line(context, e.spec, names, flags)
+        if fix_line:
             under = max(
                 place for place, problem in enumerate(problems) if problem.name in names or problem.kind == "missing"
                 )
             last = lines[under]
-            lines[under] = WordedProblem(last.text, fix, typed, marks = last.marks)
+            lines[under] = WordedProblem(last.text, fix_line, typed, marks = last.marks)
     return _error_display(problems = tuple(lines), node = e.spec, context = context)
 
 @display_for.register

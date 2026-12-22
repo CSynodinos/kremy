@@ -152,9 +152,10 @@ def test_refused_in_a_method_names_the_class() -> None:
 def test_first_refusal_in_signature_order() -> None:
     def two_wrongs(force: bool = False, /, **options: str) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(two_wrongs)
-    assert str(caught.value).startswith("two_wrongs: force is a bool with a default before /")
+    assert refusal(lambda: build_function_spec(two_wrongs)) == (
+        "two_wrongs: force is a bool with a default before /, which can only be a switch, and a switch is typed by "
+        "name. Move it after the /, or make it keyword-only: *, force: bool = False"
+        )
 
 
 def test_positionals_named_h_and_help_are_accepted() -> None:

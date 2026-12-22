@@ -178,7 +178,11 @@ def test_a_mixin_s_methods_and_flags(capsys: pytest.CaptureFixture[str]) -> None
                       (["ship", "run", "--retries", "2"], "ship in 3"), (["save", "now"], "save in 1")):
         assert (cli(argv), capsys.readouterr().out) == (0, f"{out}\n"), argv
     assert cli(["ship", "run", "--retries", "many"]) == 2
-    assert capsys.readouterr().err.splitlines()[0] == 'error: --retries: "many" is not an int'
+    assert capsys.readouterr().err.splitlines() == [
+        'error: --retries: "many" is not an int',
+        "usage: app ship run [--retries <int>]",
+        "see: app ship run --help",
+        ]
 
 
 def test_a_flag_mixin_that_is_no_dataclass_is_refused_at_its_line() -> None:
@@ -233,7 +237,10 @@ def test_a_member_shadowing_a_builtin_its_annotations_use_is_refused() -> None:
         )
     with pytest.raises(KremyDefinitionError) as caught:
         Main(app_with(Store, [Stock]))
-    assert str(caught.value).startswith("Stock.type is named like Python's type, so in Stock's body type is this")
+    assert str(caught.value) == (
+        "Stock.type is named like Python's type, so in Stock's body type is this member, and an annotation such as "
+        "type[str] can't use the builtin. Name it type_: it is still typed type"
+        )
     assert caught.value.about is Stock
 
 

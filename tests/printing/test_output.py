@@ -273,7 +273,10 @@ def test_a_union_is_refused_only_when_none_of_it_can_be_printed(capsys: pytest.C
         "counts returns dict[str, int] | None, which can't be printed: its text would be its repr. Return a str (or "
         "something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )
-    assert refused(both).startswith("both returns dict[str, int] | ")
+    assert refused(both) == (
+        "both returns dict[str, int] | test_output.Report, which can't be printed: its text would be its repr. Return "
+        "a str (or something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
+        )
 
 
 def test_a_class_app_s_command_is_checked_too() -> None:
@@ -286,7 +289,10 @@ def test_a_class_app_s_command_is_checked_too() -> None:
     class Shelf(CommandGroup[Fine]):
         def shelved(self) -> list[str]: ...
 
-    assert refused(App).startswith("App.counts returns dict[str, int], which can't be printed")
+    assert refused(App) == (
+        "App.counts returns dict[str, int], which can't be printed: its text would be its repr. Return a str (or "
+        "something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
+        )
     Main(app_with(Fine, [Shelf]))
 
 

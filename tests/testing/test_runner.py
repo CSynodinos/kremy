@@ -227,7 +227,12 @@ def test_the_help_on_a_narrow_terminal(runner: Runner) -> None:
 @pytest.mark.parametrize("variable", ["FORCE_COLOR", "TTY_COMPATIBLE", "TTY_INTERACTIVE"])
 def test_a_pipe_is_plain_whatever_the_shell_set(runner: Runner, variable: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(variable, "1")
-    assert runner.invoke("Ana --lod").stderr.startswith("error: --lod is not a flag of greet\n")
+    assert runner.invoke("Ana --lod").stderr == (
+        "error: --lod is not a flag of greet\n"
+        "write: greet Ana --loud\n"
+        "usage: greet <name: text> [--times <int>] [--loud]\n"
+        "see: greet --help\n"
+        )
     assert os.environ[variable] == "1"
 
 

@@ -204,7 +204,11 @@ def test_a_short_name() -> None:
 
     cli = Runner(Main(tagged), program = "app")
     assert cli.invoke("-e A=1 --env B=2").stdout == "{'A': '1', 'B': '2'}\n"
-    assert cli.invoke("-e A=1 -e A=2").stderr.splitlines()[0] == 'error: "A" is typed twice for -e: type it once'
+    assert cli.invoke("-e A=1 -e A=2").stderr.splitlines() == [
+        'error: "A" is typed twice for -e: type it once',
+        "usage: app [--env <KEY=VALUE>]...",
+        "see: app --help",
+        ]
 
 
 # ── usage problems ───────────────────────────────────────────────────────────
@@ -278,9 +282,11 @@ def test_a_pair_s_problem_names_the_form_typed() -> None:
         return str(limit)
 
     result = Runner(Main(tagged)).invoke("-l a=1 --limit b=x -l c=y")
-    assert result.stderr.splitlines()[:2] == [
+    assert result.stderr.splitlines() == [
         'error: --limit b: "x" is not an int',
         'error: -l c: "y" is not an int',
+        "usage: app [--limit <KEY=int>]...",
+        "see: app --help",
         ]
 
 
@@ -307,9 +313,11 @@ def test_a_value_problem_with_another_flag_s_problem() -> None:
         return ""
 
     result = Runner(Main(tagged)).invoke("--limit cpu=x --times two")
-    assert result.stderr.splitlines()[:2] == [
+    assert result.stderr.splitlines() == [
         'error: --limit cpu: "x" is not an int',
         'error: --times: "two" is not an int',
+        "usage: app [--limit <KEY=int>]... [--times <int>]",
+        "see: app --help",
         ]
 
 
@@ -318,7 +326,12 @@ def test_a_dict_flag_that_is_required() -> None:
         return str(env)
 
     result = Runner(Main(tagged)).invoke([])
-    assert result.stderr.splitlines()[0] == "error: app needs --env <KEY=VALUE>"
+    assert result.stderr.splitlines() == [
+        "error: app needs --env <KEY=VALUE>",
+        "write: app --env <KEY=VALUE>",
+        "usage: app --env <KEY=VALUE>...",
+        "see: app --help",
+        ]
     assert Runner(Main(tagged)).invoke("--env A=1").stdout == "{'A': '1'}\n"
 
 
@@ -395,12 +408,20 @@ def test_a_dict_flag_of_the_app_before_the_path_and_after() -> None:
 def test_a_key_typed_before_and_after_the_path_is_twice() -> None:
     result = shop.invoke("--labels a=1 stock show --labels a=2")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[0] == 'error: "a" is typed twice for --labels: type it once'
+    assert result.stderr.splitlines() == [
+        'error: "a" is typed twice for --labels: type it once',
+        "usage: shop stock show [--limits <KEY=int>]... [--labels <KEY=VALUE>]...",
+        "see: shop stock show --help",
+        ]
 
 
 def test_a_value_problem_of_a_group_s_flag() -> None:
     result = shop.invoke("stock show -l cpu=x")
-    assert result.stderr.splitlines()[0] == 'error: -l cpu: "x" is not an int'
+    assert result.stderr.splitlines() == [
+        'error: -l cpu: "x" is not an int',
+        "usage: shop stock show [--limits <KEY=int>]... [--labels <KEY=VALUE>]...",
+        "see: shop stock show --help",
+        ]
 
 
 def test_a_class_flag_refused_when_written() -> None:

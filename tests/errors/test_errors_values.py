@@ -98,7 +98,6 @@ def _sizes(sizes: list[int], *, token: str) -> None: ...
     (_send, ["Ana", "--token", "x", "--port", "y"], [
         "error: app needs --retries <int>",
         'error: --port: "y" is not a port (1-65535)',
-        "usage: app <name: text> [<files: text>...] --token <secret> --retries <int> [--port <port>]",
         ]),
     #* ... unless one line fixes both
     (_sizes, ["1,2"], [
@@ -114,7 +113,10 @@ def test_a_missing_flag_is_named_and_written(
     ) -> None:
     result = Runner(Main(command)).invoke(argv, width = 200)
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[:len(expected)] == expected
+    usage = "<sizes: [int,...]> --token <text>" if command is _sizes else (
+        "<name: text> [<files: text>...] --token <secret> --retries <int> [--port <port>]"
+        )
+    assert result.stderr.splitlines() == [*expected, f"usage: app {usage}", "see: app --help"]
 
 def test_a_secret_is_never_shown() -> None:
     def login(*, token: Annotated[SecretStr, Check(lambda value: len(value) > 8)]) -> None: ...
@@ -435,7 +437,11 @@ def test_an_enum_read_by_value_only(capsys: pytest.CaptureFixture[str]) -> None:
         (["3"], 'error: <rank>: "3" is not one of 1 | 2'),
         (["1", "--mixed", "2.0"], 'error: --mixed: "2.0" is not one of a | 2'),
         ):
-        assert (cli(argv), capsys.readouterr().err.splitlines()[0]) == (2, first)
+        assert (cli(argv), capsys.readouterr().err.splitlines()) == (2, [
+            first,
+            "usage: app <rank: 1|2> [--mixed <a|2>] [--ranks <1|2>]...",
+            "see: app --help",
+            ])
 
 
 def test_a_reason_s_own_verdict_is_not_said_twice() -> None:

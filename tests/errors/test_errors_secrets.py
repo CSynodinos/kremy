@@ -607,7 +607,10 @@ def test_a_list_in_brackets_of_named_secrets_is_hidden() -> None:
 def test_a_reason_that_quotes_a_secret_is_left_out(annotation: Any, typed: str, problem: str) -> None:
     #* An app's own `transform` writes its reason from what it was given: one that holds none of it is still told.
     result = Runner(Main(_taking(annotation)), program = "app").invoke(["--token", typed], width = 200)
-    assert result.stderr.splitlines()[0] == f"error: --token: {problem}"
+    shown = {Parsed: "secret", Worded: "token"}.get(annotation, "json")
+    assert result.stderr.splitlines() == [
+        f"error: --token: {problem}", f"usage: app --token <{shown}> [--times <int>]", "see: app --help",
+        ]
 
 
 @pytest.mark.parametrize(("annotation", "default", "usage", "row"), [

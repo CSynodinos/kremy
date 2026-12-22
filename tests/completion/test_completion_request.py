@@ -223,11 +223,12 @@ def test_a_refusal_through_cli_exits_2(monkeypatch: pytest.MonkeyPatch, capsys: 
     with pytest.raises(SystemExit) as leaving:
         Main(greet)()
     out, err = capsys.readouterr()
-    assert (leaving.value.code, out, err.splitlines()[0]) == (
-        2,
-        "",
+    assert (leaving.value.code, out, err.splitlines()) == (2, "", [
         "error: KREMY_COMPLETE=tcsh: kremy completes for bash, zsh or fish, not tcsh",
-        )
+        "write: KREMY_COMPLETE=bash mycli",
+        "usage: mycli <name: text> [--loud] [--colour <red|blue>]",
+        "see: mycli --help",
+        ])
 
 
 # ── a request: its words ─────────────────────────────────────────────────────

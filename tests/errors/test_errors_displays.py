@@ -95,9 +95,12 @@ def test_through_main_on_stderr_with_exit_2(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(sys, "platform", "linux")
     result = Runner(Main(greet), program = "app.py").invoke(["Ana", "--lod"], width = 200)
     assert (result.exit_code, result.stdout) == (2, "")
-    assert result.stderr.splitlines()[:2] == [
+    assert result.stderr.splitlines() == [
         "error: --lod is not a flag of app.py",
         "write: python3 app.py Ana --loud",
+        "usage: python3 app.py <name: text> [<times: int>] [--loud] [--region <eu|us>] [--dry-run] [-n <int>] "
+        "[--from <text>]",
+        "see: python3 app.py --help",
         ]
 
 
@@ -185,7 +188,12 @@ def test_the_words_a_fix_corrects_are_bold_on_a_terminal() -> None:
     assert "│ write: app report --help " in plain_text(drawn)
     drawn = runner.invoke("report write --lod", terminal = True).stderr
     assert "\x1b[1;36m--loud\x1b[0m" in drawn and "\x1b[1m--loud" not in drawn.replace("\x1b[1;36m", "")
-    assert runner.invoke("reprt --help").stderr.splitlines()[1] == "write: app report --help"   # a pipe: plain
+    assert runner.invoke("reprt --help").stderr == (                                    # a pipe: plain
+        'error: "reprt" is not a command of app\n'
+        "write: app report --help\n"
+        "usage: app <command>\n"
+        "see: app --help\n"
+        )
 
 
 @pytest.mark.parametrize(("typed", "fix", "changed"), [

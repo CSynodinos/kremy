@@ -78,7 +78,9 @@ def test_without_log_typed_nothing_is_written() -> None:
 
 def test_its_folders_are_made() -> None:
     assert app.invoke("Ana --log logs/today/app.log").exit_code == 0
-    assert _log_text("logs/today/app.log").startswith("INFO kremy.log.stdout: greeting Ana\n")
+    assert _log_text("logs/today/app.log") == (
+        "INFO kremy.log.stdout: greeting Ana\nERROR kremy.log.stderr: a note on stderr\n"
+        )
 
 
 def test_the_root_s_records_are_logged_as_the_app_configured_logging() -> None:
@@ -267,7 +269,11 @@ def test_a_wrong_line_is_shown_never_logged_and_makes_no_folder() -> None:
     def take(count: int) -> None: ...
 
     result = Runner(Main(take, log = True), program = "app").invoke("two --log logs/app.log")
-    assert (result.exit_code, result.stderr.splitlines()[0]) == (2, 'error: <count>: "two" is not an int')
+    assert (result.exit_code, result.stderr.splitlines()) == (2, [
+        'error: <count>: "two" is not an int',
+        "usage: app <count: int> [--log <file>]",
+        "see: app --help",
+        ])
     assert not Path("logs").exists()
 
 
@@ -288,9 +294,11 @@ def test_every_value_problem_of_the_line_is_shown_with_the_log_s() -> None:
 
     Path("d").mkdir()
     result = Runner(Main(take, log = True), program = "app").invoke("two --log d")
-    assert (result.exit_code, result.stderr.splitlines()[:2]) == (2, [
+    assert (result.exit_code, result.stderr.splitlines()) == (2, [
         'error: <count>: "two" is not an int',
         'error: --log: "d" is not a file: it is a folder',
+        "usage: app <count: int> [--log <file>]",
+        "see: app --help",
         ])
 
 
@@ -352,10 +360,12 @@ def test_every_error_s_usage_line_lists_kremy_s_flags(kind: str, argv: list[str]
 def test_a_log_that_can_t_be_made_is_refused_before_the_command_runs() -> None:
     Path("a.txt").write_text("a file, where a folder would be")
     result = app.invoke("Ana --log a.txt/app.log", width = 1000)
-    assert (result.exit_code, result.stdout, result.stderr.splitlines()[0]) == (
-        2, "", 'error: --log: "a.txt/app.log" can\'t be written (File exists): give a file you may write, in a folder '
+    assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
+        'error: --log: "a.txt/app.log" can\'t be written (File exists): give a file you may write, in a folder '
         "that can be made",
-        )
+        "usage: app <name: text> [--log <file>]",
+        "see: app --help",
+        ])
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason = "finds the log's descriptor in /proc")

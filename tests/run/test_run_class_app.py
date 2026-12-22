@@ -392,7 +392,13 @@ def test_every_problem_of_a_path_at_once(argv: list[str], expected: list[str], c
 def test_a_quoted_name_is_never_split_by_a_wrap(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("COLUMNS", "60")
     _, _, err = run(["status", "show", "--region", "eu"], capsys)
-    assert err.splitlines()[:2] == ['error: --region is a flag of "app.py deploy", not of', '"app.py status show"']
+    assert err == (
+        'error: --region is a flag of "app.py deploy", not of\n'
+        '"app.py status show"\n'
+        "usage: python3 app.py status show [<services: text>...]\n"
+        "       [flags]\n"
+        "see: python3 app.py status show --help\n"
+        )
 
 
 # ── the help of a path ────────────────────────────────────────────────────────────────────────

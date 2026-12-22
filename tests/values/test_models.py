@@ -130,10 +130,16 @@ def test_the_reason_of_an_item_of_a_list_and_of_an_optional() -> None:
     def take(*, files: list[ExistingFile] = [], out: File | None = None) -> None: ...
 
     runner = Runner(Main(take), program = "app")
-    assert runner.invoke("--files a.txt --files d").stderr.splitlines()[0] == (
-        'error: --files (the second): "d" is not an existing file: it is a folder'
-        )
-    assert runner.invoke("--out d").stderr.splitlines()[0] == 'error: --out: "d" is not a file: it is a folder'
+    assert runner.invoke("--files a.txt --files d").stderr.splitlines() == [
+        'error: --files (the second): "d" is not an existing file: it is a folder',
+        "usage: app [--files <file>]... [--out <file>]",
+        "see: app --help",
+        ]
+    assert runner.invoke("--out d").stderr.splitlines() == [
+        'error: --out: "d" is not a file: it is a folder',
+        "usage: app [--files <file>]... [--out <file>]",
+        "see: app --help",
+        ]
 
 
 def test_a_positional_path() -> None:
@@ -142,7 +148,11 @@ def test_a_positional_path() -> None:
 
     runner = Runner(Main(show), program = "app")
     assert runner.invoke("a.txt").stdout == "hello\n"
-    assert runner.invoke("d").stderr.splitlines()[0] == 'error: <source>: "d" is not an existing file: it is a folder'
+    assert runner.invoke("d").stderr.splitlines() == [
+        'error: <source>: "d" is not an existing file: it is a folder',
+        "usage: app <source: file>",
+        "see: app --help",
+        ]
 
 
 def test_what_is_made_from_one_is_a_plain_path() -> None:

@@ -54,7 +54,11 @@ def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
 
 def test_the_check_still_applies() -> None:
     code, _, err = outcome(Main(greet), ["Ana", "-t", "0"])
-    assert (code, err.splitlines()[0]) == (2, 'error: -t: "0" is not an int: failed check n > 0')
+    assert (code, err.splitlines()) == (2, [
+        'error: -t: "0" is not an int: failed check n > 0',
+        "usage: app <name: text> [--loud] [--times <int>]",
+        "see: app --help",
+        ])
 
 
 def test_the_help_shows_both() -> None:
@@ -94,7 +98,11 @@ def test_a_class_app_s_short_names() -> None:
     assert outcome(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"]) == (0, "v1 us verbose=True dry=True\n", "")
     assert outcome(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
     code, _, err = outcome(cli, ["-v", "deploy", "run", "v1", "--verbose"])
-    assert (code, err.splitlines()[0]) == (2, "error: --verbose is typed twice: type it once")
+    assert (code, err.splitlines()) == (2, [
+        "error: --verbose is typed twice: type it once",
+        "usage: app deploy run <tag: text> [--dry-run] [--region <text>] [--verbose]",
+        "see: app deploy run --help",
+        ])
     root = app_spec(app_with(App, [Deploy]))
     rows = build_help_display(root.node(("deploy", "run")), program = "app")
     assert [row.name for row in rows.flags] == ["-d, --dry-run"]
@@ -167,7 +175,9 @@ def test_a_value_problem_names_the_form_typed(
     ) -> None:
     code, _, err = outcome(Main(app_with(Shop, [Stock])), argv)
     assert code == 2
-    assert err.splitlines()[:len(expected)] == expected
+    assert err.splitlines() == [
+        *expected, "usage: app stock add [<name: text>] --token <text> [flags]", "see: app stock add --help",
+        ]
 
 
 def test_a_list_typed_before_and_after_the_path_keeps_each_form() -> None:
@@ -179,9 +189,11 @@ def test_a_list_typed_before_and_after_the_path_keeps_each_form() -> None:
 
     code, _, err = outcome(Main(Tagged), ["-t", "1", "go", "--tags", "x", "-t", "y"])
     assert code == 2
-    assert err.splitlines()[:2] == [
+    assert err.splitlines() == [
         'error: --tags (the second): "x" is not an int',
         'error: -t (the third): "y" is not an int',
+        "usage: app go [--tags <int>]...",
+        "see: app go --help",
         ]
 
 

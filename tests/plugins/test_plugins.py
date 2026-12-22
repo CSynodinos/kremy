@@ -572,13 +572,13 @@ def test_a_plugin_has_its_version_even_when_the_app_has_none(monkeypatch: pytest
 def test_a_plugin_without_a_version_has_no_version_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _versioned(monkeypatch).invoke("notify hello --version")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert _said(result).startswith("error: --version is not a flag of")
+    assert _said(result) == 'error: --version is not a flag of "app notify" write: app notify hello --verbose'
 
 
 def test_a_plugin_s_version_takes_no_value(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _versioned(monkeypatch).invoke("cache --version=1")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert _said(result).startswith("error: --version takes no value")
+    assert _said(result) == "error: --version takes no value write: app cache --version"
 
 
 def test_the_first_of_help_and_version_wins_on_a_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -614,7 +614,10 @@ def test_version_on_a_disabled_plugin_is_refused_never_the_apps(monkeypatch: pyt
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: found)
     result = Runner(Main(app_with(Named, [Deploy]), version = "9.9"), program = "app").invoke("loud --version")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert _said(result).startswith('error: plugin "loud" (mycli_loud 1.0) is disabled:')
+    assert _said(result) == (
+        'error: plugin "loud" (mycli_loud 1.0) is disabled: --verbose is declared by Named and by plugin "loud" '
+        "(mycli_loud 1.0). Rename one of them. If it is not yours, update or uninstall mycli_loud"
+        )
 
 
 def test_an_app_s_own_flag_typed_version_is_its_own_on_a_plugin_s_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -665,5 +668,8 @@ def test_a_disabled_plugin_is_found_by_its_entry_point_s_name_and_its_command_wo
 
     cli = _app(monkeypatch, plugin(Stash, "bad", "mycli_bad"))
     said = _said(cli.invoke("stash"))
-    assert said.startswith('error: plugin "bad" (mycli_bad) is disabled: ')
+    assert said == (
+        'error: plugin "bad" (mycli_bad) is disabled: --verbose is declared by Named and by plugin "bad" (mycli_bad). '
+        "Rename one of them. If it is not yours, update or uninstall mycli_bad"
+        )
     assert _said(cli.invoke("bad")) == said

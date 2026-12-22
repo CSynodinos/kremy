@@ -56,9 +56,17 @@ def test_the_command_reads_value() -> None:
 def test_a_wrong_word_is_reworded() -> None:
     code, _, err = run(["3,4", "--env", "A=1", "--env", "oops"])
     assert code == 2
-    assert err.splitlines()[0] == 'error: --env (the second): "oops" is not a KEY=VALUE pair: write it as KEY=VALUE'
+    assert err.splitlines() == [
+        'error: --env (the second): "oops" is not a KEY=VALUE pair: write it as KEY=VALUE',
+        "usage: app <target: Point[text]> [--env <key=value>]...",
+        "see: app --help",
+        ]
     code, _, err = run(["x,4"])
-    assert err.splitlines()[0] == 'error: <target>: "x,4" is not a Point[text]: write it as X,Y'
+    assert err.splitlines() == [
+        'error: <target>: "x,4" is not a Point[text]: write it as X,Y',
+        "usage: app <target: Point[text]> [--env <key=value>]...",
+        "see: app --help",
+        ]
 
 
 def test_the_help_shows_a_transform_s_words() -> None:

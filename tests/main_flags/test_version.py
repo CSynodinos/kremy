@@ -68,7 +68,12 @@ def test_after_dashes_it_is_a_positional() -> None:
 def test_it_takes_no_value() -> None:
     code, out, err = run(Main(greet, version = "1.4.0"), ["Ana", "--version=1"])
     assert (code, out) == (2, "")
-    assert err.splitlines()[:2] == ["error: --version takes no value", "write: mycli Ana --version"]
+    assert err.splitlines() == [
+        "error: --version takes no value",
+        "write: mycli Ana --version",
+        "usage: mycli <name: text> [--loud]",
+        "see: mycli --help",
+        ]
 
 
 def test_without_a_version_it_is_the_app_s_to_use() -> None:
@@ -77,7 +82,11 @@ def test_without_a_version_it_is_the_app_s_to_use() -> None:
 
     assert run(Main(show), ["--version", "3"]) == (0, "version 3\n", "")
     code, _, err = run(Main(greet), ["Ana", "--version"])
-    assert (code, err.splitlines()[0]) == (2, "error: --version is not a flag of mycli")
+    assert (code, err.splitlines()) == (2, [
+        "error: --version is not a flag of mycli",
+        "usage: mycli <name: text> [--loud]",
+        "see: mycli --help",
+        ])
 
 
 def test_from_the_installed_distribution() -> None:

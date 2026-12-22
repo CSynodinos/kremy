@@ -94,7 +94,11 @@ def test_a_run_gives_back_the_level_it_found() -> None:
 def test_without_verbosity_the_flags_are_not_kremy_s() -> None:
     result = Runner(Main(greet), program = "app").invoke("-v")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[0] == "error: -v is not a flag of app"
+    assert result.stderr.splitlines() == [
+        "error: -v is not a flag of app",
+        "usage: app [<name: text>] [--loud]",
+        "see: app --help",
+        ]
 
 
 def test_the_help_lists_the_flag_when_verbosity_is_on_only() -> None:
@@ -114,7 +118,11 @@ def test_a_command_is_never_given_the_flag() -> None:
 def test_a_counted_flag_typed_twice_is_refused() -> None:
     result = function_app.invoke("-v -v")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[0] == "error: -v is typed twice: type it once, as -vv to count two"
+    assert result.stderr.splitlines() == [
+        "error: -v is typed twice: type it once, as -vv to count two",
+        "usage: app [<name: text>] [--loud] [--verbose]",
+        "see: app --help",
+        ]
 
 
 # ── what clashes ──────────────────────────────────────────────────────────────────────────────

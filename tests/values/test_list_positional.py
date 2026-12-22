@@ -373,7 +373,12 @@ def test_a_choice_s_item_by_its_values() -> None:
         "usage: show <regions: [eu|us,...]>\n"
         "see: show --help\n",
         )
-    assert _run(unique, ["[a,]"])[2].startswith("error: <names> (the second) is empty")
+    assert _run(unique, ["[a,]"])[2] == (
+        "error: <names> (the second) is empty: write a value there, or remove its comma\n"
+        "write: show '[a]'\n"
+        "usage: show <names: [text,...]>\n"
+        "see: show --help\n"
+        )
 
 
 def test_a_fixed_length_tuple_s_items_are_counted() -> None:

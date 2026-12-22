@@ -62,15 +62,19 @@ def test_the_flags_of_a_mixin_are_the_group_s_flags() -> None:
 
 def test_each_group_has_them_and_the_app_has_not() -> None:
     assert "--retries" in runner.invoke("backup --help").stdout
-    assert runner.invoke("ping --retries 2").stderr.splitlines()[0] == (
-        'error: --retries is a flag of "app deploy" and "app backup", not of "app ping"'
-        )
+    assert runner.invoke("ping --retries 2").stderr.splitlines() == [
+        'error: --retries is a flag of "app deploy" and "app backup", not of "app ping"',
+        "usage: app ping",
+        "see: app ping --help",
+        ]
 
 
 def test_a_flag_s_value_is_checked() -> None:
-    assert runner.invoke("deploy run --retries many").stderr.splitlines()[0] == (
-        'error: --retries: "many" is not an int'
-        )
+    assert runner.invoke("deploy run --retries many").stderr.splitlines() == [
+        'error: --retries: "many" is not an int',
+        "usage: app deploy run [--retries <int>] [--patience <number>]",
+        "see: app deploy run --help",
+        ]
 
 
 def test_a_flag_s_doc_is_its_own_else_the_class_s_args() -> None:

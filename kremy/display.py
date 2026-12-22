@@ -109,11 +109,13 @@ class _ProgressIterator[T]:
         return item
 
     def _start_drawing_the_bar(self) -> None:
+        from rich.markup import escape
         from rich.progress import Progress
         console = _take_shared_stderr_console()
         try:
             bar = Progress(console = console, redirect_stdout = False, redirect_stderr = False)
-            self._task = bar.add_task(self._label, total = self._total)
+            #* The bar reads its label as rich's markup: escaped, `[web]` is shown as it is, and `[/x]` is no closing tag.
+            self._task = bar.add_task(escape(self._label), total = self._total)
         except BaseException:
             _give_back_shared_stderr_console()                        # no bar was made to give it back at `close`
             raise
@@ -190,11 +192,12 @@ def status(message: str) -> Generator[None]:
         else:
             from rich.live import Live
             from rich.spinner import Spinner
+            from rich.text import Text
 
             console = _take_shared_stderr_console()
             try:
                 with Live(
-                    Spinner("dots", text = message),
+                    Spinner("dots", text = Text(message)),
                     console = console,
                     transient = True,
                     redirect_stdout = False,
@@ -317,8 +320,9 @@ def _cell_text(value: object, row: int, column: str) -> str:
     from ._printing.wording import value_wording_maker
     if is_worded(type(value)):
         return value_wording_maker(value)
+    is_table = hasattr(type(value), "__kremy_print__")
     is_collection = isinstance(value, _COLLECTIONS)
-    if is_collection or type(value).__str__ is object.__str__:
+    if is_collection or is_table or type(value).__str__ is object.__str__:
         raise KremyDefinitionError(
             f'TableOut row {row}, column "{column}" holds {describe_object(cast(object, value))}, '
             "which has no one text: write it as text first (a str, or a join of its items)"

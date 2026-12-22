@@ -12,6 +12,7 @@ import logging
 import os
 import sys
 import threading
+import time
 
 import pytest
 from enforced import InvalidDataError
@@ -22,6 +23,7 @@ from kremy.models import SecretStr
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner, plugin_runner
 import kremy.log
+import kremy._main_flags.log as log_module
 from helpers import fresh_python, outcome, refusal
 
 
@@ -743,14 +745,15 @@ def test_a_hook_made_with_functools_wraps_is_kept_and_called() -> None:
     assert _log_text() == "WARNING shop: in the run\nWARNING shop: in the run\n"     # once a run: never copied twice
 
 
-def test_a_quiet_stretch_never_holds_a_line_back() -> None:
-    import time
-
+def test_a_quiet_stretch_never_holds_a_line_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(log_module, "_FLUSH_EVERY", 0.2)
     seen: list[str] = []
 
     def work() -> None:
         echo("first")
-        time.sleep(1.6)
+        deadline = time.monotonic() + 10                # nothing more is written: only the timer can write the line
+        while not _log_text() and time.monotonic() < deadline:
+            time.sleep(0.02)
         seen.append(_log_text())
 
     Runner(Main(work, log = True), program = "app").invoke("--log app.log")

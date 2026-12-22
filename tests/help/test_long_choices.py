@@ -97,7 +97,7 @@ def test_with_a_width_as_many_first_values_as_fit(width: int, cut: str) -> None:
 
 
 def test_a_choice_is_cut_where_it_is_drawn_beside_the_rest_of_its_text() -> None:
-    marked = type_wording(Region, short = True, fitted = True)
+    marked = type_wording(Region, short = True, mark_long_choices = True)
     assert marked != "|".join(REGIONS)                                      # marked, until the width is known
     assert fit_choices(marked, 44) == "region-00|region-01|region-02|...|region-39"
     assert fit_choices(f"<to: {marked}>", 44) == "<to: region-00|region-01|...|region-39>"

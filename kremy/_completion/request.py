@@ -8,7 +8,7 @@ import os
 import sys
 
 if TYPE_CHECKING:
-    from .._errors import ErrorLine
+    from .._errors import WordedProblem
     from .engine import Candidate
 
 
@@ -104,14 +104,14 @@ def _refuse(request: str, app: AppSpec | CommandSpec, *, program: str, started_t
     A script asked for a shell kremy doesn't complete for, or for a program started through Python: the problem, its
     fix and the usage line on stderr, as for a wrong command line; the exit code, 2.
     """
-    from .._errors import ErrorDisplay, ErrorLine
+    from .._errors import ErrorDisplay, WordedProblem
     from .._help import named_aliases, usage_line
     from .._run.program import program_word
 
     shell = request if request in SHELLS else SHELLS[0]
-    problems: list[ErrorLine] = []
+    problems: list[WordedProblem] = []
     if request not in SHELLS:
-        problems.append(ErrorLine(
+        problems.append(WordedProblem(
             text = (
                 f"KREMY_COMPLETE={request}: kremy completes for bash, zsh or fish, not {request}"
                 ),
@@ -132,15 +132,15 @@ def _refuse(request: str, app: AppSpec | CommandSpec, *, program: str, started_t
     return display.exit_code
 
 
-def _through_python(shell: str, program: str, word: str) -> "ErrorLine":
+def _through_python(shell: str, program: str, word: str) -> "WordedProblem":
     """
     The refusal of a script for a program started through Python (`python3 app.py`, `python3 -m mytool`): a shell
     completes a command by its first word, and binding `python3` would take Python's own completion over.
     """
-    from .._errors import ErrorLine
+    from .._errors import WordedProblem
 
     command = word.removesuffix(".py") or "mycli"
-    return ErrorLine(
+    return WordedProblem(
         text = (
             f"{program} can't be completed: a shell completes a command by its first word, here "
             f"{program.split()[0]}. Install the app as a command (pyproject.toml's [project.scripts]: "

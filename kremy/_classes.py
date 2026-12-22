@@ -166,20 +166,20 @@ def flags[C: type](cls: C) -> C:
 
         check_flags_class(cls)
     except KremyDefinitionError as refusal:
-        from ._errors.at_import import shown_at_import
+        from ._errors.at_import import import_time_refusal
 
-        raise shown_at_import(refusal)
+        raise import_time_refusal(refusal)
     type.__setattr__(cls, _FLAGS, True)
     return cls
 
 
 def _refusal(message: str, about: type | None = None) -> KremyDefinitionError:
     """A refusal met while the app's module is imported, shown as `run` shows one when nothing catches it."""
-    from ._errors.at_import import shown_at_import      # only once something is refused: a run never pays for it
+    from ._errors.at_import import import_time_refusal      # only once something is refused: a run never pays for it
 
     refusal = KremyDefinitionError(message)
     refusal.about = about
-    return shown_at_import(refusal)
+    return import_time_refusal(refusal)
 
 
 def _is_class(value: object) -> bool:

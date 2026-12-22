@@ -9,7 +9,7 @@ from typing import Literal
 from enforced.data_types import Email, Port, PositiveInt, SecretStr
 
 from kremy._values.bind import ValueProblems, bind_parameters
-from kremy._errors import ErrorDisplay, RunContext, error_renderer
+from kremy._errors import ErrorDisplay, RunContext, display_for
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import build_function_spec
 
@@ -141,7 +141,7 @@ def display_of(fn: Callable[..., object], argv: list[str]) -> ErrorDisplay:
         bind_parameters(spec, scanned)
     except (UsageProblem, ValueProblems) as problem:
         ctx = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
-        display = error_renderer(problem, ctx)
+        display = display_for(problem, ctx)
         assert isinstance(display, ErrorDisplay)
         return display
     raise AssertionError(f"{argv} went through")

@@ -7,7 +7,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, hide, hide_flags
 from kremy._app import build_app_spec
-from kremy._help import get_help_display
+from kremy._help import build_help_display
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -247,7 +247,7 @@ def test_errors_and_suggestions_list_no_hidden_thing_after_help_all_either() -> 
 
 def test_a_hidden_row_is_dim_and_slanted_with_colour_and_marked_without_it() -> None:
     spec = build_app_spec(app_with(App, [Deploy, Debug]))
-    display = get_help_display(spec, program = "app", show_hidden = True)
+    display = build_help_display(spec, program = "app", show_hidden = True)
     coloured = display.render(width = 80, colour = True)
     #* One style for everything hidden (dim, italic); the visible rows have neither; the text says nothing more.
     assert "\x1b[2;3msecret" in coloured

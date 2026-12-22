@@ -18,7 +18,7 @@ import sys
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
-from kremy._printing.returns import check_return
+from kremy._printing.returns import check_return_annotation
 from kremy._printing.result_lines import printed_lines
 from cases.app_cases import app_with
 
@@ -255,7 +255,7 @@ def test_a_return_annotation_no_check_can_read_builds() -> None:
 def test_an_annotation_that_can_t_be_resolved_is_checked_when_it_returns() -> None:
     def later() -> "Nowhere": ...                       # type: ignore[name-defined]  # noqa: F821
 
-    check_return(later)                                 # nothing to read: no refusal
+    check_return_annotation(later)                                 # nothing to read: no refusal
 
 
 def test_a_union_is_refused_only_when_none_of_it_can_be_printed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -336,14 +336,14 @@ def test_a_union_that_may_be_printed_is_left_to_what_is_returned(annotation: obj
     def command() -> None: ...
 
     command.__annotations__["return"] = annotation
-    check_return(command)
+    check_return_annotation(command)
 
 
 def test_a_tuple_with_a_collection_after_its_first_item_is_refused() -> None:
     def command() -> tuple[str, list[int]]: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        check_return(command)
+        check_return_annotation(command)
     assert str(caught.value) == (
         "command returns tuple[str, list[int]]: each item is printed on a line of its own, and an item that is itself a "
         "collection is no line. Format each item as a str, or return JsonOut(item) for each to print it as JSON"

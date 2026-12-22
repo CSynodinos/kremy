@@ -1,17 +1,17 @@
 """
-`error_renderer` picks the display by the kind of problem, through `enforced.dispatch`: one version per kind, anything
+`display_for` picks the display by the kind of problem, through `enforced.dispatch`: one version per kind, anything
 unforeseen falling to the base, the app's traceback.
 """
 from .error_displays import (
     ErrorDisplay,
-    ErrorLine,
+    WordedProblem,
     FailDisplay,
-    KremyIssueDisplay,
-    LibTracebackDisplay,
+    AnyErrorDisplay,
+    RefusalDisplay,
     RunContext,
     TracebackDisplay,
     )
-from .usage_problems import missing_flags_words, usage_problem_line, word_problem
+from .usage_problems import missing_flags_words, usage_problem_line, sentence_and_fix
 from .fixes import (
     apply_edits,
     node_reached,
@@ -32,12 +32,12 @@ import sys
 
 
 __all__ = [
-    "error_renderer",
+    "display_for",
     "show_uncaught_refusals",
     "traceback_display",
     ]
 
-_hooked = False
+_excepthook_installed = False
 
 
 def traceback_display(error: BaseException, ctx: RunContext) -> TracebackDisplay:
@@ -49,7 +49,7 @@ def traceback_display(error: BaseException, ctx: RunContext) -> TracebackDisplay
 
 
 @dispatch
-def error_renderer(e: BaseException, ctx: RunContext) -> KremyIssueDisplay:
+def display_for(e: BaseException, ctx: RunContext) -> AnyErrorDisplay:
     """
     The display for what went wrong, by its kind (`enforced.dispatch`: one version per kind, registered below).
 
@@ -57,8 +57,8 @@ def error_renderer(e: BaseException, ctx: RunContext) -> KremyIssueDisplay:
     """
     return traceback_display(e, ctx)
 
-@error_renderer.register
-def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
+@display_for.register
+def _(e: UsageProblem, ctx: RunContext) -> AnyErrorDisplay:
     """
     The usage problems of a line (the first, and those it carries in `also`), a line each, in the order typed. One
     problem has its own fix; several share one `write:` line, under the last, every fix made at once, and shown only
@@ -66,9 +66,9 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
     """
     problems = (e, *e.also)
     if len(problems) == 1:
-        lines: tuple[ErrorLine, ...] = (usage_problem_line(e, ctx),)
+        lines: tuple[WordedProblem, ...] = (usage_problem_line(e, ctx),)
     else:
-        worded = [word_problem(problem, ctx) for problem in problems]
+        worded = [sentence_and_fix(problem, ctx) for problem in problems]
         typed = list(ctx.argv)
         words = None
         if all(fix.edits for _, fix in worded):
@@ -82,14 +82,14 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
         typed_shown = shell_line(ctx, words_with_secrets_hidden(ctx, node, typed, read_positionals = False))
         sentences = [text for text, _ in worded]
         lines = tuple(
-            ErrorLine(sentence, combined, typed_shown) if position == len(sentences) - 1 and combined
-            else ErrorLine(sentence)
+            WordedProblem(sentence, combined, typed_shown) if position == len(sentences) - 1 and combined
+            else WordedProblem(sentence)
             for position, sentence in enumerate(sentences)
             )
     return _error_display(problems = lines, node = problems[-1].node, ctx = ctx)
 
-@error_renderer.register
-def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
+@display_for.register
+def _(e: ValueProblems, ctx: RunContext) -> AnyErrorDisplay:
     """
     Every value enforced refused, a line each (`value_problem_line`), in their order, the required flags not typed in
     one. The positionals typed without brackets or with an empty item share one `write:` line, under the last of their
@@ -113,30 +113,30 @@ def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
                 place for place, problem in enumerate(problems) if problem.name in names or problem.kind == "missing"
                 )
             last = lines[under]
-            lines[under] = ErrorLine(last.text, fix, typed, marks = last.marks)
+            lines[under] = WordedProblem(last.text, fix, typed, marks = last.marks)
     return _error_display(problems = tuple(lines), node = e.spec, ctx = ctx)
 
-@error_renderer.register
-def _(e: Fail, ctx: RunContext) -> KremyIssueDisplay:
+@display_for.register
+def _(e: Fail, ctx: RunContext) -> AnyErrorDisplay:
     """The app failed on purpose: its message, and its traceback only with `KREMY_DEBUG`."""
     traceback = app_traceback(e, ctx.target, debug = True) if ctx.debug else ""
     return FailDisplay(message = e.message, traceback = traceback)
 
-@error_renderer.register
-def _(e: UsageError, ctx: RunContext) -> KremyIssueDisplay:
+@display_for.register
+def _(e: UsageError, ctx: RunContext) -> AnyErrorDisplay:
     """A command line only the app could see is wrong: its message, the usage line of the command that ran."""
     assert ctx.spec is not None, "a UsageError comes from a command that ran"
-    line = ErrorLine(e.message.replace("\r\n", "\n"), from_the_app = True)
+    line = WordedProblem(e.message.replace("\r\n", "\n"), from_the_app = True)
     return _error_display(problems = (line,), node = ctx.spec, ctx = ctx)
 
-@error_renderer.register
-def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:
+@display_for.register
+def _(e: KremyDefinitionError, ctx: RunContext) -> AnyErrorDisplay:
     """
     kremy refused the app: the place of the definition refused, the class it is about, else the app's; for a refusal
     met while a command ran (`at`), the app's line that met it.
     """
     import traceback
-    return LibTracebackDisplay(
+    return RefusalDisplay(
         message = str(e),
         place = code_place(*e.at) if e.at is not None else definition_place(
             e.about if e.about is not None else ctx.target
@@ -145,7 +145,7 @@ def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:
         )
 
 
-def _error_display(problems: tuple[ErrorLine, ...], node: Node, ctx: RunContext) -> ErrorDisplay:
+def _error_display(problems: tuple[WordedProblem, ...], node: Node, ctx: RunContext) -> ErrorDisplay:
     """
     An `ErrorDisplay` of worded problems, with the usage lines of what the line reached and its help to see (`see:
     mycli deploy --help`).
@@ -163,13 +163,13 @@ def show_uncaught_refusals() -> None:
     """
     Make a refusal raised while a module is imported (`@flags` above a class with a method) show as `run` shows one,
     when nothing catches it: `sys.excepthook` draws a `KremyDefinitionError` that knows its class or its line, and leaves
-    every other exception to the hook it replaced. Installed once, by what is about to raise (`shown_at_import`), so a
-    program with no refusal never has it.
+    every other exception to the hook it replaced. Installed once, by what is about to raise (`import_time_refusal`), so
+    a program with no refusal never has it.
     """
-    global _hooked
-    if _hooked:
+    global _excepthook_installed
+    if _excepthook_installed:
         return
-    _hooked = True
+    _excepthook_installed = True
     previous = sys.excepthook
 
     def hook(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
@@ -183,7 +183,7 @@ def show_uncaught_refusals() -> None:
                 target = error.about if error.about is not None else kind,     # with no class it has its line (`at`)
                 debug = is_env_on(KremyEnv.DEBUG),
                 )
-            print(error_renderer(error, context).render(), end = "", file = sys.stderr)
+            print(display_for(error, context).render(), end = "", file = sys.stderr)
             return
         previous(kind, error, trace)
 

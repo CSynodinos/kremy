@@ -20,7 +20,7 @@ from .._spec import (
     )
 from .._values.text_transform import Words, words_of
 from .._values.bind import is_secret
-from .._printing.result_lines import value_wording_maker
+from .._printing.result_lines import value_as_typed
 from typing import Annotated, Any, Final, Literal, cast, get_args, get_origin
 from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime, timedelta
@@ -78,7 +78,13 @@ def _module_names(cls: type) -> dict[str, Any]:
     return vars(module) if module is not None else {}
 
 
-def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = (), fitted: bool = False) -> str:
+def type_wording(
+    annotation: object,
+    *,
+    short: bool = False,
+    aliases: Aliases = (),
+    mark_long_choices: bool = False,
+    ) -> str:
     """
     A type as the user meets it: kremy's table for the common ones (`text`, `a duration (30s, 5m, 1h30m)`), the
     values of a `Literal` or an `Enum` (`json | toml`, a long one cut: `cut_choices`), and for a type with a check its
@@ -89,17 +95,17 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
         short (bool): The usage line's form: one word where the table's is long (`duration`), values joined by `|`
             alone.
         aliases (Aliases): The names an `Annotated` type may go by (`named_aliases`).
-        fitted (bool): For a display laid out to the width (the help's rows, the usage lines): a long choice comes
-            back marked, to be cut once the width is known (`fit_choices`). Otherwise it is cut to the fixed count
+        mark_long_choices (bool): For a display laid out to the width (the help's rows, the usage lines): a long choice
+            comes back marked, to be cut once the width is known (`fit_choices`). Otherwise it is cut to the fixed count
             (an error's sentence, a fix line's placeholder).
     """
     def inner_wording(inner: object) -> str:
-        return type_wording(inner, short = short, aliases = aliases, fitted = fitted)
+        return type_wording(inner, short = short, aliases = aliases, mark_long_choices = mark_long_choices)
 
     join = "|" if short else " | "
 
     def joined(values: list[str]) -> str:
-        return _marked(values, join) if fitted else cut_choices(values, join = join)
+        return _with_marks(values, join) if mark_long_choices else cut_choices(values, join = join)
 
     if annotation is UNANNOTATED or annotation is Any:
         return "text"
@@ -142,7 +148,7 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
     return "value"
 
 
-def bracketed_wording(annotation: object, *, aliases: Aliases = (), fitted: bool = False) -> str:
+def bracketed_wording(annotation: object, *, aliases: Aliases = (), mark_long_choices: bool = False) -> str:
     """
     A positional typed in brackets as the user types it: its items' types in the usage line's words, `[text,...]`
     for several of one type (`[int,...]`, `[eu|us,...]`), each item's for a fixed-length tuple (`[int,text]`).
@@ -150,11 +156,14 @@ def bracketed_wording(annotation: object, *, aliases: Aliases = (), fitted: bool
     Args:
         annotation (object): The positional's annotation (`bracket_shape` reads it as a collection).
         aliases (Aliases): The names an `Annotated` type may go by (`named_aliases`).
-        fitted (bool): As for `type_wording`: a long choice marked, to be cut to the width.
+        mark_long_choices (bool): As for `type_wording`: a long choice marked, to be cut to the width.
     """
     shape = bracket_shape(annotation)
     assert shape is not None, "only a positional typed in brackets is worded so"
-    words = [type_wording(item, short = True, aliases = aliases, fitted = fitted) for item in shape.items]
+    words = [
+        type_wording(item, short = True, aliases = aliases, mark_long_choices = mark_long_choices)
+        for item in shape.items
+        ]
     return f"[{','.join(words)}]" if shape.fixed else f"[{words[0]},...]"
 
 
@@ -168,7 +177,7 @@ def bracketed_default(annotation: object, default: object) -> str:
     items = list(cast("Iterable[object]", default))
     if is_secret(annotation) or any(isinstance(item, SecretStr) for item in items):
         return ""
-    shown = [value_wording_maker(item) for item in items]
+    shown = [value_as_typed(item) for item in items]
     return f"[{','.join(sorted(shown) if isinstance(default, (set, frozenset)) else shown)}]"
 
 
@@ -189,7 +198,7 @@ def _class_wording(cls: type, *, short: bool, inner_wording: Callable[[object], 
 
 def choice_values(annotation: object) -> tuple[str, ...]:
     """
-    The values of a choice as they are typed, in order: a `Literal`'s, an `Enum`'s (as `value_wording_maker` words
+    The values of a choice as they are typed, in order: a `Literal`'s, an `Enum`'s (as `value_as_typed` words
     a member), through a type alias and `Annotated`, across a union, once each (`Literal[...] | None`, two literals), and a
     collection's items' (`list[Region]`, worded by its items). Empty for anything else.
     """
@@ -201,7 +210,7 @@ def choice_values(annotation: object) -> tuple[str, ...]:
     if origin is Literal:
         return tuple(dict.fromkeys(str(value) for value in get_args(annotation)))
     if isinstance(annotation, EnumType):
-        return tuple(dict.fromkeys(value_wording_maker(member) for member in annotation))
+        return tuple(dict.fromkeys(value_as_typed(member) for member in annotation))
     return tuple(dict.fromkeys(value for member in union_members(annotation) for value in choice_values(member)))
 
 
@@ -256,7 +265,7 @@ _ANY_MARKED: Final = f"{_OPEN}[^{_CLOSE}]*{_CLOSE}"
 _WORD: Final = re.compile(f"(?:<(?:{_ANY_MARKED}|[^<>])*>|{_ANY_MARKED}|[^ ])+")
 
 
-def _marked(values: list[str], join: str) -> str:
+def _with_marks(values: list[str], join: str) -> str:
     """A choice to be cut once the width is known (`fit_choices`); one short enough to be shown whole, joined."""
     if len(values) <= CHOICES_SHOWN:
         return join.join(values)
@@ -265,8 +274,8 @@ def _marked(values: list[str], join: str) -> str:
 
 def fit_choices(text: str, width: int) -> str:
     """
-    Text of a display with each long choice in it (marked by `type_wording(..., fitted = True)`) cut to fit the width
-    beside the rest of the text (`cut_choices`); text with none as it is.
+    Text of a display with each long choice in it (marked by `type_wording(..., mark_long_choices = True)`) cut to fit
+    the width beside the rest of the text (`cut_choices`); text with none as it is.
 
     Args:
         text (str): A row's wording, a word of the usage line.
@@ -328,4 +337,4 @@ def default_wording(annotation: object, default: object) -> str:
     A default as the user would type it (`5m`, never `timedelta(seconds=300)`), or empty when there is nothing to
     show (no default, `None`, a secret).
     """
-    return "" if is_secret(annotation) else value_wording_maker(default)
+    return "" if is_secret(annotation) else value_as_typed(default)

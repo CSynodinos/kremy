@@ -42,10 +42,9 @@ class HelpRow:
         default (str): Its default as it would be typed (`1`, `5m`); empty when there is nothing to show.
         required (bool): It must be typed.
         doc (str): Its doc, or empty.
-        plugin (str): Not empty for a command or group that is a plugin, such as its distribution (the row is in
-            `Plugins`).
-        broken (str): For a plugin that is disabled, why (its row says `disabled:`, in red on a terminal); empty
-            otherwise.
+        from_plugin (bool): The row is of a command or group that is a plugin (it is in `Plugins`).
+        disabled_reason (str): For a plugin that is disabled, why (its row says `disabled:`, in red on a terminal);
+            empty otherwise.
         hidden (bool): The row is of something hidden, listed because the help was asked for with `--help-all`: it is
             drawn dim and in italics when colour is on, else marked `(hidden)`.
         group (bool): The row is a group (it has commands of its own), drawn in its own colour when colour is on.
@@ -55,8 +54,8 @@ class HelpRow:
     default: str
     required: bool
     doc: str
-    plugin: str = ""
-    broken: str = ""
+    from_plugin: bool = False
+    disabled_reason: str = ""
     hidden: bool = False
     group: bool = False
 
@@ -255,7 +254,9 @@ def _row_name(row: HelpRow, *, commands: bool) -> "Text":
         return Text(row.name, style = _STYLE_HIDDEN)              # dim and slanted
     if not commands:
         return style_line(row.name)
-    return Text(row.name, style = _STYLE_BROKEN if row.broken else _STYLE_GROUP if row.group else _STYLE_COMMAND)
+    if row.disabled_reason:
+        return Text(row.name, style = _STYLE_DISABLED)
+    return Text(row.name, style = _STYLE_GROUP if row.group else _STYLE_COMMAND)
 
 
 def _row_wording(row: HelpRow, fitted: str) -> "Text":
@@ -267,13 +268,14 @@ def _row_wording(row: HelpRow, fitted: str) -> "Text":
 
 def _about(row: HelpRow, *, coloured: bool, width: int) -> "Text":
     """
-    A row's last column: its doc (or why a plugin is broken), then `(required)` or its default, and `(hidden)`. A
+    A row's last column: its doc (or why a plugin is disabled), then `(required)` or its default, and `(hidden)`. A
     default stays on the line of its `(default:` when the two fit the width.
     """
     from rich.cells import cell_len
     from rich.text import Text
 
-    about = Text(f"disabled: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
+    disabled = row.disabled_reason
+    about = Text(f"disabled: {disabled}" if disabled else row.doc, style = _STYLE_DISABLED if disabled else "")
     if row.required:
         about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
     elif row.default:
@@ -452,7 +454,7 @@ _STYLE_BORDER: Final = "bold"
 _STYLE_COMMAND: Final = "bold"
 #* A group: bold blue, a basic colour (the same on every terminal) and the one hue no other part of the help uses.
 _STYLE_GROUP: Final = "bold blue"
-_STYLE_BROKEN: Final = "bold red"
+_STYLE_DISABLED: Final = "bold red"
 _STYLE_HIDDEN: Final = "dim italic" # for --help-all
 #* A docstring section's title (`Returns`, `Examples`): bold, quieter than the boxes' magenta titles.
 _STYLE_SECTION: Final = "bold"

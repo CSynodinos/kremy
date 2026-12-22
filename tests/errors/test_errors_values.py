@@ -18,7 +18,7 @@ from enforced.data_types import Port, SecretStr
 from kremy import Main, TextTransform, flag
 from kremy.testing import Runner
 from kremy._values.bind import ValueProblems, bind_parameters
-from kremy._errors import ErrorLine, RunContext, value_problem_line
+from kremy._errors import WordedProblem, RunContext, value_problem_line
 from kremy._errors.value_problems import _as_a, _ordinal
 from kremy._help import type_wording
 from kremy._scan import UsageProblem, scan_commandspec
@@ -449,7 +449,7 @@ def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
 
     def wait(*, every: timedelta = timedelta(hours = 1)) -> None: ...
 
-    assert display_of(wait, ["--every", "soon"]).problems == (ErrorLine(
+    assert display_of(wait, ["--every", "soon"]).problems == (WordedProblem(
         '--every: "soon" is not a duration (30s, 5m, 1h30m): write it as "30s", "1h30m", "PT30S" or "0:00:30"',
         ),)
     assert _reason_after_verdict("not a duration") == "not a duration"                  # nothing after it: kept

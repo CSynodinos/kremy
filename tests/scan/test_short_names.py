@@ -10,7 +10,7 @@ import pytest
 from enforced import Check
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
-from kremy._help import get_help_display
+from kremy._help import build_help_display
 from kremy._spec import build_function_spec
 from kremy.testing import Runner
 from cases.app_cases import app_with
@@ -69,9 +69,9 @@ def test_the_check_still_applies() -> None:
 
 
 def test_the_help_shows_both() -> None:
-    display = get_help_display(build_function_spec(greet), program = "app")
+    display = build_help_display(build_function_spec(greet), program = "app")
     assert [row.name for row in display.flags] == ["-l, --loud", "-t, --times"]
-    assert get_help_display(build_function_spec(person), program = "app").positionals[0].name == "<name>, -n, --name"
+    assert build_help_display(build_function_spec(person), program = "app").positionals[0].name == "<name>, -n, --name"
     assert display.usage == "app <name: text> [--loud] [--times <int>]"
 
 
@@ -106,7 +106,8 @@ def test_a_class_app_s_short_names() -> None:
     assert run(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
     code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"])
     assert (code, err.splitlines()[0]) == (2, "error: --verbose is typed twice: type it once")
-    rows = get_help_display(cli._app.node(("deploy", "run")), program = "app")            # pyright: ignore[reportPrivateUsage, reportOptionalMemberAccess]
+    deploy_run = cli._app.node(("deploy", "run"))     # pyright: ignore[reportPrivateUsage, reportOptionalMemberAccess]
+    rows = build_help_display(deploy_run, program = "app")
     assert [row.name for row in rows.flags] == ["-d, --dry-run"]
     assert [[row.name for row in group] for _, group in rows.flag_groups] == [["-r, --region"], ["-v, --verbose"]]
 
@@ -337,4 +338,4 @@ def test_a_one_letter_name_given_its_own_letter_is_typed_one_way() -> None:
 
     cli = Main(tool)
     assert run(cli, ["-n"]) == (0, "True\n", "")
-    assert [row.name for row in get_help_display(build_function_spec(tool), program = "app").flags] == ["-n"]
+    assert [row.name for row in build_help_display(build_function_spec(tool), program = "app").flags] == ["-n"]

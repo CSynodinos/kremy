@@ -9,7 +9,7 @@ from typing import Annotated
 import pytest
 
 from kremy import BaseApp, CommandGroup, Main, flag, hide
-from kremy._errors import ErrorLine, RunContext, usage_problem_line
+from kremy._errors import WordedProblem, RunContext, usage_problem_line
 from kremy._scan import UsageProblem, scan_app, scan_commandspec
 from kremy._scan.unknown_flag import switches_then_value
 from kremy._app import build_app_spec
@@ -307,7 +307,7 @@ def _read(*argv: str) -> dict[str, object]:
     return dict(scan_commandspec(_counting(), list(argv)).flags)
 
 
-def _counted_problem(*argv: str) -> ErrorLine:
+def _counted_problem(*argv: str) -> WordedProblem:
     spec = _counting()
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(spec, list(argv))
@@ -340,12 +340,12 @@ def test_a_counted_flag_is_never_typed_twice(argv: list[str], text: str) -> None
 
 
 def test_a_counted_flag_counts_to_three_at_most() -> None:
-    assert _counted_problem("-vvvv") == ErrorLine("-vvvv: -v counts to three at most", "app -vvv")
+    assert _counted_problem("-vvvv") == WordedProblem("-vvvv: -v counts to three at most", "app -vvv")
     assert _counted_problem("-lvvvv").fix == "app -lvvv"
 
 
 def test_a_counted_flag_takes_no_value() -> None:
-    assert _counted_problem("--verbose=2") == ErrorLine(
+    assert _counted_problem("--verbose=2") == WordedProblem(
         "--verbose is a switch: typing it sets it, so it takes no value",
         "app --verbose",
         )

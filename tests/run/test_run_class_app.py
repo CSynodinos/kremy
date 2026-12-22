@@ -17,8 +17,8 @@ from enforced.data_types import Port
 
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import build_app_spec
-from kremy._errors import ErrorLine, RunContext, usage_problem_line
-from kremy._help import get_help_display
+from kremy._errors import WordedProblem, RunContext, usage_problem_line
+from kremy._help import build_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
 from kremy.testing import Runner
 from cases.app_cases import app_with
@@ -297,7 +297,7 @@ def test_a_problem_after_the_path(argv: list[str], kind: str, word: str, owners:
 
 # ── the path's problems worded, and their fix lines work ──────────────────────────────────────
 
-def worded(argv: list[str]) -> ErrorLine:
+def worded(argv: list[str]) -> WordedProblem:
     with pytest.raises(UsageProblem) as caught:
         scan_app(SPEC, argv)
     return usage_problem_line(caught.value, RunContext(argv = tuple(argv), program = PROGRAM, target = App))
@@ -330,7 +330,7 @@ def worded(argv: list[str]) -> ErrorLine:
     (["make", "--retries", "1", "--retries", "2"], "--retries is typed twice: type it once", ""),
     ])
 def test_the_path_problems_worded(argv: list[str], text: str, fix: str) -> None:
-    assert worded(argv) == ErrorLine(text, fix)
+    assert worded(argv) == WordedProblem(text, fix)
 
 
 def _fix_moves_on(argv: list[str]) -> None:
@@ -406,7 +406,7 @@ def test_a_quoted_name_is_never_split_by_a_wrap(capsys: pytest.CaptureFixture[st
 # ── the help of a path ────────────────────────────────────────────────────────────────────────
 
 def helped(path: tuple[str, ...], *, colour: bool = False) -> str:
-    return get_help_display(SPEC.node(path), program = PROGRAM).render(width = 100, colour = colour)
+    return build_help_display(SPEC.node(path), program = PROGRAM).render(width = 100, colour = colour)
 
 
 GLOBALS = (
@@ -642,7 +642,7 @@ def test_a_group_s_flags_are_headed_by_its_name_as_typed() -> None:
         def go(self) -> None: ...
 
     spec = build_app_spec(app_with(App, [Deploy2]))
-    shown = get_help_display(spec.node(("ship", "go")), program = PROGRAM)
+    shown = build_help_display(spec.node(("ship", "go")), program = PROGRAM)
     assert [heading for heading, _ in shown.flag_groups] == ["ship flags", "Global flags"]
 
 

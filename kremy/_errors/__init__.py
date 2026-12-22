@@ -1,9 +1,9 @@
 """
 What kremy prints when something goes wrong: a wrong command line (`ErrorDisplay`, exit 2), the app's own exception
-(`TracebackDisplay`, 1), the app's `Fail` (`FailDisplay`, 1), an app kremy refuses (`LibTracebackDisplay`, 1). All
+(`TracebackDisplay`, 1), the app's `Fail` (`FailDisplay`, 1), an app kremy refuses (`RefusalDisplay`, 1). All
 four write to stderr.
 
-`error_renderer` (`choose_display`) picks the display by the kind of problem. Each display (`error_displays`) holds text
+`display_for` (`choose_display`) picks the display by the kind of problem. Each display (`error_displays`) holds text
 already worded, as `HelpDisplay` does: tests assert on its fields, then on `render()`. A usage problem is worded in
 `usage_problems`, its fix line made in `fixes`, a secret in either hidden by
 `hidden_secrets`; a value problem in `value_problems`; a place in the code and the app's traceback in
@@ -20,33 +20,33 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .error_displays import (
         ErrorDisplay,
-        ErrorLine,
+        WordedProblem,
         FailDisplay,
-        KremyIssueDisplay,
-        LibTracebackDisplay,
+        AnyErrorDisplay,
+        RefusalDisplay,
         RunContext,
         TracebackDisplay,
         changed_words,
         )
     from .hidden_secrets import Placeholder
-    from .choose_display import error_renderer, traceback_display
+    from .choose_display import display_for, traceback_display
     from .usage_problems import usage_problem_line
     from .value_problems import value_problem_line
 
 
 __all__ = [
     "Fail",
-    "KremyIssueDisplay",
+    "AnyErrorDisplay",
     "ErrorDisplay",
-    "ErrorLine",
+    "WordedProblem",
     "FailDisplay",
-    "LibTracebackDisplay",
+    "RefusalDisplay",
     "Placeholder",
     "RunContext",
     "TracebackDisplay",
     "UsageError",
     "changed_words",
-    "error_renderer",
+    "display_for",
     "traceback_display",
     "usage_problem_line",
     "value_problem_line",
@@ -55,15 +55,15 @@ __all__ = [
 #* Which module each name above comes from, for `__getattr__`.
 _WHERE = {
     "ErrorDisplay": "error_displays",
-    "ErrorLine": "error_displays",
+    "WordedProblem": "error_displays",
     "FailDisplay": "error_displays",
-    "KremyIssueDisplay": "error_displays",
-    "LibTracebackDisplay": "error_displays",
+    "AnyErrorDisplay": "error_displays",
+    "RefusalDisplay": "error_displays",
     "RunContext": "error_displays",
     "TracebackDisplay": "error_displays",
     "changed_words": "error_displays",
     "Placeholder": "hidden_secrets",
-    "error_renderer": "choose_display",
+    "display_for": "choose_display",
     "traceback_display": "choose_display",
     "usage_problem_line": "usage_problems",
     "value_problem_line": "value_problems",

@@ -32,16 +32,16 @@ from typing import (
 
 
 __all__ = [
-    "NO_LINE",
-    "REPR",
-    "check_return",
+    "NESTED_COLLECTION_FIX",
+    "REPR_FIX",
+    "check_return_annotation",
     "print_result",
     "is_printed_by_lines",
     "is_worded",
     ]
 
 
-#* The values kremy words itself (`wording.value_wording_maker`'s versions): their `str()` may be a repr (`int`'s is
+#* The values kremy words itself (`result_lines.value_as_typed`'s versions): their `str()` may be a repr (`int`'s is
 #* `object`'s). The standard library's are named by their module, never imported to check one (`is_one_of`).
 _WORDED_BUILTINS: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum)
 _WORDED_STDLIB: Final = (("datetime", "timedelta"), ("datetime", "date"), ("pathlib", "PurePath"))
@@ -67,17 +67,17 @@ def is_printed_by_lines(cls: type[object]) -> bool:
 
 
 #* The two refusals' fixes, the same when `Main` builds and when a command returns.
-NO_LINE: Final = (
+NESTED_COLLECTION_FIX: Final = (
     "each item is printed on a line of its own, and an item that is itself a collection is no line. Format each item "
     "as a str, or return JsonOut(item) for each to print it as JSON"
     )
-REPR: Final = (
+REPR_FIX: Final = (
     "its text would be its repr. Return a str (or something with a __str__ of its own), format it, or return "
     "JsonOut(value) to print it as JSON"
     )
 
 
-def check_return(target: Callable[..., object]) -> None:
+def check_return_annotation(target: Callable[..., object]) -> None:
     """
     Refuse a command whose return annotation says its result can't be printed (`-> dict[str, int]`, a class with no
     `__str__` of its own), or holds items that are collections (`-> list[list[str]]`). A union is refused only when
@@ -98,9 +98,11 @@ def check_return(target: Callable[..., object]) -> None:
         case None:
             return
         case "repr":
-            raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}, which can't be printed: {REPR}")
+            raise KremyDefinitionError(
+                f"{label} returns {annotation_name(annotation)}, which can't be printed: {REPR_FIX}"
+                )
         case _:
-            raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}: {NO_LINE}")
+            raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}: {NESTED_COLLECTION_FIX}")
 
 
 def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Literal["repr", "nested"] | None:

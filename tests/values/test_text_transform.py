@@ -10,7 +10,7 @@ import pytest
 from enforced import validate
 
 from kremy import KremyDefinitionError, Main, TextTransform
-from kremy._help import get_help_display
+from kremy._help import build_help_display
 from kremy._spec import build_function_spec
 from kremy.testing import Runner
 
@@ -69,7 +69,7 @@ def test_a_wrong_word_is_reworded() -> None:
 
 
 def test_the_help_s_wording() -> None:
-    display = get_help_display(build_function_spec(deploy), program = "app")
+    display = build_help_display(build_function_spec(deploy), program = "app")
     assert display.usage == "app <target: Point[text]> [--env <key=value>]..."
     assert (display.positionals[0].wording, display.flags[0].wording) == ("Point[text]", "repeatable a KEY=VALUE pair")
 

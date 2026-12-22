@@ -105,7 +105,7 @@ def _class_values(cls: type) -> Values:
 def enum_words(enum: type[Enum]) -> tuple[str, ...]:
     """
     An `Enum`'s members as they are typed, once each, in order: each member by its value's text, the words the help
-    lists (`value_wording_maker`'s), the common values worded here so a request loads none of the help's modules.
+    lists (`value_as_typed`'s), the common values worded here so a request loads none of the help's modules.
     """
     return tuple(dict.fromkeys(_member_word(member) for member in enum))
 
@@ -130,5 +130,5 @@ def _member_word(member: Enum) -> str:
             return value.decode("utf-8", errors = "backslashreplace")
         case _:
             #* A duration, a date, a path, a collection: the help's wording, whose module loads only for such an Enum.
-            from .._printing.result_lines import value_wording_maker
-            return value_wording_maker(member)
+            from .._printing.result_lines import value_as_typed
+            return value_as_typed(member)

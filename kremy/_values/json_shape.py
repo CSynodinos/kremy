@@ -104,10 +104,10 @@ def refuse_never_json(out: object) -> None:
     """
     reason = _never_json(out, {})
     if reason is not None:
-        from .._errors.at_import import shown_at_import         # only once something is refused
+        from .._errors.at_import import import_time_refusal         # only once something is refused
 
         #* Before 3.14 a signature is evaluated as the app's module is imported, with no `run` there yet to show it.
-        raise shown_at_import(KremyDefinitionError(f"JsonIn[{type_label(out)}]: {reason}"))
+        raise import_time_refusal(KremyDefinitionError(f"JsonIn[{type_label(out)}]: {reason}"))
     return
 
 

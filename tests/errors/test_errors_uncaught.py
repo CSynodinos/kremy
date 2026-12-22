@@ -10,7 +10,7 @@ from types import TracebackType
 import pytest
 
 from kremy import KremyDefinitionError, flags
-import kremy._errors.choose_display as renderer
+from kremy._errors import choose_display
 
 
 @pytest.fixture
@@ -22,7 +22,7 @@ def hooked(monkeypatch: pytest.MonkeyPatch) -> list[BaseException]:
         passed.append(error)
 
     monkeypatch.setattr(sys, "excepthook", previous)
-    monkeypatch.setattr(renderer, "_hooked", False)
+    monkeypatch.setattr(choose_display, "_excepthook_installed", False)
     return passed
 
 
@@ -149,6 +149,6 @@ def test_the_base_renderer_shows_any_other_exception_as_a_traceback() -> None:
 
     with pytest.raises(ValueError) as caught:
         boom()
-    shown = renderer.error_renderer(caught.value, RunContext(argv = (), program = "app", target = boom))
+    shown = choose_display.display_for(caught.value, RunContext(argv = (), program = "app", target = boom))
     assert isinstance(shown, TracebackDisplay)
     assert "ValueError: mine" in shown.render()

@@ -16,9 +16,9 @@ import re
 
 __all__ = [
     "Placeholder",
-    "problem_word_shown",
+    "problem_word_with_secret_hidden",
     "SECRET_PLACEHOLDER",
-    "value_typed_shown",
+    "typed_value_with_secret_hidden",
     "fix_with_secrets_hidden",
     "words_with_secrets_hidden",
     ]
@@ -57,7 +57,7 @@ def words_with_secrets_hidden(
     """
     shown = list(words)
     for at, value in _secrets_in_line(ctx, node, words, read_positionals).items():
-        shown[at] = _hidden(words[at], value)
+        shown[at] = _with_placeholder(words[at], value)
     return shown
 
 
@@ -78,12 +78,12 @@ def fix_with_secrets_hidden(ctx: RunContext, typed_node: Node, node: Node, words
     still_secret = list(_secrets_in_line(ctx, node, words, True).values())
     for secret in _secrets_in_line(ctx, typed_node, typed, False).values():
         #* The same text may also be a word that is no secret's (`ana --tokn ana`), or a command's the fix corrects.
-        if secret not in still_secret and _times_shown(secret, shown) > _times_shown(secret, typed_shown):
+        if secret not in still_secret and _times_in(secret, shown) > _times_in(secret, typed_shown):
             return None
     return shown
 
 
-def _times_shown(secret: str, words: list[str]) -> int:
+def _times_in(secret: str, words: list[str]) -> int:
     """How many words are a secret's text, or end in it after a flag's form (`--times=s3cret`, `-ns3cret`)."""
     return sum(
         word == secret or (word.startswith("-") and word.endswith(secret))
@@ -91,7 +91,7 @@ def _times_shown(secret: str, words: list[str]) -> int:
         )
 
 
-def problem_word_shown(problem: UsageProblem, ctx: RunContext, at: int) -> str:
+def problem_word_with_secret_hidden(problem: UsageProblem, ctx: RunContext, at: int) -> str:
     """
     A usage problem's word as its sentence shows it: as typed, or with the secret it holds hidden (`-qp<secret>`,
     `--token:<secret>`), the whole word when it was typed for a secret (`--key -s3cret`).
@@ -109,14 +109,14 @@ def problem_word_shown(problem: UsageProblem, ctx: RunContext, at: int) -> str:
     value = _secrets_in_line(ctx, problem.node, list(ctx.argv), True).get(at, "")
     if not value or (value == word and looks_like_flag(word) and problem.kind not in _TOLD_BY_PLACE):
         return word                                     # another command's flag is told as itself
-    return _hidden(word, value)
+    return _with_placeholder(word, value)
 
 
 #* The problems whose word is no flag of anything, though it may look like one (`-- -s3cret`).
 _TOLD_BY_PLACE = ("unknown_flag", "too_many", "unknown_command")
 
 
-def value_typed_shown(ctx: RunContext, node: Node, name: str, item: int | None) -> str | None:
+def typed_value_with_secret_hidden(ctx: RunContext, node: Node, name: str, item: int | None) -> str | None:
     """
     The word typed by place for a positional whose value was refused, with the secret it holds hidden: a word typed
     for a secret flag may have filled it (`--token= s3cret`, `token=s3cret`). `None` when it holds none, or the
@@ -136,21 +136,21 @@ def value_typed_shown(ctx: RunContext, node: Node, name: str, item: int | None) 
     if name not in slots and not variadic:
         return None
     index = len(slots) + (item or 0) if variadic else slots.index(name)
-    line = _read_line(ctx, node, list(ctx.argv))
+    line = _read_for_secrets(ctx, node, list(ctx.argv))
     placed = line.by_place[len(node.path):]
     if index >= len(placed):
         return None
     at = placed[index]
     value = line.secrets.get(at)
-    return _hidden(ctx.argv[at], value) if value else None
+    return _with_placeholder(ctx.argv[at], value) if value else None
 
 
-def _hidden(word: str, secret: str) -> Placeholder:
+def _with_placeholder(word: str, secret: str) -> Placeholder:
     """A word holding a secret, written with `<secret>` for it: the word itself, or its end (`--password=<secret>`)."""
     return Placeholder(word[:-len(secret)] + SECRET_PLACEHOLDER if word != secret else SECRET_PLACEHOLDER)
 
 
-class _LineRead(NamedTuple):
+class _SecretsRead(NamedTuple):
     """
     A line read for its secrets.
 
@@ -174,11 +174,11 @@ class _LineRead(NamedTuple):
 def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positionals: bool) -> dict[int, str]:
     """
     The secret values of a line, by the place of the word that holds each (as the word, or at its end): those a name
-    says (`_read_line`), and with `read_positionals`, those in a secret positional's place, a word too many after a
-    secret (a passphrase not in quotes), and a flag word no flag has, typed where a secret goes. Never a placeholder:
+    says (`_read_for_secrets`), and with `read_positionals`, those in a secret positional's place, a word too many after
+    a secret (a passphrase not in quotes), and a flag word no flag has, typed where a secret goes. Never a placeholder:
     that is kremy's own word (`<password>`), where the user is still to type.
     """
-    line = _read_line(ctx, node, words)
+    line = _read_for_secrets(ctx, node, words)
     secrets = dict(line.secrets)
     table = flag_table(node)
     path = len(node.path)
@@ -228,7 +228,7 @@ def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positio
             two_dashes = word.startswith("--") or len(word) == 2
             if not (named and (problem.fix or (two_dashes and at not in line.left_empty))):
                 #* The whole word, whatever letter of it is a flag's (`-hunter`), but what it names first (`--token:x`).
-                if at not in secrets or _after_a_flag_s_name(word, names) is None:
+                if at not in secrets or _find_secret_after_flag_name(word, names) is None:
                     secrets[at] = word
         elif (glued := _GLUED_FIX.fullmatch(problem.fix)) is not None and (at in line.left_empty or index >= len(placed)):
             #* `--key -n5x`, with a flag -n: the secret may start with a flag's letter.
@@ -246,7 +246,7 @@ _GLUED_FIX = re.compile(r"(?:-\w )*-\w[ =](?P<value>.*)", re.DOTALL)
 _SEPARATORS = ("=", ":")
 
 
-def _read_line(ctx: RunContext, node: Node, words: list[str]) -> _LineRead:
+def _read_for_secrets(ctx: RunContext, node: Node, words: list[str]) -> _SecretsRead:
     """
     A line read as the scanner reads it, for what its names say: the value after a secret flag's form (`--password x`,
     `--password=x`, `-p x`, `-px`, a bundle's last letter), the end of a word that starts with one (`--password:x`),
@@ -256,7 +256,7 @@ def _read_line(ctx: RunContext, node: Node, words: list[str]) -> _LineRead:
     entries: dict[str, Flag | Positional] = {**ctx.secret_flags, **flag_table(node)}
     names = _long_names(entries, node.positionals)
     path = len(node.path)
-    line = _LineRead(
+    line = _SecretsRead(
         secrets = {},
         by_place = [],
         named = set(),
@@ -287,7 +287,7 @@ def _read_line(ctx: RunContext, node: Node, words: list[str]) -> _LineRead:
                     line.secrets[at] = word
                 line.after_secret.add(at)
                 awaited = False
-            elif (value := _after_a_bare_name(word, names)) is not None:
+            elif (value := _find_secret_after_bare_name(word, names)) is not None:
                 awaited, by_bare_name = not value, not word.endswith(_SEPARATORS)
                 if value:
                     line.secrets[at] = value
@@ -355,7 +355,7 @@ def _long_names(
 _OTHER_DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212/"
 
 
-def _after_a_bare_name(word: str, names: dict[str, Flag | Positional]) -> str | None:
+def _find_secret_after_bare_name(word: str, names: dict[str, Flag | Positional]) -> str | None:
     """
     The secret a word typed by place holds after the name of what takes it (`token=x`, `Token:x`, `—token=x`): empty for
     the name alone (`token`), whose value is the next word's, `None` for any other word.
@@ -373,7 +373,10 @@ def _as_name(text: str) -> str:
     return text.replace("_", "-").lower()
 
 
-def _after_a_flag_s_name(word: str, names: dict[str, Flag | Positional]) -> tuple[Flag | Positional, str] | None:
+def _find_secret_after_flag_name(
+    word: str,
+    names: dict[str, Flag | Positional],
+    ) -> tuple[Flag | Positional, str] | None:
     """
     The secret at the end of a flag word that names no flag, and what takes it: after a separator (`--token:x`, the name
     a letter off or not), or glued to the name (`--tokenx`). `None` when the word is another flag's name, or may be
@@ -416,11 +419,11 @@ def _flags_named_by_word(
     entry = table.get(form) or (table.get(f"-{form}") if not form.startswith("--") and len(form) > 2 else None)
     if entry is not None:
         return [(entry, value, value is None and not is_switch(entry))]
-    if (ended := _after_a_flag_s_name(word, names)) is not None:
+    if (ended := _find_secret_after_flag_name(word, names)) is not None:
         return [(*ended, False)]
     if word.startswith("--"):
         #* A long form it doesn't know (`--tokn`, `---token`): the flag the scanner would offer for it, if a secret's.
-        near = _secret_flag_offered(form, table)
+        near = _find_secret_flag_meant(form, table)
         if near is not None:
             return [(near, value, value is None)]
         #* `--p1234`, for the short -p: two dashes, and what follows the letter is no name.
@@ -448,7 +451,7 @@ def _flags_named_by_word(
     return flags_named
 
 
-def _secret_flag_offered(form: str, table: dict[str, Flag | Positional]) -> Flag | Positional | None:
+def _find_secret_flag_meant(form: str, table: dict[str, Flag | Positional]) -> Flag | Positional | None:
     """
     The flag a long form no flag has is closest to, its dashes made two (`---token` is `--token`), when it is a secret
     flag: what the user meant to type a secret after. `None` when it is another flag, or none.

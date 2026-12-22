@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from kremy import Main
-from kremy._errors import ErrorLine, Placeholder, RunContext, usage_problem_line
+from kremy._errors import WordedProblem, Placeholder, RunContext, usage_problem_line
 from kremy._errors.fixes import _shell_join
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import build_function_spec
@@ -37,7 +37,7 @@ def problem_of(fn: Callable[..., object], argv: list[str]) -> tuple[UsageProblem
     return caught.value, RunContext(argv = tuple(argv), program = PROGRAM, target = fn)
 
 
-def worded(fn: Callable[..., object], argv: list[str]) -> ErrorLine:
+def worded(fn: Callable[..., object], argv: list[str]) -> WordedProblem:
     problem, ctx = problem_of(fn, argv)
     return usage_problem_line(problem, ctx)
 
@@ -50,7 +50,7 @@ def worded(fn: Callable[..., object], argv: list[str]) -> ErrorLine:
 def test_usage_problem_worded(fn: Callable[..., object], argv: list[str], kind: str, text: str, fix: str) -> None:
     problem, ctx = problem_of(fn, argv)
     assert problem.kind == kind
-    assert usage_problem_line(problem, ctx) == ErrorLine(text, fix)
+    assert usage_problem_line(problem, ctx) == WordedProblem(text, fix)
 
 
 def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
@@ -58,7 +58,7 @@ def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
     spec = build_function_spec(greet)
     problem = UsageProblem(kind = "flag_too_early", word = "--loud", node = spec, line = ("Ana", "--loud"))
     ctx = RunContext(argv = ("--loud", "Ana"), program = PROGRAM, target = greet)
-    assert usage_problem_line(problem, ctx) == ErrorLine(
+    assert usage_problem_line(problem, ctx) == WordedProblem(
         "--loud must come after the command", "python3 app.py Ana --loud"
         )
 

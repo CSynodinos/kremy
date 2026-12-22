@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from kremy import Main
-from kremy._errors import LibTracebackDisplay, RunContext, TracebackDisplay, error_renderer
+from kremy._errors import RefusalDisplay, RunContext, TracebackDisplay, display_for
 from kremy._errors.tracebacks import app_traceback, definition_place
 from kremy._spec import KremyDefinitionError, build_function_spec
 from cases.errors_cases import PROGRAM
@@ -119,7 +119,7 @@ def test_a_place_outside_the_working_directory_is_its_full_path(
 
 
 def test_a_refusal_rendered() -> None:
-    display = LibTracebackDisplay(message = "wait: the default is wrong. Fix it", place = "app.py:5, in wait")
+    display = RefusalDisplay(message = "wait: the default is wrong. Fix it", place = "app.py:5, in wait")
     assert display.exit_code == 1
     assert display.render(width = 30, colour = False) == (
         #* never wrapped: copied into an editor or a search
@@ -130,19 +130,19 @@ def test_a_refusal_rendered() -> None:
 
 
 def test_a_refusal_with_debug_has_its_traceback() -> None:
-    from kremy._errors import error_renderer
+    from kremy._errors import display_for
 
     def wait(*, seconds: int = "ten") -> None: ...  # type: ignore[assignment]
 
     with pytest.raises(KremyDefinitionError) as caught:
         Main(wait)
     ctx = RunContext(argv = (), program = PROGRAM, target = wait, debug = True)
-    display = error_renderer(caught.value, ctx)
-    assert isinstance(display, LibTracebackDisplay)
+    display = display_for(caught.value, ctx)
+    assert isinstance(display, RefusalDisplay)
     assert display.traceback.startswith("Traceback (most recent call last):")
     assert display.traceback.rstrip().endswith(str(caught.value))
-    plain = error_renderer(caught.value, RunContext(argv = (), program = PROGRAM, target = wait))
-    assert isinstance(plain, LibTracebackDisplay) and plain.traceback == ""
+    plain = display_for(caught.value, RunContext(argv = (), program = PROGRAM, target = wait))
+    assert isinstance(plain, RefusalDisplay) and plain.traceback == ""
 
 
 _CRASH = """

@@ -10,7 +10,7 @@ import pytest
 
 from kremy import Main
 from kremy.testing import Runner, plain_text
-from kremy._errors import ErrorDisplay, ErrorLine
+from kremy._errors import ErrorDisplay, WordedProblem
 from kremy._kremy_env import KremyEnv, _WARNED, is_env_on
 from cases.app_cases import app_with
 from cases.errors_cases import PROGRAM, greet, USAGE_CASES, deploy, display_of
@@ -18,7 +18,7 @@ from cases.errors_cases import PROGRAM, greet, USAGE_CASES, deploy, display_of
 
 def test_a_usage_problem_s_display() -> None:
     assert display_of(greet, ["Ana", "--lod"]) == ErrorDisplay(
-        problems = (ErrorLine("--lod is not a flag of app.py", "python3 app.py Ana --loud"),),
+        problems = (WordedProblem("--lod is not a flag of app.py", "python3 app.py Ana --loud"),),
         usage = "python3 app.py <name: text> [<times: int>] [--loud] [--region <eu|us>] [--dry-run] [-n <int>] "
                 "[--from <text>]",
         usage_short = "python3 app.py <name: text> [<times: int>] [flags]",
@@ -30,9 +30,9 @@ def test_a_usage_problem_s_display() -> None:
 def test_every_value_problem_in_one_display() -> None:
     display = display_of(greet, ["Ana", "two", "--region", "mars", "-n", "x"])
     assert display.problems == (
-        ErrorLine('<times>: "two" is not an int'),
-        ErrorLine('--region: "mars" is not one of eu | us'),
-        ErrorLine('-n: "x" is not an int'),
+        WordedProblem('<times>: "two" is not an int'),
+        WordedProblem('--region: "mars" is not one of eu | us'),
+        WordedProblem('-n: "x" is not an int'),
         )
 
 
@@ -207,7 +207,7 @@ def test_which_words_a_fix_changed(typed: str, fix: str, changed: list[str]) -> 
 @pytest.mark.parametrize(("word", "columns"), [("--times", 28), ("--\u57df\u540d", 27)])
 def test_a_fix_line_is_in_the_box_only_when_it_fits_whole(word: str, columns: int) -> None:
     #* `write: ` and the line, two columns for a wide character, beside the box's four.
-    line = ErrorLine("wrong", f"app {word} 1234 5678")
+    line = WordedProblem("wrong", f"app {word} 1234 5678")
     display = ErrorDisplay(problems = (line,), usage = "app", usage_short = "app", program = "app")
     for width in (columns + 3, columns + 4, columns + 5):
         drawn = plain_text(display.render(width = width, colour = True)).splitlines()

@@ -1,6 +1,6 @@
 """
 What a display of something gone wrong holds, already worded, and how it is drawn: a wrong command line
-(`ErrorDisplay`, exit 2), the app's own exception (`TracebackDisplay`, 1), an app kremy refuses (`LibTracebackDisplay`,
+(`ErrorDisplay`, exit 2), the app's own exception (`TracebackDisplay`, 1), an app kremy refuses (`RefusalDisplay`,
 1), the app's `Fail` (`FailDisplay`, 1); and what a display needs to know of the run (`RunContext`). rich is imported
 only in `render()`.
 """
@@ -16,10 +16,10 @@ import re
 __all__ = [
     "changed_words",
     "ErrorDisplay",
-    "ErrorLine",
+    "WordedProblem",
     "FailDisplay",
-    "KremyIssueDisplay",
-    "LibTracebackDisplay",
+    "AnyErrorDisplay",
+    "RefusalDisplay",
     "RunContext",
     "TracebackDisplay",
     ]
@@ -37,7 +37,7 @@ _STYLE_CHANGED: Final = "bold"                          # added to a fix line's 
 
 
 @dataclass(frozen = True, slots = True)
-class ErrorLine:
+class WordedProblem:
     """
     One problem of a command line, worded: what is wrong, and what to write instead.
 
@@ -67,7 +67,7 @@ class ErrorDisplay:
     line per problem, `write:` under one with a fix. Then the usage line and `see: <program> --help`. To stderr, exit 2.
 
     Args:
-        problems (tuple[ErrorLine, ...]): Every problem: usage problems in the order typed (several share one
+        problems (tuple[WordedProblem, ...]): Every problem: usage problems in the order typed (several share one
             `write:` line, under the last), value problems in the signature's order.
         usage (str): The usage line after `usage: `, as the help writes it, every flag in it (a long choice in it cut
             to the width when it is drawn).
@@ -75,7 +75,7 @@ class ErrorDisplay:
         program (str): The program's name, for `see: <program> --help`.
         exit_code (int): 2, the command line is wrong.
     """
-    problems: tuple[ErrorLine, ...]
+    problems: tuple[WordedProblem, ...]
     usage: str
     usage_short: str
     program: str
@@ -101,7 +101,7 @@ class ErrorDisplay:
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
 
-        def written(problem: ErrorLine) -> Text:
+        def written(problem: WordedProblem) -> Text:
             #* A fix line is never wrapped where it can be helped: it is copied whole, by a person or a log tool.
             line = style_line(problem.fix)
             for start, end in changed_words(problem.typed, problem.fix):
@@ -112,7 +112,7 @@ class ErrorDisplay:
             #* A quoted name ("mycli deploy run") is never split by a wrap: it is read, and searched for, whole.
             return re.sub(r'"[^"]*"', lambda match: match.group().replace(" ", KEPT_SPACE), text)
 
-        def said(problem: ErrorLine) -> Text:
+        def said(problem: WordedProblem) -> Text:
             #* The sentence, with the parts its type marked in their style (same length: `sentence` swaps characters).
             #* A control character the user typed is shown escaped (`\n`, `\x1b`): the sentence stays one line, and
             #* sends the terminal no code of its own; `at` keeps the marks on the characters they were on.
@@ -198,7 +198,7 @@ class TracebackDisplay:
 
 
 @dataclass(frozen = True, slots = True)
-class LibTracebackDisplay:
+class RefusalDisplay:
     """
     kremy refused the app (`KremyDefinitionError`, through `run()`): `KremyDefinitionError: <message>`, the place of
     the definition under it, and with `KREMY_DEBUG` the refusal's traceback. To stderr, exit 1.
@@ -281,7 +281,7 @@ class FailDisplay:
         return drawn_text(buffer)
 
 
-type KremyIssueDisplay = ErrorDisplay | TracebackDisplay | LibTracebackDisplay | FailDisplay
+type AnyErrorDisplay = ErrorDisplay | TracebackDisplay | RefusalDisplay | FailDisplay
 
 
 @dataclass(frozen = True, slots = True)

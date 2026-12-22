@@ -6,7 +6,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags, hide, hide_flags
 from kremy._app import Plugin, build_app_spec
-from kremy._help import get_help_display
+from kremy._help import build_help_display
 from kremy.testing import Runner
 from cases.app_cases import app_with
 from kremy.plugins import PluginGroup
@@ -193,7 +193,7 @@ def test_the_help_of_a_command_of_a_hidden_group_leaves_out_its_hidden_flags() -
 
 def test_the_usage_line_of_a_command_lists_no_hidden_flag_even_when_all_are_listed() -> None:
     spec = build_app_spec(app_with(App, [Deploy])).node(("deploy", "run"))
-    usage = get_help_display(spec, program = "app").usage
+    usage = build_help_display(spec, program = "app").usage
     assert usage == "app deploy run <tag: text> [--fast] [--region <text>] [--verbose]"
 
 
@@ -270,7 +270,7 @@ def test_a_hidden_plugin_is_typed_and_never_listed() -> None:
         ]
     spec = build_app_spec(app_with(App, [Deploy]), plugins = plugins)
     assert (list(spec.children), spec.disabled_plugins) == (["status", "secret", "zap", "deploy", "quiet", "loud"], ())
-    shown = get_help_display(spec, program = "app")
+    shown = build_help_display(spec, program = "app")
     assert [row.name for row in shown.plugins] == ["loud"]
     assert [row.name for row in shown.commands] == ["status", "deploy"]
 

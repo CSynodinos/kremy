@@ -8,14 +8,14 @@ import inspect
 import sys
 
 
-__all__ = ["shown_at_import"]
+__all__ = ["import_time_refusal"]
 
 
 #* The packages whose frames are never the line that is wrong.
 _NOT_THE_APP_S = ("kremy", "enforced")
 
 
-def shown_at_import(refusal: KremyDefinitionError) -> KremyDefinitionError:
+def import_time_refusal(refusal: KremyDefinitionError) -> KremyDefinitionError:
     """
     A refusal, ready to be raised while a module is imported: shown as `run` shows one if nothing catches it. Its place
     is read now: once the module has failed, Python no longer tells where its classes are.

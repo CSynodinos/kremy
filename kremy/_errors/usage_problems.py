@@ -2,7 +2,7 @@
 A usage problem worded: its sentence by its kind (`--lod is not a flag of greet.py`), and its fix as a whole command
 line (`fixes`).
 """
-from .error_displays import ErrorLine, RunContext
+from .error_displays import WordedProblem, RunContext
 from .fixes import (
     Edit,
     Fix,
@@ -19,7 +19,7 @@ from .hidden_secrets import (
     SECRET_PLACEHOLDER,
     Placeholder,
     fix_with_secrets_hidden,
-    problem_word_shown,
+    problem_word_with_secret_hidden,
     words_with_secrets_hidden,
     )
 from .._spec import (
@@ -44,18 +44,18 @@ __all__ = [
     "command_name",
     "missing_flags_words",
     "usage_problem_line",
-    "word_problem",
+    "sentence_and_fix",
     ]
 
 
-def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
+def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> WordedProblem:
     """
     A usage problem worded (`--lod is not a flag of greet.py`), with its fix as a whole command line: the line typed,
     its word replaced (a value typed after `=` kept); a placeholder where the value is the user's to choose
     (`<name>`). None where which one was meant is the user's to say (`given_twice`), and none that would not read
     clean.
     """
-    text, fix = word_problem(problem, ctx, alone = True)
+    text, fix = sentence_and_fix(problem, ctx, alone = True)
     if fix.whole_line is not None:
         words: list[str] | None = list(fix.whole_line)
     else:
@@ -63,8 +63,8 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
     node = node_reached(ctx, words, problem.node) if words is not None else None
     shown = fix_with_secrets_hidden(ctx, problem.node, node, words) if words is not None and node is not None else None
     if shown is None:
-        return ErrorLine(text)
-    return ErrorLine(
+        return WordedProblem(text)
+    return WordedProblem(
         text,
         shell_line(ctx, shown),
         shell_line(ctx, words_with_secrets_hidden(ctx, problem.node, list(ctx.argv), read_positionals = False)),
@@ -88,7 +88,7 @@ def _bundle_words(fix: str) -> list[str]:
     return written
 
 
-def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False) -> tuple[str, Fix]:
+def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = False) -> tuple[str, Fix]:
     """
     A usage problem's sentence, by its kind, and its fix. `alone`: it is the line's only problem, so what is missing
     can be told whole, the required flags with the positionals.
@@ -97,7 +97,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
     command = command_name(ctx, spec)
     form = split_flag_word(word)[0] if word.startswith("-") else word
     #* The word in a sentence, a secret in it hidden: a flag's as typed (`-dry_run`), a value after `=` left out.
-    whole = problem_word_shown(problem, ctx, word_index(problem, ctx))
+    whole = problem_word_with_secret_hidden(problem, ctx, word_index(problem, ctx))
     shown = whole.partition("=")[0] if whole.startswith("-") else whole
     match problem.kind:
         case "unknown_flag":

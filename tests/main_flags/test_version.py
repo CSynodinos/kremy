@@ -11,7 +11,7 @@ import pytest
 from enforced import InvalidDataError
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, from_distribution
-from kremy._help import get_help_display
+from kremy._help import build_help_display
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -313,14 +313,14 @@ def test_a_flag_typed_version_is_refused_when_the_app_has_one() -> None:
 def test_the_help_lists_it_with_the_flags_typed_anywhere() -> None:
     from kremy._spec import build_function_spec
 
-    function_help = get_help_display(build_function_spec(greet), program = "mycli", has_version = True)
+    function_help = build_help_display(build_function_spec(greet), program = "mycli", has_version = True)
     assert [row.name for row in function_help.flags] == ["--loud", "--version"]
     cli = Main(app_with(App, [Deploy]), version = "2.0")
     assert cli._app is not None
     for path in ((), ("deploy",), ("deploy", "run")):
-        shown = get_help_display(cli._app.node(path), program = "mycli", has_version = True)
+        shown = build_help_display(cli._app.node(path), program = "mycli", has_version = True)
         assert dict(shown.flag_groups)["Global flags"][-1].name == "--version", path
-    assert [row.name for row in get_help_display(build_function_spec(greet), program = "mycli").flags] == ["--loud"]
+    assert [row.name for row in build_help_display(build_function_spec(greet), program = "mycli").flags] == ["--loud"]
 
 
 def test_a_class_app_s_command_named_version_is_no_flag() -> None:

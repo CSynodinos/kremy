@@ -442,7 +442,7 @@ def test_run_prints_a_refusal_without_a_traceback(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     ) -> None:
-    #* The developer's mistake (LibTracebackDisplay): the message and where the function is, no traceback, exit 1.
+    #* The developer's mistake (RefusalDisplay): the message and where the function is, no traceback, exit 1.
     from kremy import run
 
     monkeypatch.delenv("KREMY_DEBUG", raising = False)

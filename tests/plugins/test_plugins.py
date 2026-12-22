@@ -14,7 +14,7 @@ from kremy._help.help_display import _STYLE_GROUP, drawing_console
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner
 from kremy._app import Plugin, build_app_spec
-from kremy._help import get_help_display
+from kremy._help import build_help_display
 from kremy._spec import GroupSpec
 import kremy._app.plugins as plugins_module
 from kremy._app.plugins import load_plugins
@@ -112,12 +112,12 @@ def _styled(text: str, style: str, *, width: int) -> str:
 def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
     #* A Plugins table after Commands, in place of a mark on each row.
     spec = build_app_spec(app_with(App, [Deploy]), plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
-    shown = get_help_display(spec, program = "mycli")
+    shown = build_help_display(spec, program = "mycli")
     assert [(row.name, row.doc) for row in shown.commands] == [
         ("version", "Print the version."), ("deploy", "Put a release on the servers."),
         ]
-    assert [(row.name, row.doc, row.plugin) for row in shown.plugins] == [
-        ("cache", "Manage the cache.", "mycli_cache"), ("notify", "Send a message.", "mycli_notify"),
+    assert [(row.name, row.doc, row.from_plugin) for row in shown.plugins] == [
+        ("cache", "Manage the cache.", True), ("notify", "Send a message.", True),
         ]
     assert shown.render(width = 80, colour = False) == (
         "usage: mycli <command> [--verbose]\n"
@@ -144,7 +144,7 @@ def test_the_help_lists_plugins_in_a_box_of_their_own() -> None:
 
 
 def test_an_app_without_plugins_has_no_plugins_box() -> None:
-    shown = get_help_display(build_app_spec(app_with(App, [Deploy])), program = "mycli")
+    shown = build_help_display(build_app_spec(app_with(App, [Deploy])), program = "mycli")
     assert shown.plugins == () and "Plugins" not in shown.render(width = 80, colour = False)
 
 
@@ -352,15 +352,15 @@ def test_a_refusal_carries_its_class() -> None:
 
 def test_the_display_points_at_that_class_s_line() -> None:
     import inspect
-    from kremy._errors import LibTracebackDisplay, RunContext, error_renderer
+    from kremy._errors import RefusalDisplay, RunContext, display_for
 
     class Runnable(CommandGroup[App]):
         def __call__(self) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
         build_app_spec(app_with(App, [Runnable]), plugins = ())
-    display = error_renderer(caught.value, RunContext(argv = (), program = "mycli", target = App))
-    assert isinstance(display, LibTracebackDisplay)
+    display = display_for(caught.value, RunContext(argv = (), program = "mycli", target = App))
+    assert isinstance(display, RefusalDisplay)
     line = inspect.getsourcelines(Runnable)[1]
     assert display.place.endswith(f"tests/plugins/test_plugins.py:{line}, in test_the_display_points_at_that_class_s_line.<locals>.Runnable")
 
@@ -446,7 +446,7 @@ def test_the_help_lists_a_broken_plugin_with_broken_in_plain_text(monkeypatch: p
 
 def test_a_broken_plugin_is_red_on_a_terminal() -> None:
     spec = build_app_spec(Named, plugins = [plugin(Cache), plugin(Loud, "loud", "mycli_loud")])
-    rendered = get_help_display(spec, program = "app").render(width = 200, colour = True)
+    rendered = build_help_display(spec, program = "app").render(width = 200, colour = True)
     red = "\x1b[1;31m"
     assert f"{red}loud" in rendered and f"{red}disabled: --verbose is declared" in rendered
     assert f"{red}cache" not in rendered

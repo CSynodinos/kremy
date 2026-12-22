@@ -8,7 +8,7 @@ from .call import call
 from .program import program_name, program_word
 from .._values.bind import BoundCall, ValueProblem, ValueProblems, bind_parameters, check_layer_defaults
 from .._errors import Fail, UsageError
-from .._printing.returns import check_return
+from .._printing.returns import check_return_annotation
 from .._scan import ScannedCommand, UsageProblem, plugin_on_path, scan_app, scan_commandspec
 from .._main_flags.version import (
     FromDistribution,
@@ -164,7 +164,7 @@ class Main:
                 )
         self._spec: CommandSpec = build_function_spec(function)
         _check_defaults(self._spec)
-        check_return(self._spec.target)
+        check_return_annotation(self._spec.target)
         if self._version is not None:
             check_version_free(self._spec)
         self._plain_spec: CommandSpec = self._spec
@@ -192,7 +192,7 @@ class Main:
         _check_defaults(replace(command, layers = (), flags = tuple(f for f in command.flags if f.layer_class is None)))
         if self._version is not None:
             check_version_free(command)
-        check_return(command.target)
+        check_return_annotation(command.target)
         return
 
     def _given_plugins(self) -> "tuple[Plugin, ...] | None":
@@ -319,10 +319,10 @@ class Main:
                 print(scanned.version)
                 return EXIT_OK
             if scanned.help:
-                from .._help import get_help_display     # only for the help: a command that runs never loads it
+                from .._help import build_help_display     # only for the help: a command that runs never loads it
                 #* On a plugin's path `--version` is the plugin's: the app's is not listed there, it isn't valid there.
                 plugin_version = self._plugin_has_version(scanned.path)
-                display = get_help_display(
+                display = build_help_display(
                     node,
                     program = program,
                     has_version = self._version is not None and not plugin_version,
@@ -360,7 +360,7 @@ class Main:
         except (UsageProblem, ValueProblems, KremyDefinitionError) as problem:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
             #* KremyDefinitionError here is a TextTransform's transform returning what isn't its type.
-            from .._errors import RunContext, error_renderer
+            from .._errors import RunContext, display_for
             from .._kremy_env import KremyEnv, is_env_on
             context = RunContext(
                 argv = tuple(argv),
@@ -372,7 +372,7 @@ class Main:
                 secret_flags = self._secret_flags(),
                 debug = is_env_on(KremyEnv.DEBUG),
                 )
-            display = error_renderer(problem, context)
+            display = display_for(problem, context)
             _show_on_stderr(display.render())
             return display.exit_code
         with run_log:
@@ -412,7 +412,7 @@ class Main:
             #* The app's own exception (an InvalidDataError from its code too): its traceback from its function
             #* down, exit 1; Fail and UsageError, raised on purpose, their message. KeyboardInterrupt and SystemExit
             #* are no Exception: Ctrl-C gives 130, sys.exit its code.
-            from .._errors import RunContext, error_renderer, traceback_display
+            from .._errors import RunContext, display_for, traceback_display
             from .._kremy_env import KremyEnv, is_env_on
             context = RunContext(
                 argv = tuple(argv),
@@ -430,7 +430,7 @@ class Main:
                 return EXIT_READER_GONE
             #* A result that can't be printed is a refusal (KremyDefinitionError), at the command's definition.
             on_purpose = isinstance(error, (Fail, UsageError, KremyDefinitionError))
-            display = error_renderer(error, context) if on_purpose else traceback_display(error, context)
+            display = display_for(error, context) if on_purpose else traceback_display(error, context)
             rendered = display.render()
             _show_on_stderr(rendered)
             _log_kremy_error_if_a_log_is_open(rendered)  # the command's error is in the log, as echo's messages are
@@ -507,8 +507,9 @@ class Main:
                         "version can't be read. Install it (pip install -e .), or give the version as text"
                         ) from None
             except KremyDefinitionError as refusal:
-                from .._errors import RunContext, error_renderer
-                display = error_renderer(refusal, RunContext(argv = tuple(argv), program = program, target = self._target()))
+                from .._errors import RunContext, display_for
+                context = RunContext(argv = tuple(argv), program = program, target = self._target())
+                display = display_for(refusal, context)
                 _show_on_stderr(display.render())
                 return display.exit_code
         else:
@@ -560,7 +561,7 @@ def run(
     try:
         cli = Main(app, version = version, verbosity = verbosity, log = log, depth = depth)
     except KremyDefinitionError as error:
-        from .._errors import RunContext, error_renderer
+        from .._errors import RunContext, display_for
         from .._kremy_env import KremyEnv, is_env_on
         context = RunContext(
             argv = tuple(sys.argv[1:]),
@@ -568,7 +569,7 @@ def run(
             target = app,
             debug = is_env_on(KremyEnv.DEBUG),
             )
-        display = error_renderer(error, context)
+        display = display_for(error, context)
         _show_on_stderr(display.render())
         sys.exit(display.exit_code)
     cli()

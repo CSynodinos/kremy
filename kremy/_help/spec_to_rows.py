@@ -1,5 +1,5 @@
 """
-What a spec shows in its help (`get_help_display`): the usage line, a row per positional and per flag (grouped by
+What a spec shows in its help (`build_help_display`): the usage line, a row per positional and per flag (grouped by
 the class that owns it), a row per command and per plugin (a disabled one with why).
 """
 from .help_display import HelpDisplay, HelpRow
@@ -23,12 +23,12 @@ from collections.abc import Iterable
 
 
 __all__ = [
-    "get_help_display",
+    "build_help_display",
     "usage_line",
     ]
 
 
-def get_help_display(
+def build_help_display(
     node: Node,
     *,
     program: str,
@@ -82,8 +82,8 @@ def get_help_display(
         positionals = tuple(_positional_row(positional, aliases = aliases) for positional in node.positionals),
         flags = own_rows,
         sections = sections,
-        commands = tuple(row for row in next_rows if not row.plugin),
-        plugins = tuple(row for row in next_rows if row.plugin),
+        commands = tuple(row for row in next_rows if not row.from_plugin),
+        plugins = tuple(row for row in next_rows if row.from_plugin),
         flag_groups = tuple((heading, entries) for heading, entries in group_rows if entries),
         note = _HIDDEN_NOTE if any(row.hidden for row in every_row) else "",
         )
@@ -150,7 +150,7 @@ def _command_rows(node: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
             default = "",
             required = False,
             doc = docstring_parts(entry.doc)[0],
-            plugin = plugins.get(name, ""),
+            from_plugin = name in plugins,
             hidden = not is_displayed(entry),
             group = isinstance(entry, GroupSpec),
             ))
@@ -165,8 +165,8 @@ def _command_rows(node: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
                 default = "",
                 required = False,
                 doc = "",
-                plugin = plugin.distribution or plugin.typed,    # any non-empty text: the row is in Plugins
-                broken = plugin.reason,
+                from_plugin = True,
+                disabled_reason = plugin.reason,
                 hidden = plugin.hidden,
                 )
             for plugin in node.disabled_plugins
@@ -216,7 +216,7 @@ def _flag_usage(flag: Flag, *, aliases: Aliases = ()) -> str:
     """A flag in the usage line: `[--loud]`, `--token <text>`, `[--times <int>]`, `[--tag <text>]...` for a list."""
     if flag.kind in ("switch", "count"):
         return f"[{flag.form}]"
-    wording = type_wording(flag.annotation, short = True, aliases = aliases, fitted = True)
+    wording = type_wording(flag.annotation, short = True, aliases = aliases, mark_long_choices = True)
     typed = f"{flag.form} <{wording}>"
     repeated = "..." if flag.kind in ("list", "dict") else ""
     return f"{typed}{repeated}" if flag.default is REQUIRED else f"[{typed}]{repeated}"
@@ -245,14 +245,14 @@ def _in_brackets(positional: Positional) -> bool:
 def _positional_wording(positional: Positional, *, short: bool, aliases: Aliases) -> str:
     """A positional's type as the help words it: in brackets for a collection (`[int,...]`), else `type_wording`'s."""
     if _in_brackets(positional):
-        return bracketed_wording(positional.annotation, aliases = aliases, fitted = True)
-    return type_wording(positional.annotation, short = short, aliases = aliases, fitted = True)
+        return bracketed_wording(positional.annotation, aliases = aliases, mark_long_choices = True)
+    return type_wording(positional.annotation, short = short, aliases = aliases, mark_long_choices = True)
 
 
 def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
     """A flag's row: its form (`--dry-run`), its wording (none for a switch, `repeatable ...` for a list)."""
     switch = flag.kind in ("switch", "count")
-    wording = "" if switch else type_wording(flag.annotation, aliases = aliases, fitted = True)
+    wording = "" if switch else type_wording(flag.annotation, aliases = aliases, mark_long_choices = True)
     return HelpRow(
         name = ", ".join(reversed(forms_of(flag))),
         wording = f"repeatable {wording}" if flag.kind in ("list", "dict") else wording,

@@ -27,9 +27,9 @@ _TARGETS: Final = {
 
 def _refusal(message: str) -> KremyDefinitionError:
     """A refusal met while the app's module is imported, shown as `run` shows one when nothing catches it."""
-    from ._errors.at_import import shown_at_import      # only once something is refused: a run never pays for it
+    from ._errors.at_import import import_time_refusal      # only once something is refused: a run never pays for it
 
-    return shown_at_import(KremyDefinitionError(message))
+    return import_time_refusal(KremyDefinitionError(message))
 
 
 def _check_target(decorator: str, target: object) -> None:

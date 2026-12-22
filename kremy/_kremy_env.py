@@ -66,5 +66,5 @@ def env_flag(variable: KremyEnv) -> bool:
     return bool(value)
 
 
-#* An unreadable variable is said once per run, not at every display.
+#* An unreadable variable is said once in a process, not at every display.
 _WARNED: set[KremyEnv] = set()

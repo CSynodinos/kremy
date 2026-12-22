@@ -122,6 +122,24 @@ def test_an_empty_variable_is_a_normal_run() -> None:
     assert (result.exit_code, result.stdout, result.stderr) == (0, "Ana\n", "")
 
 
+def test_an_answer_is_utf_8_whatever_the_locale() -> None:
+    #* A locale (or a code page) that can't write a choice: the answer is the scripts', never the terminal's.
+    import os
+    import subprocess
+
+    code = (
+        "from typing import Literal\n"
+        "from kremy import Main\n"
+        "def pick(word: Literal['\u00fcn\u00ef', 'plain'], /) -> None: ...\n"
+        "Main(pick)()\n"
+        )
+    env = {**os.environ, "PYTHONIOENCODING": "ascii", "KREMY_DEBUG": "1", **_request("")}
+    done = subprocess.run([sys.executable, "-c", code], env = env, capture_output = True, timeout = 60)
+    assert (done.returncode, done.stdout.decode("utf-8"), done.stderr) == (
+        0, "plain\t\u00fcn\u00ef\t\nplain\tplain\t\n", b"",
+        )
+
+
 # ── refused ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("shell", ["tcsh", "cmd", "Bash", "tcsh_complete", "_complete"])

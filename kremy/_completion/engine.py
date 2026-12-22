@@ -126,7 +126,7 @@ def _step(walk: _Walk, word: str) -> bool:
         walk.placed += 1
         return True
     found = node.commands.get(command_key(word))
-    if found is None or not _offered(found, walk):
+    if found is None or not word_is_displayed(found):
         return False                                    # a word that names nothing, or a hidden group or command
     walk.path.append(command_key(word))
     walk.node = found
@@ -136,13 +136,12 @@ def _step(walk: _Walk, word: str) -> bool:
 def _read_flag(walk: _Walk, word: str) -> bool:
     """Read a flag word: one of the node's, a bundle of its switches (`-lq`), or one glued to its number (`-d5`)."""
     form, value = split_flag_word(word)
-    if form in HELP or form == VERSION:
-        #* The help or the version, valid anywhere before `--`, never with a value.
+    #* Between the path's words, no flag is read but the help and the version.
+    table = flag_table(walk.node) if not isinstance(walk.node, GroupSpec) else {}
+    if form in HELP or (form == VERSION and form not in table):
+        #* The help, or kremy's version (never a flag the app has of that name): valid anywhere before `--`, no value.
         _count(walk, "--help" if form in HELP and form != HELP_ALL else form)
         return value is None
-    if isinstance(walk.node, GroupSpec):
-        return False                                    # between the path's words, no flag is read
-    table = flag_table(walk.node)
     entry = table.get(form)
     if entry is not None:
         _count(walk, entry.form)
@@ -165,30 +164,19 @@ def _count(walk: _Walk, form: str) -> None:
     return
 
 
-def _offered(entry: Flag | Positional | CommandSpec | GroupSpec, walk: _Walk, *, value: bool = False) -> bool:
+def _offered(entry: Flag | Positional, walk: _Walk, *, value: bool = False) -> bool:
     """
-    Whether an entry is offered, or read on a path: the one rule every candidate passes. Never what is hidden; a
-    command or group only by its own name in the node it is in (a private method and a disabled plugin never are:
-    they are left out of the node's commands, the name of a disabled one too); a flag or a positional typed by name
-    not when already typed, but a list or a dict flag (repeated) and a counted one (up to `-vvv`); a positional typed
-    by name not when it is filled by place.
+    Whether a flag, or a positional typed by name, is offered. Never what is hidden; not when already typed, but a list
+    or a dict flag (repeated) and a counted one (up to `-vvv`); a positional not when it is filled by place.
 
     Args:
-        entry (Flag | Positional | CommandSpec | GroupSpec): What may be offered.
+        entry (Flag | Positional): What may be offered.
         walk (_Walk): The line read so far.
         value (bool): Whether its value is what is offered (a flag waiting for one, the positional next by place):
             then only whether it is hidden counts.
     """
     if not word_is_displayed(entry):
         return False
-    if isinstance(entry, CommandSpec | GroupSpec):
-        node = walk.node
-        name = entry.command_sequence[-1] if entry.command_sequence else ""
-        return (
-            not isinstance(node, CommandSpec)
-            and name not in node.private
-            and node.commands.get(name) is entry
-            )
     if value:
         return True
     times = walk.typed.get(entry.form, 0)
@@ -239,7 +227,8 @@ def _flags(walk: _Walk, current: str, *, version: bool) -> list[Candidate]:
         shorts.append(("-h", _HELP_DOC))
     if VERSION not in walk.typed and (doc := _version_doc(walk, version = version)):
         forms.append((VERSION, doc))
-    offered = forms + shorts if current == "-" else [(form, doc) for form, doc in forms if form.startswith(current)]
+    prefix = current.replace("_", "-")                  # as the scanner reads a flag's name (`--dry_run`)
+    offered = forms + shorts if current == "-" else [(form, doc) for form, doc in forms if form.startswith(prefix)]
     return [Candidate("plain", form, doc) for form, doc in offered]
 
 
@@ -265,7 +254,7 @@ def _commands(walk: _Walk, current: str) -> list[Candidate]:
     return [
         Candidate("plain", name, _summary(entry.doc))
         for name, entry in node.commands.items()
-        if name.startswith(prefix) and _offered(entry, walk)
+        if name.startswith(prefix) and word_is_displayed(entry)
         ]
 
 

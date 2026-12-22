@@ -621,6 +621,8 @@ class Seconds(DataSize):
     (ExistingDir, Values(paths = "dir")),
     (ExistingDir | None, Values(paths = "dir")),
     (list[Dir], Values(paths = "dir")),
+    (Dir | File, Values(paths = "dir")),                    # the first member's listing
+    (File | Dir, Values(paths = "file")),
     (Path, Values(paths = "file")),
     (PurePath, Values(paths = "file")),
     (os.PathLike, Values(paths = "file")),
@@ -737,6 +739,30 @@ def test_a_description_is_one_line() -> None:
     assert spec is not None
     assert complete(spec, [], "", version = False) == [Candidate("plain", "run", "First line continued.")]
     assert complete(spec, [], "--f", version = False) == [Candidate("plain", "--flagged", "A tab.")]
+
+
+def test_a_command_s_own_version_flag_is_read_and_completed_as_its_own() -> None:
+    class Tools(BaseApp):
+        def run(self, target: Literal["x", "y"], /, *, version: Literal["v1", "v2"] = "v1") -> str:
+            """Run."""
+            return ""
+
+    spec = Main(Tools)._app                             # pyright: ignore[reportPrivateUsage]
+    assert spec is not None
+    assert complete(spec, ["run", "--version"], "", version = False) == _plain("v1", "v2")
+    assert complete(spec, ["run", "--version", "v2"], "", version = False) == _plain("x", "y")
+    assert complete(spec, ["run", "--version=v2", "x"], "--", version = False) == [_HELP]
+
+
+def test_a_flag_typed_with_an_underscore_is_completed() -> None:
+    assert _offered(["deploy", "run"], "--dry_") == [Candidate("plain", "--dry-run", "Say what it would do.")]
+    assert _offered(["deploy", "run"], "--dry_r") == [Candidate("plain", "--dry-run", "Say what it would do.")]
+    assert _offered(["deploy", "run"], "--dry_x") == []
+
+
+def test_an_empty_value_after_equals_is_a_value() -> None:
+    assert _offered(["--config="], "t") == [Candidate("plain", "tail", "Show a file's end.")]
+    assert _offered(["deploy", "run", "--region="], "--de") == [Candidate("plain", "--depth", "How deep.")]
 
 
 # ── never raising ────────────────────────────────────────────────────────────────────────────

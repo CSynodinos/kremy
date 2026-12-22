@@ -2,21 +2,22 @@
 A class app's line: the app's flags before the path, the path to a command (a misplaced flag read past, a misspelled
 name read on as the closest), then the command's own words, and the flags typed before the path joined with them.
 """
-from .problems import FlagText, ScannedCommand, UsageProblem, first_with_rest
+from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, first_with_rest
 from .words import (
-    HELP,
     HELP_ALL,
+    AppEntries,
     VERSION,
     find_glued_int_flag,
     flag_spellings,
     flag_table,
+    help_asked,
     looks_like_flag,
     split_flag_word,
     switch_bundle,
     typed_at,
     )
 from .meant import closest_name, switches_then_value
-from .command import read_known, scan_commandspec
+from .command import read_command_words, read_known
 from .misplaced import read_past_misplaced
 from .tree import broken_plugin, every_entry, glued_anywhere, help_path, owners_of, plugin_on_path
 from .._spec import (
@@ -24,7 +25,6 @@ from .._spec import (
     CommandSpec,
     Flag,
     GroupSpec,
-    Positional,
     command_key,
     forms_of,
     get_displayed_entries,
@@ -40,7 +40,7 @@ __all__ = [
 def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
     """
     Read a class app's command line: the app's flags before the path, the path to a command, then the command's own
-    words (`scan_commandspec`, with every flag of its path).
+    words (`read_command_words`, with every flag of its path).
 
     The path comes first, nothing between its words; every flag after the command, in any order; the app's flags may
     also come before the path (given before and after, one is given twice, a list's gathered in order). `--help`
@@ -60,11 +60,11 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
     end = words.index("--") if "--" in words else len(words)
     if (version := _ask_plugin_version(app, words[:end])) is not None:
         return version
-    if any(word in HELP for word in words[:end]):
+    if asked := help_asked(words[:end]):
         return ScannedCommand(
             command_sequence = help_path(app, words[:end]),
             help = True,
-            help_all = HELP_ALL in words[:end],
+            help_all = asked == HELP_ALL,
             )
 
     problems: list[UsageProblem] = []
@@ -86,7 +86,7 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
         entries = entries,
         problems = problems,
         )
-    _name_foreign_early_flags(app, command, problems)
+    _name_foreign_early_flags(app, command, entries, problems)
     scanned_words = _read_command_words(
         app = app,
         command = command,
@@ -125,8 +125,11 @@ def _ask_plugin_version(app: AppSpec, words: list[str]) -> ScannedCommand | None
     """
     if not app.plugin_versions:
         return None
-    asked = next((word for word in words if word in HELP or word == VERSION or word.startswith(f"{VERSION}=")), None)
-    if asked is None or asked in HELP:
+    asked = next(
+        (word for word in words if help_asked([word]) or word == VERSION or word.startswith(f"{VERSION}=")),
+        None,
+        )
+    if asked is None or help_asked([asked]):
         return None
     plugin = plugin_on_path(app, words)
     if plugin not in app.plugin_versions:
@@ -139,7 +142,7 @@ def _ask_plugin_version(app: AppSpec, words: list[str]) -> ScannedCommand | None
 def _read_flags_before_path(
     app: AppSpec,
     words: list[str],
-    entries: dict[str, Flag | Positional],
+    entries: AppEntries,
     before: dict[str, FlagText],
     before_flag_forms: dict[str, list[str]],
     problems: list[UsageProblem],
@@ -158,18 +161,6 @@ def _read_flags_before_path(
     index = 0
     while index < len(words) and words[index] != "--" and looks_like_flag(words[index]):
         word = words[index]
-        form = split_flag_word(word)[0]
-        if form in HELP:
-            #* Help alone was found before: this one has a value.
-            problems.append(UsageProblem(
-                kind = "help_value",
-                word = word,
-                spec = app,
-                fix = form,
-                at = index,
-                ))
-            index += 1
-            continue
         #* One of the app's flags, or a bundle of its switches (-lq), as after the command.
         after = read_known(
             spec = app,
@@ -200,7 +191,7 @@ def _read_path(
     app: AppSpec,
     words: list[str],
     index: int,
-    entries: dict[str, Flag | Positional],
+    entries: AppEntries,
     problems: list[UsageProblem],
     ) -> tuple[CommandSpec, int]:
     """
@@ -259,7 +250,12 @@ def _read_path(
         node = found
 
 
-def _name_foreign_early_flags(app: AppSpec, command: CommandSpec, problems: list[UsageProblem]) -> None:
+def _name_foreign_early_flags(
+    app: AppSpec,
+    command: CommandSpec,
+    entries: AppEntries,
+    problems: list[UsageProblem],
+    ) -> None:
     """
     A flag typed before the command that the command's path doesn't have is another branch's, and moving it after
     the command wouldn't help: it is worded as after the command (`foreign_flag`), not as too early.
@@ -276,7 +272,7 @@ def _name_foreign_early_flags(app: AppSpec, command: CommandSpec, problems: list
         word = problem.word
         if owners := owners_of(app, command, word):
             word = word[:2] if glued_anywhere(app, word) is not None else word
-        elif problem.fix or switch_bundle(form, every_entry(app)):
+        elif problem.fix or switch_bundle(form, entries.switches):
             #* A bundle (`-qn5`): told by its first letter the command doesn't have, as that flag typed alone is.
             letter = next((f"-{letter}" for letter in form[1:] if f"-{letter}" not in table), "")
             word, owners = letter, owners_of(app, command, letter) if letter else ()
@@ -296,35 +292,30 @@ def _read_command_words(
     command: CommandSpec,
     words: list[str],
     index: int,
-    entries: dict[str, Flag | Positional],
+    entries: AppEntries,
     problems: list[UsageProblem],
     ) -> ScannedCommand:
     """
-    The command's own words, from `index`, every flag of its path among them; a flag of another branch is worded as
-    such (`foreign_flag`).
-
-    Raises:
-        UsageProblem: Every problem of the line, when the command's words have any.
+    The command's own words, from `index`, every flag of its path among them, their problems added to the line's; a
+    flag of another branch is worded as such (`foreign_flag`).
     """
-    try:
-        return scan_commandspec(command, words[index:], elsewhere = entries)
-    except UsageProblem as first:
-        for problem in (first, *first.also):
-            if problem.kind == "unknown_flag" and (owners := owners_of(app, command, problem.word)):
-                #* -j3 is named by its flag, -j: the 3 is its value.
-                glued = glued_anywhere(app, problem.word) is not None
-                problem = UsageProblem(
-                    kind = "foreign_flag",
-                    word = problem.word[:2] if glued else problem.word,
-                    spec = command,
-                    owners = owners,
-                    at = problem.at,
-                    )
-            problem.start = index
-            if problem.at >= 0:
-                problem.at += index                         # from the command's words to the whole line's
-            problems.append(problem)
-        raise first_with_rest(problems)
+    scanned, found = read_command_words(command, words[index:], elsewhere = entries)
+    for problem in found:
+        if problem.kind == "unknown_flag" and (owners := owners_of(app, command, problem.word)):
+            #* -j3 is named by its flag, -j: the 3 is its value.
+            glued = glued_anywhere(app, problem.word) is not None
+            problem = UsageProblem(
+                kind = "foreign_flag",
+                word = problem.word[:2] if glued else problem.word,
+                spec = command,
+                owners = owners,
+                at = problem.at,
+                )
+        problem.start = index
+        if problem.at >= 0:
+            problem.at += index                             # from the command's words to the whole line's
+        problems.append(problem)
+    return scanned
 
 
 def _flag_word(flag: Flag, word: str) -> str:
@@ -347,6 +338,18 @@ def _flag_word(flag: Flag, word: str) -> str:
     if split_flag_word(word)[0] in forms_of(flag):
         return word
     return next(form for form in forms_of(flag) if len(form) == 2 and form[1] in word)
+
+
+def _drop_reported(problems: list[UsageProblem], kind: ProblemKind, flag: Flag, *, value: str = "") -> None:
+    """
+    Leave out a flag's problem already found after the command (`--region a go --region b --region c`): typed three
+    times it is one mistake, reported once, at the second.
+    """
+    problems[:] = [
+        problem for problem in problems
+        if not (problem.kind == kind and problem.value == value and split_flag_word(problem.word)[0] in forms_of(flag))
+        ]
+    return
 
 
 def _with_flags_before_path(
@@ -392,6 +395,7 @@ def _with_flags_before_path(
                     start = index,
                     end = end,
                     )
+                _drop_reported(problems, "pair_key_twice", flag, value = twice)
                 problems.append(UsageProblem(
                     kind = "pair_key_twice",
                     word = _flag_word(flag, words[again]),
@@ -409,6 +413,7 @@ def _with_flags_before_path(
                 start = index,
                 end = end,
                 )
+            _drop_reported(problems, "given_twice", flag)
             problems.append(UsageProblem(
                 kind = "given_twice",
                 word = _flag_word(flag, words[again]),

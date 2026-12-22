@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import asyncio
 import os
 from pathlib import Path
+from typing import Any
 import random
 import re
 import shlex
@@ -19,6 +20,7 @@ from kremy._app import build_app_spec
 from kremy._errors import ErrorLine, RunContext, usage_problem_line
 from kremy._help import get_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
+from kremy.testing import Runner
 from app_cases import app_with
 
 
@@ -631,3 +633,129 @@ def test_root_is_one_app_object_everywhere(capsys: pytest.CaptureFixture[str]) -
         assert len(seen) >= 1 and all(isinstance(app, Root) for app in seen)
         assert len({id(app) for app in seen}) == 1
     assert capsys.readouterr() == ("", "")
+
+
+# ── the help and the version, however they are typed ──────────────────────────────────────────
+
+class Tools(CommandGroup):
+    def run(self, target: str = "") -> None:
+        """Run a tool."""
+
+
+class _Own(BaseApp, groups = [Tools]):
+    """An app with a flag of its own typed --version."""
+    version: str = flag(default = "0")
+
+    def go(self) -> str:
+        """Go."""
+        return self.version
+
+
+def _outcome(app: Any, line: list[str]) -> tuple[int, str, str]:
+    result = Runner(Main(app), program = "p").invoke(line, width = 200)
+    return result.exit_code, result.stdout, result.stderr
+
+
+def test_the_app_s_own_version_flag_has_a_value_before_help() -> None:
+    assert _outcome(_Own, ["--version", "1.2", "go"]) == (0, "1.2\n", "")
+    helped = _outcome(_Own, ["go", "--help"])
+    assert helped[0] == 0 and helped[1].startswith("usage: p go [--version <text>]\n")
+    assert _outcome(_Own, ["--version", "1.2", "go", "--help"]) == helped
+    assert _outcome(_Own, ["--version=1.2", "go", "--help"]) == helped
+
+
+@pytest.mark.parametrize(("line", "same"), [
+    (["--help_all"], ["--help-all"]),
+    (["--help_"], ["--help"]),
+    (["tools", "--help_", "run", "x"], ["tools", "run", "--help"]),
+    (["tools", "run", "--help_all"], ["tools", "run", "--help-all"]),
+    ])
+def test_help_with_an_underscore_is_the_help(line: list[str], same: list[str]) -> None:
+    helped = _outcome(_Own, same)
+    assert helped[0] == 0 and helped[1].startswith("usage: p ")
+    assert _outcome(_Own, line) == helped
+
+
+def test_help_with_a_value_between_the_path_s_words_takes_none() -> None:
+    assert _outcome(_Own, ["tools", "--help=x", "run", "t"]) == (2, "", (
+        "error: --help takes no value\n"
+        "write: p tools --help run t\n"
+        "usage: p tools <command> [--version <text>]\n"
+        "see: p tools --help\n"
+        ))
+
+
+# ── before the command: read alike whatever the order the commands are declared in ────────────
+
+def _one(self: BaseApp, *, out: bool = False) -> None:
+    """A switch."""
+
+
+def _two(self: BaseApp, *, out: str = "") -> None:
+    """A value."""
+
+
+_ORDERS = [
+    type("App", (BaseApp,), {"__module__": __name__, **dict(commands)})
+    for commands in ([("one", _one), ("two", _two)], [("two", _two), ("one", _one)])
+    ]
+
+
+@pytest.mark.parametrize("app", _ORDERS)
+def test_a_flag_two_commands_have_is_read_by_the_word_after_it(app: Any) -> None:
+    def fixed(line: list[str]) -> tuple[int, str]:
+        code, _, err = _outcome(app, line)
+        return code, err.split("usage:")[0]
+
+    early = "error: --out must come after the command\n"
+    assert fixed(["--out", "f", "two"]) == (2, f"{early}write: p two --out f\n")
+    assert fixed(["--out", "one"]) == (2, f"{early}write: p one --out\n")          # a command's name is the path
+    assert fixed(["--out", "two"]) == (2, early)                                    # its value is the user's to say
+    assert _outcome(app, ["--out", "f", "two", "--help"]) == _outcome(app, ["two", "--help"])
+    assert _outcome(app, ["--out", "one", "--help"]) == _outcome(app, ["one", "--help"])
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_after_another_command_such_a_flag_reads_no_further(swapped: bool) -> None:
+    def three(self: BaseApp, a: int) -> None:
+        """Another."""
+
+    commands = [("one", _one), ("two", _two)]
+    three.__qualname__ = "App.three"
+    app = type("App", (BaseApp,), {
+        "__module__": __name__, **dict(reversed(commands) if swapped else commands), "three": three,
+        })
+    code, _, err = _outcome(app, ["three", "--out", "f"])
+    owners = '"p two" and "p one"' if swapped else '"p one" and "p two"'
+    assert (code, err.split("usage:")[0]) == (2, f'error: --out is a flag of {owners}, not of "p three"\n')
+
+
+# ── every problem of a line, in the order typed ───────────────────────────────────────────────
+
+class _Levels(BaseApp):
+    level: str = flag(default = "")
+    env: dict[str, str] = flag(default_factory = dict)
+
+    def go(self, *, num: int = 0) -> None:
+        """Go."""
+
+
+@pytest.mark.parametrize(("line", "said"), [
+    (["--level", "a", "go", "--level", "b", "--num", "1", "--num", "2"], ["--level is given twice", "--num is given twice"]),
+    (["--level", "a", "go", "--num", "1", "--num", "2", "--level", "b"], ["--num is given twice", "--level is given twice"]),
+    #* typed three times it is one mistake
+    (["--level", "a", "go", "--level", "b", "--level", "c"], ["--level is given twice"]),
+    (["--env", "A=1", "go", "--env", "A=2", "--env", "A=3"], ["--env gives A twice"]),
+    ])
+def test_a_flag_on_both_sides_is_told_with_the_rest_in_the_order_typed(line: list[str], said: list[str]) -> None:
+    code, _, err = _outcome(_Levels, line)
+    assert (code, err.split("usage:")[0]) == (2, "".join(f"error: {one}: type it once\n" for one in said))
+
+
+def test_a_flag_misspelled_before_the_command_takes_its_value_with_it() -> None:
+    assert _outcome(_Levels, ["--levle", "eu", "go"]) == (2, "", (
+        "error: --levle is not a flag of p\n"
+        "write: p --level eu go\n"
+        "usage: p <command> [--level <text>] [--env <KEY=VALUE>]...\n"
+        "see: p --help\n"
+        ))

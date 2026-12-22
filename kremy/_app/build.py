@@ -193,6 +193,7 @@ def _build(
     #* 3. Each plugin on its own, after all of that: one that fails anything is disabled whole, and the app goes on.
     broken: list[BrokenPlugin] = []
     versions: dict[str, str] = {}
+    own_version = any(flag.form == "--version" for flag in app_layer.flags)
     for plugin in plugins:
         named: list[tuple[str, bool]] = []        # its command word and whether it is hidden, once both are known
         try:
@@ -217,7 +218,8 @@ def _build(
         name, node = added
         commands[name] = node
         plugin_of[name] = plugin.distribution or plugin.name        # never empty: it marks the command a plugin's
-        if plugin.distribution and plugin.version:
+        #* An app with a flag of its own typed --version keeps it, on a plugin's path too.
+        if plugin.distribution and plugin.version and not own_version:
             versions[name] = f"{plugin.distribution} {plugin.version}"
     if commands and not broken and not any(word_is_displayed(node) for node in commands.values()):
         raise KremyDefinitionError(

@@ -5,6 +5,8 @@ many words it took, so the line is read on past it.
 """
 from .problems import UsageProblem, first_with_rest
 from .words import (
+    HELP,
+    AppEntries,
     flag_table,
     is_switch,
     looks_like_flag,
@@ -13,8 +15,8 @@ from .words import (
     value_word_count,
     )
 from .meant import is_one_word, switches_then_value, unknown_flag_problem, would_guess
-from .tree import glued_anywhere
-from .._spec import AppSpec, Flag, GroupSpec, Positional
+from .tree import entries_at, glued_anywhere
+from .._spec import AppSpec, GroupSpec
 from typing import NamedTuple
 
 
@@ -28,7 +30,7 @@ def read_past_misplaced(
     node: AppSpec | GroupSpec,
     words: list[str],
     index: int,
-    entries: dict[str, Flag | Positional],
+    entries: AppEntries,
     problems: list[UsageProblem],
     ) -> int:
     """
@@ -64,11 +66,11 @@ def _misplaced_flag(
     node: AppSpec | GroupSpec,
     words: list[str],
     index: int,
-    entries: dict[str, Flag | Positional],
+    entries: AppEntries,
     ) -> _Skipped:
     """
     The problem with a flag word before the command: one the app declares nowhere (worded as at a command: unknown,
-    the wrong dashes, bundled, glued), or one it declares, too early (`flag_too_early`), with the line that moves it,
+    the wrong dashes, bundled, glued), the help with a value (`help_value`), or one it declares, too early (`flag_too_early`), with the line that moves it,
     and its value, to the end.
 
     Args:
@@ -76,13 +78,17 @@ def _misplaced_flag(
         node (AppSpec | GroupSpec): Where the path had got to.
         words (list[str]): The line.
         index (int): Where the flag word is.
-        entries (dict[str, Flag | Positional]): Every flag of the app.
+        entries (AppEntries): Every flag of the app.
     """
     word = words[index]
     form, value = split_flag_word(word)
-    anywhere = entries.get(form)
+    if form in HELP:
+        #* The help asked for is found before any word is read: this one has a value, which help never takes.
+        return _Skipped(UsageProblem("help_value", word, node, fix = form, at = index), 1)
+    table = entries_at(entries, node, words, index + 1)
+    anywhere = table.get(form)
     glued = glued_anywhere(app, word) if anywhere is None else None
-    if anywhere is None and (glued is not None or (value is None and switch_bundle(form, entries) is not None)):
+    if anywhere is None and (glued is not None or (value is None and switch_bundle(form, table) is not None)):
         #* -dl before the command, both switches of the app's, or -d5, a flag and its number: moved whole, as one flag
         #* typed too early is.
         moved = [*words[:index], *words[index + 1:]]
@@ -96,7 +102,7 @@ def _misplaced_flag(
             moved = 1,
             )
         return _Skipped(problem, 1)
-    bundle = switches_then_value(form, word, entries) if anywhere is None else None
+    bundle = switches_then_value(form, word, table) if anywhere is None else None
     if bundle is not None and (bundle[1] is None or _value_follows(words, index)):
         #* -qn5 (or -qn 5) before the command, short flags of the app's ending in one that takes a value: moved after
         #* the command, each flag a word of its own (`-q -n 5`), its value with it.

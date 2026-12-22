@@ -6,9 +6,11 @@ from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, first
 from .words import (
     HELP,
     HELP_ALL,
+    AppEntries,
     flag_spellings,
     flag_table,
     find_glued_int_flag,
+    help_asked,
     is_switch,
     looks_like_flag,
     split_flag_word,
@@ -22,31 +24,19 @@ from typing import Final
 
 
 __all__ = [
+    "read_command_words",
     "read_known",
     "scan_commandspec",
     ]
 
 
-def scan_commandspec(
-    spec: CommandSpec,
-    argv: list[str],
-    *,
-    elsewhere: dict[str, Flag | Positional] | None = None,
-    ) -> ScannedCommand:
+def scan_commandspec(spec: CommandSpec, argv: list[str]) -> ScannedCommand:
     """
-    Read a command line against a command.
-
-    Each word is one of: `--` (every word after it is a positional); `--help` or `-h` (help, at once, nothing else
-    read); a flag, `--name` or `-x`, its value after `=` or in the next word (which may not look like a flag), `_`
-    read as `-`; short switches bundled (`-lq` is `-l -q`); a negative number (`-5`), a value; anything else a
-    positional (`-` alone too). A positional typed by
-    name takes a value as a value flag does, and the words typed by place fill the positionals left, in order.
+    Read a function app's command line against its command (`read_command_words`).
 
     Args:
         spec (CommandSpec): The command.
-        argv (list[str]): Its words (for a class app, those after the path).
-        elsewhere (dict[str, Flag | Positional] | None): For a class app, every flag the app declares anywhere: a
-            flag of another branch is read past by its own kind, not given up on.
+        argv (list[str]): Its words.
 
     Returns:
         ScannedCommand: The positionals and flags as text, or `help = True`.
@@ -54,15 +44,46 @@ def scan_commandspec(
     Raises:
         UsageProblem: The line's first problem, every other one in its `also`.
     """
+    scanned, problems = read_command_words(spec, argv)
+    if problems:
+        raise first_with_rest(problems)
+    return scanned
+
+
+def read_command_words(
+    spec: CommandSpec,
+    argv: list[str],
+    *,
+    elsewhere: AppEntries | None = None,
+    ) -> tuple[ScannedCommand, list[UsageProblem]]:
+    """
+    Read a command line against a command.
+
+    Each word is one of: `--` (every word after it is a positional); `--help` or `-h` (help, at once, nothing else
+    read); a flag, `--name` or `-x`, its value after `=` or in the next word (which may not look like a flag), `_`
+    read as `-`; short switches bundled (`-lq` is `-l -q`); a negative number (`-5`), a value; anything else a
+    positional (`-` alone too). A positional typed by name takes a value as a value flag does, and the words typed by
+    place fill the positionals left, in order.
+
+    Args:
+        spec (CommandSpec): The command.
+        argv (list[str]): Its words (for a class app, those after the path).
+        elsewhere (AppEntries | None): For a class app, every flag the app declares anywhere: a flag of another
+            branch is read past by its own kind, not given up on.
+
+    Returns:
+        tuple[ScannedCommand, list[UsageProblem]]: The positionals and flags as text, or `help = True`; and every
+            problem of the words, in no order.
+    """
     words = list(argv)
     #* Help anywhere before `--` wins: nothing else on the line is read.
     help_boundary = words.index("--") if "--" in words else len(words)
-    if any(word in HELP for word in words[:help_boundary]):
+    if asked := help_asked(words[:help_boundary]):
         return ScannedCommand(
             command_sequence = spec.command_sequence,
             help = True,
-            help_all = HELP_ALL in words[:help_boundary],
-            )
+            help_all = asked == HELP_ALL,
+            ), []
 
     positionals: list[str] = []
     positional_at: list[int] = []                       # where each word typed by place is
@@ -89,10 +110,7 @@ def scan_commandspec(
             continue
         form, value = split_flag_word(word)
         if form in HELP:
-            #* Help typed as written was found before the loop: here it is --help_ (help, as from_ is --from), or
-            #* it has a value, which help never takes.
-            if value is None:
-                return ScannedCommand(command_sequence = spec.command_sequence, help = True, help_all = form == HELP_ALL)
+            #* Help typed alone was found before the loop: here it has a value, which help never takes.
             problems.append(UsageProblem(
                 kind = "help_value",
                 word = word,
@@ -162,8 +180,6 @@ def scan_commandspec(
             _check_positional_count(spec, positionals, named_positionals)
         except UsageProblem as problem:
             problems.append(problem)
-    if problems:
-        raise first_with_rest(problems)
     #* Which positional each word by place filled, recorded where they are filled.
     open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in named_positionals]
     return ScannedCommand(
@@ -173,7 +189,7 @@ def scan_commandspec(
         named_positionals = named_positionals,
         placed_positionals = dict(zip(open_slots, positionals)),
         flag_forms = flag_forms,
-        )
+        ), problems
 
 
 def read_known(
@@ -425,9 +441,8 @@ def _join_split_lists(
         positional_at (list[int]): Where each of them is in `words`, kept in step.
         named_positionals (dict[str, str]): The positionals typed by name: a split one's value is joined.
         named_at (dict[str, tuple[int, str]]): Where each one's value is, and what comes before it in its word.
-        problems (list[UsageProblem]): The line's problems: one added per split word, in the order typed.
+        problems (list[UsageProblem]): The line's problems: one added per split word.
     """
-    split: list[UsageProblem] = []
 
     def in_brackets(positional: Positional) -> bool:
         return not positional.variadic and bracketed(positional.annotation) is not None
@@ -454,7 +469,7 @@ def _join_split_lists(
             #* Next to a comma or a bracket the space was the user's slip; between two words, an item's own.
             glued = joined.endswith((",", "[")) or piece.startswith((",", "]"))
             joined = f"{joined}{'' if glued else ' '}{piece}"
-        split.append(UsageProblem(
+        problems.append(UsageProblem(
             kind = "split_list",
             word = " ".join(pieces),
             spec = spec,
@@ -488,7 +503,6 @@ def _join_split_lists(
             del positionals[slot + 1:slot + 1 + len(following)]
             del positional_at[slot + 1:slot + 1 + len(following)]
         slot += 1
-    problems.extend(sorted(split, key = lambda found: found.at))
     return
 
 

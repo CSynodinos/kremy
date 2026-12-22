@@ -16,10 +16,12 @@ __all__ = [
     ]
 
 
-#* What a flag was given as: a switch typed (True), a value's text, a list's texts, a dict's pairs, in the order typed.
+#* What a flag was given as: a switch typed (True), how many times a counted one was (`-vv` is 2), a value's text, a
+#* list's texts, a dict's pairs, in the order typed.
 type FlagText = bool | int | str | list[str] | dict[str, str]
 
-#* Every usage problem the scanner reports. Those marked "path" are met only before a class app's command.
+#* Every usage problem the scanner reports. Those marked "path" are met only before a class app's command, the one
+#* marked "class app" only on a class app's line, before the command or after it.
 type ProblemKind = Literal[
     "unknown_flag",             # --regoin: not a flag of this command (closest names offered, never a private one)
     "negated_switch",           # --no-verbose, for the switch --verbose: off unless typed, so the word is left out
@@ -40,7 +42,7 @@ type ProblemKind = Literal[
     "positional_as_flag",       # --name Ana, where name is a positional typed by place only (before /, or *args)
     "split_list",               # [1, 2] unquoted: the shell split a positional's bracketed word at its spaces
     "flag_too_early",           # path: a flag that isn't the app's, before or inside the path
-    "foreign_flag",             # path: a flag of another branch (--region is a flag of "deploy", not of "status")
+    "foreign_flag",             # class app: a flag of another branch (--region is a flag of "deploy", not of "status")
     "unknown_command",          # path: a word that names no command or group
     "broken_plugin",            # path: the name of a plugin that is disabled (its reason is the fix)
     "missing_command",          # path: the line stops at a group, or at the app
@@ -100,7 +102,7 @@ class UsageProblem(Exception):
         moved (int): For `flag_too_early`, how many words move (the flag, and its value); for `split_list`, how many
             words the shell split the one into.
         value (str): For a dict flag's problems, what was typed after the flag (`REGION`), or the key given twice; for
-            `split_list`, the positional's name.
+            `split_list`, the positional's name; for `count_too_high`, the flag's letter (`v`).
         also (tuple[UsageProblem, ...]): On a line's first problem, every problem found after it, in the order
             typed: the line raises its first problem, which carries the rest.
     """
@@ -135,7 +137,11 @@ class UsageProblem(Exception):
 
 
 def first_with_rest(problems: list[UsageProblem]) -> UsageProblem:
-    """A line's first problem, carrying every one after it (`also`): the one to raise."""
-    first = problems[0]
-    first.also = tuple(problems[1:])
+    """
+    A line's first problem, carrying every one after it (`also`): the one to raise. They are put in the order typed
+    here, whatever the order they were found in; the count of the words typed by place (`too_few`,
+    `too_many`), known once the whole line is read, comes last.
+    """
+    first, *rest = sorted(problems, key = lambda problem: (problem.at < 0, problem.at))
+    first.also = tuple(rest)
     return first

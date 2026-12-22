@@ -4,7 +4,7 @@ negated switch, a positional typed by place only, or a name that isn't there (th
 reading on past it would be a guess.
 """
 from .problems import UsageProblem
-from .words import flag_spellings, is_switch, looks_like_flag
+from .words import AppEntries, flag_spellings, is_switch, looks_like_flag
 from .._spec import Flag, Node, Positional, flag_form, get_displayed_entries
 from collections.abc import Iterable
 from typing import Final, NamedTuple
@@ -28,12 +28,13 @@ def would_guess(
     value: str | None,
     words: list[str],
     index: int,
-    elsewhere: dict[str, Flag | Positional] | None,
+    elsewhere: AppEntries | None,
     ) -> bool:
     """
     Whether reading past a misspelled flag would be a guess: its closest flag is a switch, but a word that isn't a
     flag follows it (`--lod yes`), which may well be the value meant. A flag that is another branch's by its exact
-    name, one typed with the wrong dashes, or one with a value after `=` is known.
+    name, one typed with the wrong dashes, or one with a value after `=` is known; but not one that is a switch in one
+    command and takes a value in another.
 
     Args:
         problem (UsageProblem): The word's problem.
@@ -42,11 +43,15 @@ def would_guess(
         value (str | None): What followed `=`, if anything.
         words (list[str]): The words read.
         index (int): The place after the word.
-        elsewhere (dict[str, Flag | Positional] | None): Every flag of a class app.
+        elsewhere (AppEntries | None): Every flag of a class app.
     """
-    if problem.kind != "unknown_flag" or form in (elsewhere or {}) or value is not None:
+    if problem.kind != "unknown_flag" or value is not None:
         return False
-    return is_switch(meant) and index < len(words) and words[index] != "--" and not looks_like_flag(words[index])
+    if elsewhere is not None and form in elsewhere.valued:
+        unsure = is_switch(elsewhere.valued[form]) != is_switch(elsewhere.switches[form])
+    else:
+        unsure = is_switch(meant)
+    return unsure and index < len(words) and not looks_like_flag(words[index]) and words[index] != "--"
 
 
 def closest_name(word: str, candidates: Iterable[str]) -> str:
@@ -184,7 +189,7 @@ def unknown_flag_problem(
     form: str,
     table: dict[str, Flag | Positional],
     *,
-    elsewhere: dict[str, Flag | Positional] | None = None,
+    elsewhere: AppEntries | None = None,
     ) -> _Misread:
     """
     The problem with a flag word that names no flag: the wrong number of dashes, bundled or glued short flags, a
@@ -195,11 +200,11 @@ def unknown_flag_problem(
         word (str): The word as typed.
         form (str): Its name in flag form.
         table (dict[str, Flag | Positional]): What can be typed by name, by form.
-        elsewhere (dict[str, Flag | Positional] | None): Every flag of a class app, for a name another branch has.
+        elsewhere (AppEntries | None): Every flag of a class app, for a name another branch has.
     """
     dashes, name = ("--", form[2:]) if form.startswith("--") else ("-", form[1:])
     glued = table.get(f"-{name[:1]}") if dashes == "--" and len(name) > 1 else None
-    if glued is not None and not is_switch(glued) and _is_number(name[1:]) and f"--{name}" not in table:
+    if glued is not None and not is_switch(glued) and _is_number(word[3:].partition("=")[0]) and f"--{name}" not in table:
         #* --n5: -n with its number glued, typed with two dashes; the number kept (`-n 5`), never left for a placeholder.
         return _Misread(UsageProblem("glued_value", word, spec, fix = f"-{name[0]} {word[3:]}"), None)
     if dashes == "--" and len(name) == 1 and f"-{name}" in table:
@@ -233,7 +238,7 @@ def unknown_flag_problem(
         return _Misread(UsageProblem("positional_as_flag", word, spec), positional)
     closest = closest_name(form, get_displayed_entries(table))
     #* Read past by what it names elsewhere in the app, else by the flag offered: either way its value goes with it.
-    meant = (elsewhere or {}).get(form) or (table[closest] if closest else None)
+    meant = (elsewhere.valued.get(form) if elsewhere is not None else None) or (table[closest] if closest else None)
     problem = UsageProblem(
         kind = "unknown_flag",
         word = word,

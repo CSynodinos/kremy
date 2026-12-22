@@ -383,9 +383,8 @@ def _with_flags_before_path(
         elif isinstance(text, list) and isinstance(typed_after, list):
             flags[name] = [*text, *typed_after]
         elif isinstance(text, dict) and isinstance(typed_after, dict):
-            twice = next((key for key in text if key in typed_after), None)
             flags[name] = {**text, **typed_after}
-            if twice is not None:
+            for twice in (key for key in text if key in typed_after):
                 flag = next(entry for entry in app.flags if entry.name == name)
                 again = typed_at(
                     entry = flag,

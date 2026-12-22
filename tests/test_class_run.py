@@ -747,6 +747,10 @@ class _Levels(BaseApp):
     #* typed three times it is one mistake
     (["--level", "a", "go", "--level", "b", "--level", "c"], ["--level is typed twice"]),
     (["--env", "A=1", "go", "--env", "A=2", "--env", "A=3"], ['"A" is typed twice for --env']),
+    (
+        ["--env", "A=1", "--env", "B=1", "go", "--env", "A=2", "--env", "B=2"],
+        ['"A" is typed twice for --env', '"B" is typed twice for --env'],
+        ),
     ])
 def test_a_flag_on_both_sides_is_told_with_the_rest_in_the_order_typed(line: list[str], said: list[str]) -> None:
     code, _, err = _outcome(_Levels, line)

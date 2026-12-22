@@ -5,6 +5,7 @@ entry point only, never from a `groups = [...]`.
 """
 from dataclasses import field
 from typing import Any, Protocol
+import functools
 import types
 
 import pytest
@@ -201,6 +202,14 @@ def test_an_attribute_is_refused_with_the_parameter_it_becomes() -> None:
     assert _reason(Odd) == (
         "Odd.jobs is an attribute, and a PluginCommand takes its inputs in __call__: def __call__(self, ..., *, "
         "jobs: int = 3). Or make it private (_jobs)"
+        )
+
+
+@pytest.mark.parametrize("call", [functools.partial(print), staticmethod(print)], ids = ["partial", "staticmethod"])
+def test_a_call_that_is_no_plain_method_is_refused(call: object) -> None:
+    odd = types.new_class("Odd", (PluginCommand[Verbose],), {}, lambda namespace: namespace.update(__call__ = call))
+    assert _reason(odd) == (
+        "Odd.__call__ is no plain method, and a PluginCommand is run by it: def __call__(self, ...)"
         )
 
 

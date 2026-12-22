@@ -7,8 +7,11 @@ run: it is given the level of the only run in progress, as its lines are given t
 (`kept`): no command takes it as a parameter.
 """
 from .._spec import Flag, Positional
-from .kept import KeptFlag
 from contextvars import ContextVar
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .kept import KeptFlag
 
 
 __all__ = ["change_verbosity", "kept_verbosity", "restore_verbosity", "set_verbosity", "verbosity_level"]
@@ -75,8 +78,10 @@ def restore_verbosity(previous: _RunLevel | None) -> None:
     return
 
 
-def kept_verbosity() -> KeptFlag:
+def kept_verbosity() -> "KeptFlag":
     """What an app with `Main(..., verbosity = True)` keeps for kremy: `-v` to `-vvv`, `--verbose`, and a command's name."""
+    from .kept import KeptFlag                          # only for an app with verbosity
+
     kept_for = "which kremy keeps for verbosity (Main(..., verbosity = True))"
 
     def clash(entry: Flag | Positional) -> str | None:

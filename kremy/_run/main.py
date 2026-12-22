@@ -23,7 +23,6 @@ from .._values.bind import (
 from .._errors import Fail, UsageError
 from .._printing.returns import check_return
 from .._scan import ScannedCommand, UsageProblem, plugin_on_path, scan_app, scan_commandspec
-from .._main_flags.kept import KeptFlag, check_entries_free, check_node_free, with_kept_flags, without_kept_flags
 from .._main_flags.version import (
     FromDistribution,
     asks_for_version,
@@ -60,6 +59,7 @@ if TYPE_CHECKING:
     from .._app import Plugin
     from .._classes import BaseApp
     from .._errors import RunContext
+    from .._main_flags.kept import KeptFlag
 
 
 __all__ = ["Main", "disabled_plugins", "run"]
@@ -132,7 +132,10 @@ class Main:
                 )
         root = self._build_class_app(cast("type[BaseApp]", app), depth) if kind == "app" else self._build_function(app, depth)
         #* What the scanner, the help and completion read: kremy's flags are taken off the one command a run binds.
-        self._root: AppSpec | CommandSpec = with_kept_flags(root, self._kept.values())
+        self._root: AppSpec | CommandSpec = root
+        if self._kept:
+            from .._main_flags.kept import with_kept_flags
+            self._root = with_kept_flags(root, self._kept.values())
         return
 
     def _build_function(self, function: Callable[..., object], depth: int | None) -> CommandSpec:
@@ -145,7 +148,7 @@ class Main:
         spec = get_function_spec(function)
         self._check_command(spec, set())
         for kept in self._kept.values():
-            check_entries_free(kept, (*spec.flags, *spec.positionals), function_label(spec.target))
+            kept.check_entries_free((*spec.flags, *spec.positionals), function_label(spec.target))
         return spec
 
     def _build_class_app(self, app: "type[BaseApp]", depth: int | None) -> AppSpec:
@@ -168,7 +171,7 @@ class Main:
             self._check_command(command, checked)
         for kept in self._kept.values():
             for node in own.values():
-                check_node_free(kept, node)
+                kept.check_node_free(node)
         return spec
 
     def _check_command(self, command: CommandSpec, checked: set[type]) -> None:
@@ -180,7 +183,7 @@ class Main:
                 check_layer_defaults(layer)
         check_command_defaults(command)
         if self._version is not None:
-            check_entries_free(kept_version(), (*command.flags, *command.positionals), function_label(command.target))
+            kept_version().check_entries_free((*command.flags, *command.positionals), function_label(command.target))
         check_return(command.target)
         return
 
@@ -189,7 +192,7 @@ class Main:
         check_layer_defaults(layer)
         version = () if self._version is None else (kept_version(),)
         for kept in (*version, *self._kept.values()):
-            check_entries_free(kept, layer.flags, layer.cls.__name__)
+            kept.check_entries_free(layer.flags, layer.cls.__name__)
         return
 
     def _check_plugin(self, _name: str, node: CommandSpec | GroupSpec) -> None:
@@ -200,12 +203,12 @@ class Main:
         #* must not break the day it is installed with one.
         for command in commands:
             own = (*(flag for flag in command.flags if flag.of_class is not app), *command.positionals)
-            check_entries_free(kept_version("a plugin's version"), own, function_label(command.target))
+            kept_version("a plugin's version").check_entries_free(own, function_label(command.target))
         checked: set[type] = {app}                      # checked before any plugin
         for command in commands:
             self._check_command(command, checked)
         for kept in self._kept.values():
-            check_node_free(kept, node)
+            kept.check_node_free(node)
         return
 
     @staticmethod
@@ -356,8 +359,12 @@ class Main:
                 log_path = _path_typed_for_log(scanned, command)
             except ValueProblems as refused:
                 log_problems = refused.problems
+        to_bind = command
+        if self._kept:
+            from .._main_flags.kept import without_kept_flags
+            to_bind = without_kept_flags(command, self._kept.values())
         try:
-            bound = bind_parameters(without_kept_flags(command, self._kept.values()), scanned)
+            bound = bind_parameters(to_bind, scanned)
         except ValueProblems as refused:
             raise ValueProblems((*refused.problems, *log_problems), command) from None
         if log_problems:

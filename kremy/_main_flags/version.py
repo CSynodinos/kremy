@@ -6,10 +6,13 @@ before `--`; no flag of the app may be typed so.
 from .._scan import UsageProblem
 from .._scan.words import VERSION, help_asked
 from .._spec import AppSpec, CommandSpec, Flag, KremyDefinitionError, Positional, describe_object
-from .kept import KeptFlag
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from enforced import validate
 from enforced.data_types import NonEmptyStr
+
+if TYPE_CHECKING:
+    from .kept import KeptFlag
 
 
 __all__ = [
@@ -177,8 +180,10 @@ def check_version_option(version: object) -> None:
         )
 
 
-def kept_version(kept_for: str = "the app's version (Main(..., version = ...))") -> KeptFlag:
+def kept_version(kept_for: str = "the app's version (Main(..., version = ...))") -> "KeptFlag":
     """What an app with a version, or a plugin, keeps for kremy: `--version`, typed alone, anywhere before `--`."""
+    from .kept import KeptFlag                          # only for an app with a version, or a plugin
+
     def clash(entry: Flag | Positional) -> str | None:
         if entry.form != VERSION:
             return None

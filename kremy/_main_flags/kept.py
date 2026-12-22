@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import NamedTuple, cast
 
 
-__all__ = ["KeptFlag", "check_entries_free", "check_node_free", "with_kept_flags", "without_kept_flags"]
+__all__ = ["KeptFlag", "with_kept_flags", "without_kept_flags"]
 
 
 class KeptFlag(NamedTuple):
@@ -25,36 +25,34 @@ class KeptFlag(NamedTuple):
     flag: Flag | None = None
     command_clash: str = ""
 
+    def check_entries_free(self, entries: Iterable[Flag | Positional], owner: str) -> None:
+        """
+        Refuse a flag or a positional that takes a name of the flag's; `owner` names a positional's.
 
-def check_entries_free(kept: KeptFlag, entries: Iterable[Flag | Positional], owner: str) -> None:
-    """
-    Refuse a flag or a positional that takes a name of one of kremy's flags; `owner` names a positional's.
+        Raises:
+            KremyDefinitionError: Naming it, with the fix.
+        """
+        for entry in entries:
+            if (clash := self.clash(entry)) is not None:
+                raise KremyDefinitionError(f"{entry.owner if isinstance(entry, Flag) and entry.owner else owner}: {clash}")
+        return
 
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    for entry in entries:
-        if (clash := kept.clash(entry)) is not None:
-            raise KremyDefinitionError(f"{entry.owner if isinstance(entry, Flag) and entry.owner else owner}: {clash}")
-    return
+    def check_node_free(self, node: CommandSpec | GroupSpec) -> None:
+        """
+        `check_entries_free` for a command, or for all a group holds, their own names checked too.
 
-
-def check_node_free(kept: KeptFlag, node: CommandSpec | GroupSpec) -> None:
-    """
-    `check_entries_free` for a command, or for all a group holds, their own names checked too.
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    for inner in (*_every_group(node), *every_command({"": node})):
-        owner = inner.layers[-1].cls.__name__           # the class that declares it: a group's command by the group
-        if kept.command_clash and kept.flag is not None and inner.command_sequence[-1] == kept.flag.name:
-            raise KremyDefinitionError(
-                f"{owner}: a {'group' if isinstance(inner, GroupSpec) else 'command'} {kept.command_clash}"
-                )
-        if isinstance(inner, CommandSpec):
-            check_entries_free(kept, (*inner.flags, *inner.positionals), f"{owner}.{inner.target.__name__}")
-    return
+        Raises:
+            KremyDefinitionError: Naming it, with the fix.
+        """
+        for inner in (*_every_group(node), *every_command({"": node})):
+            owner = inner.layers[-1].cls.__name__       # the class that declares it: a group's command by the group
+            if self.command_clash and self.flag is not None and inner.command_sequence[-1] == self.flag.name:
+                raise KremyDefinitionError(
+                    f"{owner}: a {'group' if isinstance(inner, GroupSpec) else 'command'} {self.command_clash}"
+                    )
+            if isinstance(inner, CommandSpec):
+                self.check_entries_free((*inner.flags, *inner.positionals), f"{owner}.{inner.target.__name__}")
+        return
 
 
 def _every_group(node: CommandSpec | GroupSpec) -> list[GroupSpec]:
@@ -87,8 +85,6 @@ def _with_flag(node: AppSpec | GroupSpec | CommandSpec, flag: Flag) -> AppSpec |
 def without_kept_flags(command: CommandSpec, kept: Iterable[KeptFlag]) -> CommandSpec:
     """The command as the app declares it: what it is bound and called with, so none takes kremy's flags."""
     names = {one.flag.name for one in kept if one.flag is not None}     # no flag of the app has one: `check_node_free`
-    if not names:
-        return command
 
     def the_apps(flags: tuple[Flag, ...]) -> tuple[Flag, ...]:
         return tuple(flag for flag in flags if flag.name not in names)

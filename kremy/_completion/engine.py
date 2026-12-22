@@ -11,6 +11,7 @@ from .values import values_of
 from .._scan.words import (
     HELP,
     HELP_ALL,
+    MOST_COUNTED,
     VERSION,
     find_glued_int_flag,
     flag_table,
@@ -55,8 +56,6 @@ class Candidate(NamedTuple):
 _HELP_DOC: Final = "Print the help."
 _VERSION_DOC: Final = "Print the version."
 _PLUGIN_VERSION_DOC: Final = "Print the plugin's version."
-#* The most a counted flag counts to (`-vvv`): offered again until then.
-_MOST_COUNTED: Final = 3
 
 
 def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, version: bool) -> list[Candidate]:
@@ -184,7 +183,7 @@ def _offered(entry: Flag | Positional, walk: _Walk, *, value: bool = False) -> b
         return times == 0 and all(filled is not entry for filled in _placed(walk))
     if entry.kind in ("list", "dict"):
         return True
-    return times < (_MOST_COUNTED if entry.kind == "count" else 1)
+    return times < (MOST_COUNTED if entry.kind == "count" else 1)
 
 
 def _open_slots(walk: _Walk) -> list[Positional]:

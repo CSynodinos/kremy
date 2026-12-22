@@ -16,6 +16,7 @@ __all__ = [
     "help_asked",
     "is_switch",
     "looks_like_flag",
+    "MOST_COUNTED",
     "split_flag_word",
     "switch_bundle",
     "typed_at",
@@ -40,6 +41,8 @@ _GLUED_INT: Final = re.compile(r"-(?P<letter>[A-Za-z])(?P<digits>[0-9]+)")
 HELP_ALL: Final = "--help-all"
 HELP: Final = ("--help", "-h", HELP_ALL)
 VERSION: Final = "--version"
+#* The most a counted flag counts to: -vvv.
+MOST_COUNTED: Final = 3
 #* A dash then a digit (or a dot and a digit) is a value, never a flag: a flag's name can't start with a digit. So
 #* -5, -.5, -1e3, and -1_000, -0x1F and -5abc too: enforced says whether the value is a number.
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)

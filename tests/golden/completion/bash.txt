@@ -20,6 +20,8 @@ _mycli_kremy_complete() {
     #* What readline replaces starts after the last `=` or `:`, or after a quote left open: a candidate loses what
     #* comes before it (`head`)
     [[ $word == *[!"$COMP_WORDBREAKS"]* ]] || word=
+    #* At an `@` it starts with the `@` itself
+    [[ ${raw%"$word"} != *@ ]] || word=@$word
     for (( i = 0; i < ${#word}; i++ )); do
         case $open${word:i:1} in
             \\ | \"\\) i=$(( i + 1 )) ;;

@@ -711,3 +711,32 @@ class Both(BaseApp, groups = [Without, WithKey]):
     ])
 def test_a_secret_typed_for_another_command_s_flag_is_hidden(argv: list[str], expected: str) -> None:
     assert _stderr(Both, argv) == expected
+
+
+class Safe(CommandGroup):
+    """A secret flag in one command, none in the other."""
+
+    def put(self, name: str, *, token: SecretStr = SecretStr("unset")) -> None:
+        """Put a name."""
+
+    def run(self, times: int = 1, *, tag: str = "") -> None:
+        """Run it."""
+
+
+class SafeKeeper(BaseApp, groups = [Safe]):
+    """An app with a safe."""
+
+
+@pytest.mark.parametrize(("argv", "problems"), [
+    (["safe", "run", "--toen", "s3cret"], "error: --toen is not a flag of \"app safe run\"\n"),
+    (["safe", "run", "--toen=s3cret"], "error: --toen is not a flag of \"app safe run\"\n"),
+    (["safe", "run", "--toen", "s3cret", "-tag", "x"],
+     "error: --toen is not a flag of \"app safe run\"\nerror: -tag is a word, so it takes two dashes\n"),
+    #* A line whose fix keeps the secret where one goes has its fix, the same text typed for something else in it.
+    (["safe", "put", "ana", "--toen", "ana"],
+     "error: --toen is not a flag of \"app safe put\"\nwrite: app safe put ana --token <secret>\n"),
+    ])
+def test_a_secret_never_goes_to_the_flag_a_fix_guesses(argv: list[str], problems: str) -> None:
+    result = Runner(Main(SafeKeeper), program = "app").invoke(argv, width = 200)
+    assert (result.exit_code, result.stderr.partition("usage: ")[0]) == (2, problems)
+    assert "s3cret" not in result.output

@@ -330,6 +330,12 @@ _LEFT = "\x02"
         ("file\t\t\n", "kremy-demo ./eq=s", "./eq=s", ["kremy-demo", "./eq=sign.txt"]),
         ("file\t\t\n", "kremy-demo 'co:l", "co:l", ["kremy-demo", "co:lon.txt"]),
         ("file\t\t\n", "kremy-demo co\\:l", "co:l", ["kremy-demo", "co:lon.txt"]),
+        #* an `@`, which readline replaces with what follows it
+        ("file\t\t\n", "kremy-demo icon@2", "icon@2", ["kremy-demo", "icon@2x.png"]),
+        ("plain\t@team one\t\n", "kremy-demo @t", "@t", ["kremy-demo", "@team one"]),
+        ("plain\tana@ex.org\t\n", "kremy-demo ana@", "ana@", ["kremy-demo", "ana@ex.org"]),
+        ("plain\ta:b@c:d\t\n", "kremy-demo a:b@c:", "a:b@c:", ["kremy-demo", "a:b@c:d"]),
+        ("plain\ta@b@cd\t\n", "kremy-demo a@b@c", "a@b@c", ["kremy-demo", "a@b@cd"]),
         #* a quote opened inside the word
         ("file\t\t\n", 'kremy-demo sub"/in', "sub/in", ["kremy-demo", "sub/inner.txt"]),
         ("file\t\t\n", "kremy-demo sub'/in", "sub/in", ["kremy-demo", "sub/inner.txt"]),
@@ -352,7 +358,7 @@ def test_bash_at_a_terminal_with_the_hard_words(
     words: str,
     typed: list[str],
     ) -> None:
-    for name in ("co:lon.txt", "eq=sign.txt"):
+    for name in ("co:lon.txt", "eq=sign.txt", "icon@2x.png"):
         (fake.work / name).write_text("")
     (fake.work / "sub").mkdir()
     (fake.work / "sub" / "inner.txt").write_text("")

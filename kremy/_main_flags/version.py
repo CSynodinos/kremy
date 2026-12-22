@@ -4,6 +4,7 @@
 before `--`; no flag of the app may be typed so.
 """
 from .._scan import UsageProblem
+from .._scan.words import help_asked
 from .._spec import AppSpec, CommandSpec, Flag, KremyDefinitionError, Positional, describe_object, function_label
 from dataclasses import dataclass
 from typing import Final
@@ -209,7 +210,7 @@ def ensure_no_version_entries(
 def asks_for_version(argv: list[str]) -> bool:
     """Whether `--version` is typed before `--`, ahead of any help word (the first of them wins)."""
     end = argv.index("--") if "--" in argv else len(argv)
-    asked = next((word for word in argv[:end] if word in (_VERSION, "--help", "-h", "--help-all")), None)
+    asked = next((word for word in argv[:end] if word == _VERSION or help_asked([word])), None)
     return asked == _VERSION
 
 

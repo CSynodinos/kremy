@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
 from typing import Any, ForwardRef
+import os
 import shutil
 import types
 import subprocess
@@ -211,7 +212,9 @@ def test_the_declared_generic_through_templates() -> None:
 @pytest.mark.skipif(shutil.which("pyright") is None, reason = "pyright isn't installed")
 def test_pyright_reads_the_classes_as_intended() -> None:
     check = Path(__file__).with_name("typing_check.py")
-    done = subprocess.run(["pyright", str(check)], capture_output = True, text = True, timeout = 300)
+    #* PYTHON_GIL is for a free-threaded Python: pyright runs a python of its own, and any other refuses to start with it.
+    env = {name: value for name, value in os.environ.items() if name != "PYTHON_GIL"}
+    done = subprocess.run(["pyright", str(check)], capture_output = True, text = True, timeout = 300, env = env)
     assert done.returncode == 0, done.stdout
     assert "0 errors" in done.stdout
 

@@ -36,6 +36,8 @@ _BASH: Final = r"""@FUNCTION@() {
     #* What readline replaces starts after the last `=` or `:`, or after a quote left open: a candidate loses what
     #* comes before it (`head`)
     [[ $word == *[!"$COMP_WORDBREAKS"]* ]] || word=
+    #* At an `@` it starts with the `@` itself
+    [[ ${raw%"$word"} != *@ ]] || word=@$word
     for (( i = 0; i < ${#word}; i++ )); do
         case $open${word:i:1} in
             \\ | \"\\) i=$(( i + 1 )) ;;
@@ -167,8 +169,8 @@ def script_for(shell: str, command: str) -> str:
     """
     if shell not in _SCRIPTS:
         raise KeyError(f"no completion script for the shell {shell!r}: bash, zsh or fish")
-    #* The function's name is the command's, made a name every shell accepts, and no other command's: a character it
-    #* can't hold is its code (`my-cli` gives `_my_2d_cli_kremy_complete`).
+    #* The function's name is the command's, made a name every shell accepts and, short of one that spells the code
+    #* out, no other command's: a character it can't hold is its code (`my-cli` gives `_my_2d_cli_kremy_complete`).
     function = "_" + "".join(
         char if char.isascii() and (char.isalnum() or char == "_") else f"_{ord(char):x}_" for char in command
         )

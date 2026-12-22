@@ -98,6 +98,8 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
     reason that quoted what was typed;
   - in an error, when it was a passphrase typed without quotes, started with a dash (`-s3cret` in a secret's place), or
     was glued to its flag (`--token:s3cret`, `--tokens3cret`): it is now `<secret>`;
+  - in a `write:` line that read a secret flag misspelled as another flag (`vault run --toen s3cret`, where `run` has
+    `--times`): there is none now;
   - in a `TableOut` cell, now masked as when it is printed.
 - **`Executable("./ls")` ran the system's `ls`:** pathlib drops the `./`, and a name with no folder is looked for on
   `PATH`. A program of the current folder is now held as its whole path. A folder of a program's name (`git/`) no longer
@@ -111,9 +113,12 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   command); it is the help of `go`, and on a plugin's path the flag is still the app's.
 - `--help_all` before the command was refused with a fix line refused again, and `--help_` or `--help=x` between the
   path's words was "not a flag": the first two are the help, the last takes no value.
+- **Several keys of a dict flag typed before and after the command** (`-e A=1 -e B=1 go -e A=2 -e B=2`) are reported at
+  once; only the first was.
 - **`JsonIn`:** a `TypedDict` with a key missing ended in a traceback (now `$: needs the key "cpu"`), and refusals
   contradicted themselves: a checked type is worded as the help words it (`expected a positive int (1 or more), found a
-  whole number (-1)`), a choice by its values (`expected one of "a" | "b"`). `"nan"` gets no fix that would be refused,
+  whole number (-1)`), a choice by its values (`expected one of "a" | "b"`), a number of too many digits without
+  Python's advice. `"nan"` gets no fix that would be refused,
   and `1e999`, read as infinity, is refused.
 - **Every refusal met while the app's module is imported** (`flag(short = "vv")`, a wrong class keyword, `@hide` above a
   property) is two lines, the message and the app's line; most were a Python traceback. So were an annotation that is no

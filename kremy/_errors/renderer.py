@@ -18,7 +18,7 @@ from .fixes import (
     shell_line,
     values_fix,
     )
-from .hidden_secrets import words_with_secrets_hidden
+from .hidden_secrets import fix_with_secrets_hidden, words_with_secrets_hidden
 from .values import missing_flags, missing_flags_line, value_problem_line
 from .tracebacks import app_traceback, code_place, definition_place
 from .failures import Fail, UsageError
@@ -77,7 +77,8 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
         combined = ""
         reached = node_reached(ctx, words, node) if words is not None else None
         if words is not None and reached is not None:
-            combined = shell_line(ctx, words_with_secrets_hidden(ctx, reached, words))
+            shown = fix_with_secrets_hidden(ctx, node, reached, words)
+            combined = shell_line(ctx, shown) if shown is not None else ""
         typed_shown = shell_line(ctx, words_with_secrets_hidden(ctx, node, typed, read_positionals = False))
         sentences = [text for text, _ in worded]
         lines = tuple(

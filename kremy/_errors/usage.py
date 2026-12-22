@@ -15,7 +15,13 @@ from .fixes import (
     split_list_is_read,
     word_index,
     )
-from .hidden_secrets import SECRET_PLACEHOLDER, Placeholder, problem_word_shown, words_with_secrets_hidden
+from .hidden_secrets import (
+    SECRET_PLACEHOLDER,
+    Placeholder,
+    fix_with_secrets_hidden,
+    problem_word_shown,
+    words_with_secrets_hidden,
+    )
 from .._spec import (
     REQUIRED,
     AppSpec,
@@ -55,11 +61,12 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
     else:
         words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
     node = node_reached(ctx, words, problem.spec) if words is not None else None
-    if words is None or node is None:
+    shown = fix_with_secrets_hidden(ctx, problem.spec, node, words) if words is not None and node is not None else None
+    if shown is None:
         return ErrorLine(text)
     return ErrorLine(
         text,
-        shell_line(ctx, words_with_secrets_hidden(ctx, node, words)),
+        shell_line(ctx, shown),
         shell_line(ctx, words_with_secrets_hidden(ctx, problem.spec, list(ctx.argv), read_positionals = False)),
         )
 

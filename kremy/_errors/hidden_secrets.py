@@ -19,6 +19,7 @@ __all__ = [
     "problem_word_shown",
     "SECRET_PLACEHOLDER",
     "value_typed_shown",
+    "fix_with_secrets_hidden",
     "words_with_secrets_hidden",
     ]
 
@@ -58,6 +59,36 @@ def words_with_secrets_hidden(
     for at, value in _secrets_in_line(ctx, node, words, read_positionals).items():
         shown[at] = _hidden(words[at], value)
     return shown
+
+
+def fix_with_secrets_hidden(ctx: RunContext, typed_node: Node, node: Node, words: list[str]) -> list[str] | None:
+    """
+    A fix line's words with each secret hidden, or `None` when the fix gives a secret typed to what takes none: a secret
+    flag misspelled, read as the closest flag its command has (`--toen s3cret` as `--times s3cret`), would show it.
+
+    Args:
+        ctx (RunContext): The run, its line as typed.
+        typed_node (Node): What the line typed reaches.
+        node (Node): What the fix line reaches (`node_reached`).
+        words (list[str]): The fix line's words.
+    """
+    shown = words_with_secrets_hidden(ctx, node, words)
+    typed = list(ctx.argv)
+    typed_shown = words_with_secrets_hidden(ctx, typed_node, typed, read_positionals = False)
+    still_secret = list(_secrets_in_line(ctx, node, words, True).values())
+    for secret in _secrets_in_line(ctx, typed_node, typed, False).values():
+        #* The same text may also be a word that is no secret's (`ana --tokn ana`), or a command's the fix corrects.
+        if secret not in still_secret and _times_shown(secret, shown) > _times_shown(secret, typed_shown):
+            return None
+    return shown
+
+
+def _times_shown(secret: str, words: list[str]) -> int:
+    """How many words are a secret's text, or end in it after a flag's form (`--times=s3cret`, `-ns3cret`)."""
+    return sum(
+        word == secret or (word.startswith("-") and word.endswith(secret))
+        for word in words if not isinstance(word, Placeholder)
+        )
 
 
 def problem_word_shown(problem: UsageProblem, ctx: RunContext, at: int) -> str:

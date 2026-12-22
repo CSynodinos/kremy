@@ -66,6 +66,11 @@ USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
     (cluster, ["x", "-qn", "3"], "bundled_value", "-qn: -n takes a value, so it is a word of its own", "python3 app.py x -q -n 3"),
     (greet, ["Ana", "-n5k"], "glued_value", "-n5k: a flag's value is a word of its own", "python3 app.py Ana -n 5k"),
     (greet, ["Ana", "-n-5"], "glued_value", "-n-5: a flag's value is a word of its own", "python3 app.py Ana -n -5"),
+    #* ... with two dashes too: the value as typed, its `_` and its `=` kept
+    (greet, ["Ana", "--n5"], "glued_value", "--n5: a flag's value is a word of its own", "python3 app.py Ana -n 5"),
+    (greet, ["Ana", "--n1_000"], "glued_value",
+     "--n1_000: a flag's value is a word of its own", "python3 app.py Ana -n 1_000"),
+    (greet, ["Ana", "--n5=3"], "glued_value", "--n5=3: a flag's value is a word of its own", "python3 app.py Ana -n 5=3"),
     (greet, ["Ana", "--loud=yes"], "switch_value",
      "--loud is a switch: typing it sets it, so it takes no value", "python3 app.py Ana --loud"),
     (greet, ["Ana", "--dry_run=yes"], "switch_value",
@@ -91,6 +96,9 @@ USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
      "times is typed by place, never by name", "python3 app.py Ana 3"),
     (copy, ["a", "--rest", "z", "b"], "positional_as_flag",
      "rest is typed by place, never by name", "python3 app.py a b z"),
+    #* ... *args after every word typed by place, before the flags after them
+    (copy, ["a", "--rest", "z", "-v"], "positional_as_flag",
+     "rest is typed by place, never by name", "python3 app.py a z -v"),
     #* a dict flag's word is KEY=VALUE: the fix keeps the key typed, in the word it was typed in
     (tagged, ["--env", "REGION"], "pair_no_equals",
      '--env needs KEY=VALUE: "REGION" has no =', "python3 app.py --env REGION=VALUE"),

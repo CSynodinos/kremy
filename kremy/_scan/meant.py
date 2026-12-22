@@ -187,7 +187,7 @@ def unknown_flag_problem(
     """
     dashes, name = ("--", form[2:]) if form.startswith("--") else ("-", form[1:])
     glued = table.get(f"-{name[:1]}") if dashes == "--" and len(name) > 1 else None
-    if glued is not None and not is_switch(glued) and _is_number(name[1:]) and f"--{name}" not in table:
+    if glued is not None and not is_switch(glued) and _is_number(word[3:].partition("=")[0]) and f"--{name}" not in table:
         #* --n5: -n with its number glued, typed with two dashes; the number kept (`-n 5`), never left for a placeholder.
         return _Misread(UsageProblem("glued_value", word, spec, fix = f"-{name[0]} {word[3:]}"), None)
     if dashes == "--" and len(name) == 1 and f"-{name}" in table:

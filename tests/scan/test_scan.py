@@ -36,7 +36,7 @@ SHOW = get_function_spec(show)
 
 def scanned(*positionals: str, named: dict[str, str] | None = None, **flags: object) -> ScannedCommand:
     return ScannedCommand(
-        command_sequence = (),
+        path = (),
         positionals = positionals,
         flags = flags,  # type: ignore[arg-type]
         named_positionals = named or {},
@@ -99,13 +99,13 @@ def test_valid_lines(argv: list[str], expected: ScannedCommand) -> None:
         ],
     )
 def test_help_anywhere_before_double_dash(argv: list[str]) -> None:
-    assert scan_commandspec(DEPLOY, argv) == ScannedCommand(command_sequence = (), help = True)
+    assert scan_commandspec(DEPLOY, argv) == ScannedCommand(path = (), help = True)
 
 
 def test_variadic_takes_any_number() -> None:
-    assert scan_commandspec(SHOW, []) == ScannedCommand(command_sequence = ())
+    assert scan_commandspec(SHOW, []) == ScannedCommand(path = ())
     assert scan_commandspec(SHOW, ["web", "--port", "1", "api", "db"]) == ScannedCommand(
-        command_sequence = (),
+        path = (),
         positionals = ("web", "api", "db"),
         flags = {"port": "1"},
         )
@@ -250,7 +250,7 @@ def _random_call(spec: CommandSpec, rng: random.Random) -> tuple[list[str], Scan
             name, value = given[id(chunk)]
             flags.setdefault(name, []).append(value)  # type: ignore[union-attr]
     argv = [word for chunk in merged for word in chunk]
-    expected = ScannedCommand(command_sequence = (), positionals = tuple(words), flags = flags)  # type: ignore
+    expected = ScannedCommand(path = (), positionals = tuple(words), flags = flags)  # type: ignore
     return argv, expected
 
 
@@ -342,9 +342,9 @@ def test_glued_value_fix_is_accepted_and_keeps_the_value(argv: list[str]) -> Non
         (["v1", "--region", "-5abc"], scanned("v1", region = "-5abc")),
         (["v1", "--tags", "-0x1F", "--tags", "-2"], scanned("v1", tags = ["-0x1F", "-2"])),
         #* help typed as from_ is: --help_ is help
-        (["v1", "--help_"], ScannedCommand(command_sequence = (), help = True)),
+        (["v1", "--help_"], ScannedCommand(path = (), help = True)),
         #* help typed alone wins anywhere, over a help with a value too
-        (["--help=x", "-h"], ScannedCommand(command_sequence = (), help = True)),
+        (["--help=x", "-h"], ScannedCommand(path = (), help = True)),
         #* after --, help with a value is a positional as any word
         (["v1", "--", "--help=x"], scanned("v1", "--help=x")),
         ],

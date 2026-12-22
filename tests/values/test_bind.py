@@ -209,12 +209,12 @@ def test_method_without_self() -> None:
         def run(self, tag: str, /, *, dry_run: bool = False) -> str:
             return f"{tag} {dry_run}"
 
-    spec = get_method_spec(Deploy.run, command_sequence = ("deploy", "run"))
+    spec = get_method_spec(Deploy.run, path = ("deploy", "run"))
     bound = bind_parameters(spec, scan_commandspec(spec, ["v1", "--dry-run"]))
     assert bound == BoundCall(args = ("v1",), kwargs = {"dry_run": True})
     assert Deploy.run(Deploy(), *bound.args, **bound.kwargs) == "v1 True"
 
-    spec = get_method_spec(Deploy.rollback, command_sequence = ("deploy", "rollback"))
+    spec = get_method_spec(Deploy.rollback, path = ("deploy", "rollback"))
     bound = bind_parameters(spec, scan_commandspec(spec, ["--steps", "2"]))
     assert bound == BoundCall(args = (), kwargs = {"steps": 2})
     assert Deploy.rollback(Deploy(), *bound.args, **bound.kwargs) == "rolled eu back by 2"
@@ -224,7 +224,7 @@ def test_method_problems_are_named_without_self() -> None:
     class Deploy:
         def rollback(self, *, steps: int = 1) -> None: ...
 
-    spec = get_method_spec(Deploy.rollback, command_sequence = ("deploy", "rollback"))
+    spec = get_method_spec(Deploy.rollback, path = ("deploy", "rollback"))
     with pytest.raises(ValueProblems) as caught:
         bind_parameters(spec, scan_commandspec(spec, ["--steps", "two"]))
     assert [(p.typed_as, p.kind, p.text) for p in caught.value.problems] == [("--steps", "type", "two")]
@@ -472,7 +472,7 @@ def test_bad_default_of_a_method_names_its_class() -> None:
     class Status:
         def show(self, *, port: int = "http") -> None: ...  # type: ignore[assignment]
 
-    spec = get_method_spec(Status.show, command_sequence = ("status", "show"))
+    spec = get_method_spec(Status.show, path = ("status", "show"))
     with pytest.raises(KremyDefinitionError) as caught:
         bind_parameters(spec, scan_commandspec(spec, []))
     assert str(caught.value) == (
@@ -493,7 +493,7 @@ def test_a_method_with_a_variadic() -> None:
         def show(self, *services: str, port: int = 8080) -> tuple[tuple[str, ...], int]:
             return (services, port)
 
-    spec = get_method_spec(Status.show, command_sequence = ("status", "show"))
+    spec = get_method_spec(Status.show, path = ("status", "show"))
     bound = bind_parameters(spec, scan_commandspec(spec, ["web", "api", "--port", "1"]))
     assert bound == BoundCall(args = ("web", "api"), kwargs = {"port": 1})
     assert Status().show(*bound.args, **bound.kwargs) == (("web", "api"), 1)
@@ -507,7 +507,7 @@ def test_a_method_with_nothing_typed() -> None:
         def check(self) -> str:
             return "ok"
 
-    spec = get_method_spec(Deploy.check, command_sequence = ("check",))
+    spec = get_method_spec(Deploy.check, path = ("check",))
     bound = bind_parameters(spec, scan_commandspec(spec, []))
     assert bound == BoundCall(args = (), kwargs = {})
     assert Deploy().check(*bound.args, **bound.kwargs) == "ok"
@@ -563,7 +563,7 @@ def test_a_plain_switch_in_a_method() -> None:
         def run(self, tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
             return (tag, dry_run, replicas)
 
-    spec = get_method_spec(Deploy.run, command_sequence = ("deploy", "run"))
+    spec = get_method_spec(Deploy.run, path = ("deploy", "run"))
     bound = bind_parameters(spec, scan_commandspec(spec, ["v1", "--dry-run", "2"]))
     assert bound == BoundCall(args = ("v1",), kwargs = {"replicas": 2, "dry_run": True})
     assert Deploy.run(Deploy(), *bound.args, **bound.kwargs) == ("v1", True, 2)
@@ -654,7 +654,7 @@ def test_a_method_positional_typed_by_name() -> None:
         def run(self, tag: str, replicas: int = 1) -> tuple[str, int]:
             return (tag, replicas)
 
-    spec = get_method_spec(Deploy.run, command_sequence = ("run",))
+    spec = get_method_spec(Deploy.run, path = ("run",))
     bound = bind_parameters(spec, scan_commandspec(spec, ["--replicas", "2", "v1"]))
     assert bound == BoundCall(args = ("v1", 2), kwargs = {})
     assert Deploy().run(*bound.args, **bound.kwargs) == ("v1", 2)

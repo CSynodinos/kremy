@@ -22,7 +22,7 @@ from .flag_fields import class_layer
 from .checks import check_command_placement, check_unique_along_path
 from .._spec import (
     AppSpec,
-    BrokenPlugin,
+    DisabledPlugin,
     CommandSpec,
     GroupSpec,
     KremyDefinitionError,
@@ -60,13 +60,13 @@ class Plugin:
             one.
         version (str): The distribution's version (`0.3.1`), or empty when unknown: a message names it, so the user
             knows what to pin or uninstall.
-        broken (str): Why it could not be loaded, or empty: the plugin is then disabled, and `loaded` is `None`.
+        load_error (str): Why it could not be loaded, or empty: the plugin is then disabled, and `loaded` is `None`.
     """
     name: str
     distribution: str
     loaded: object
     version: str = ""
-    broken: str = ""
+    load_error: str = ""
 
     @property
     def label(self) -> str:
@@ -88,7 +88,7 @@ def build_app_spec(
     in that order.
 
     A plugin is checked on its own, and one that fails any check is disabled whole, never the app: it is left out
-    of the commands and listed in `AppSpec.broken` with its reason.
+    of the commands and listed in `AppSpec.disabled_plugins` with its reason.
 
     A refusal carries the class it is about (`KremyDefinitionError.about`), so its display points at that class's
     line; the app's when no other class is to blame.
@@ -199,7 +199,7 @@ def _build(
         _run_build_step(command.layers[-1].cls, lambda: check_unique_along_path(command, plugin_labels = {}))
 
     #* 3. Each plugin on its own, after all of that: one that fails anything is disabled whole, and the app goes on.
-    broken: list[BrokenPlugin] = []
+    disabled: list[DisabledPlugin] = []
     versions: dict[str, str] = {}
     own_version = any(flag.form == "--version" for flag in app_layer.flags)
     for plugin in plugins:
@@ -214,7 +214,7 @@ def _build(
                 named = named,
                 )
         except KremyDefinitionError as error:
-            broken.append(BrokenPlugin(
+            disabled.append(DisabledPlugin(
                 name = plugin.name,
                 label = plugin.label,
                 distribution = plugin.distribution,
@@ -229,11 +229,11 @@ def _build(
         #* An app with a flag of its own typed --version keeps it, on a plugin's path too.
         if plugin.distribution and plugin.version and not own_version:
             versions[name] = f"{plugin.distribution} {plugin.version}"
-    if commands and not broken and not any(word_is_displayed(node) for node in commands.values()):
+    if commands and not disabled and not any(word_is_displayed(node) for node in commands.values()):
         raise KremyDefinitionError(
             f"Every command of {app.__name__} is hidden, so the app would list none: remove @hide from one of them"
             )
-    if not commands and not broken:               # an app of plugins, all disabled, still shows its help and why
+    if not commands and not disabled:               # an app of plugins, all disabled, still shows its help and why
         raise KremyDefinitionError(
             f"{app.__name__} has no commands: give it a public method, or list a group in its groups = [...]"
             )
@@ -241,13 +241,13 @@ def _build(
     return AppSpec(
         target = app,
         flags = app_layer.flags,
-        commands = commands,
-        private = app_private,
+        children = commands,
+        private_methods = app_private,
         doc = own_doc(app),
         layers = (app_layer,),
         plugins = plugin_of,
         plugin_versions = versions,
-        broken = tuple(broken),
+        disabled_plugins = tuple(disabled),
         )
 
 
@@ -385,7 +385,7 @@ def _check_depth(command: CommandSpec, app: type, depth: int) -> None:
     """
     inner = command.layers[-1].cls
     label = inner.__name__ if is_plugin_command(inner) else function_label(command.target)
-    _refuse_too_deep(label, command.command_sequence, app, depth)
+    _refuse_too_deep(label, command.path, app, depth)
     return
 
 
@@ -434,8 +434,8 @@ def _add_plugin(
     Raises:
         KremyDefinitionError: The first thing wrong with it, the plugin's own fault.
     """
-    if plugin.broken:
-        raise KremyDefinitionError(plugin.broken)
+    if plugin.load_error:
+        raise KremyDefinitionError(plugin.load_error)
     app = placing.app
     cls = resolve_plugin_type(plugin.loaded, plugin.label)
     name = _run_build_step(cls, lambda: class_command_name(cls))

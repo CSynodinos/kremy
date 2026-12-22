@@ -200,7 +200,7 @@ def ensure_no_version_entries(
     """`check_version_free` for flags and positionals; `label` names a positional's owner."""
     for entry in entries:
         if entry.form == _VERSION:
-            owner = entry.owner if isinstance(entry, Flag) else label
+            owner = entry.declared_by if isinstance(entry, Flag) else label
             raise KremyDefinitionError(
                 f"{owner}: {entry.name} would be typed --version, which kremy keeps for {kept_for}. Rename it"
                 )

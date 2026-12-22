@@ -203,9 +203,9 @@ def class_layer(cls: type) -> LayerSpec:
                 annotation = annotation,
                 kind = flag_kind(annotation),
                 default = default,
-                owner = label,
+                declared_by = label,
                 doc = found.doc,
-                of_class = cls,
+                layer_class = cls,
                 short = short,
                 )
             )
@@ -215,7 +215,7 @@ def class_layer(cls: type) -> LayerSpec:
         #* A plugin command's hide_flags names __call__'s parameters: read where its command is made.
         hide_and_hide_flags_conflict_check(cls, label)
         shown = with_hidden_flags(shown, (), hidden_flag_names(cls), label = label)
-    return LayerSpec(cls = cls, flags = shown, check = _flags_signature(cls, shown))
+    return LayerSpec(cls = cls, flags = shown, signature_stand_in = _flags_signature(cls, shown))
 
 
 def field_default(found: Field[Any], cls: type) -> object:

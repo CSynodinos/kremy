@@ -43,7 +43,7 @@ def greet(name: str, times: int = 1, /, *extra: str, loud: bool = False, tags: l
 
 def test_function_whole_spec() -> None:
     assert get_function_spec(greet) == CommandSpec(
-        command_sequence = (),
+        path = (),
         target = greet,
         positionals = (
             Positional(name = "name", annotation = str, default = REQUIRED, doc = "Who to greet."),
@@ -57,7 +57,7 @@ def test_function_whole_spec() -> None:
                 annotation = bool,
                 kind = "switch",
                 default = False,
-                owner = "greet",
+                declared_by = "greet",
                 doc = "Shout it.",
                 ),
             Flag(
@@ -66,7 +66,7 @@ def test_function_whole_spec() -> None:
                 annotation = list[str],
                 kind = "list",
                 default = REQUIRED,
-                owner = "greet",
+                declared_by = "greet",
                 doc = "Labels; repeat to add several.",
                 ),
             ),
@@ -81,7 +81,7 @@ def test_function_whole_spec() -> None:
 def test_function_with_no_parameters_and_no_doc() -> None:
     def status() -> None: ...
 
-    assert get_function_spec(status) == CommandSpec(command_sequence = (), target = status, positionals = (), flags = (), doc = "")
+    assert get_function_spec(status) == CommandSpec(path = (), target = status, positionals = (), flags = (), doc = "")
 
 
 def test_plain_parameter_is_a_positional() -> None:
@@ -127,7 +127,7 @@ def test_wrapped_function_is_read_through_wrapped() -> None:
     spec = get_function_spec(wrapper)
     assert spec.target is wrapper                       # the wrapper is what runs
     assert spec == CommandSpec(
-        command_sequence = (),
+        path = (),
         target = wrapper,
         positionals = get_function_spec(greet).positionals,
         flags = get_function_spec(greet).flags,
@@ -196,8 +196,8 @@ def test_not_a_function_is_refused(given: object, message: str) -> None:
 
 
 def test_method_whole_spec() -> None:
-    assert get_method_spec(Deploy.run, command_sequence = ("deploy", "run")) == CommandSpec(
-        command_sequence = ("deploy", "run"),
+    assert get_method_spec(Deploy.run, path = ("deploy", "run")) == CommandSpec(
+        path = ("deploy", "run"),
         target = Deploy.run,
         positionals = (
             Positional(name = "tag", annotation = str, default = REQUIRED, doc = "The tag of the release to deploy."),
@@ -209,7 +209,7 @@ def test_method_whole_spec() -> None:
                 annotation = bool,
                 kind = "switch",
                 default = False,
-                owner = "Deploy.run",                   # the label a message names it by (2026-12-06; was "run")
+                declared_by = "Deploy.run",                   # the label a message names it by (2026-12-06; was "run")
                 doc = "Simulate it.",
                 ),
             ),
@@ -221,8 +221,8 @@ def test_method_described_twice_is_the_same_and_left_unchanged() -> None:
     import inspect
 
     before = inspect.signature(Deploy.run)
-    first = get_method_spec(Deploy.run, command_sequence = ("deploy", "run"))
-    assert get_method_spec(Deploy.run, command_sequence = ("deploy", "run")) == first
+    first = get_method_spec(Deploy.run, path = ("deploy", "run"))
+    assert get_method_spec(Deploy.run, path = ("deploy", "run")) == first
     assert inspect.signature(Deploy.run) == before
 
 
@@ -238,7 +238,7 @@ def test_wrapped_method_drops_self() -> None:
         def rollback(self, *, steps: int = 1) -> None:
             """Go back STEPS releases."""
 
-    spec = get_method_spec(Group.rollback, command_sequence = ("group", "rollback"))
+    spec = get_method_spec(Group.rollback, path = ("group", "rollback"))
     assert spec.positionals == ()
     assert [(f.form, f.default) for f in spec.flags] == [("--steps", 1)]
     assert spec.doc == "Go back STEPS releases."
@@ -275,7 +275,7 @@ class Odd:
     )
 def test_not_a_method_is_refused(given: object, message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:
-        get_method_spec(given, command_sequence = ("x",))  # type: ignore[arg-type]
+        get_method_spec(given, path = ("x",))  # type: ignore[arg-type]
     assert str(caught.value) == message
 
 
@@ -307,7 +307,7 @@ def test_async_method() -> None:
     class Service:
         async def ping(self, host: str, /, *, count: int = 3) -> None: ...
 
-    spec = get_method_spec(Service.ping, command_sequence = ("service", "ping"))
+    spec = get_method_spec(Service.ping, path = ("service", "ping"))
     assert [p.name for p in spec.positionals] == ["host"]
     assert [f.form for f in spec.flags] == ["--count"]
 
@@ -319,7 +319,7 @@ class Maker:
 
 def test_classmethod_is_named_as_one() -> None:
     with pytest.raises(KremyDefinitionError) as caught:
-        get_method_spec(Maker.make, command_sequence = ("make",))
+        get_method_spec(Maker.make, path = ("make",))
     assert str(caught.value) == (
         "get_method_spec takes the function in the class, got the classmethod Maker.make: a command method takes self "
         "first: def make(self, ...)"
@@ -357,7 +357,7 @@ def test_wrapped_function_owner_is_the_original_name() -> None:
     def ship(*, region: str = "eu") -> None: ...
 
     (only,) = get_function_spec(ship).flags
-    assert only.owner == "ship"
+    assert only.declared_by == "ship"
 
 
 def test_trailing_underscore_in_a_spec() -> None:
@@ -398,7 +398,7 @@ def test_plain_bool_with_a_default_is_a_switch_whole_spec() -> None:
             annotation = int,
             default = 1,
             doc = "How many.",
-            by_name = True,
+            passed_by_keyword = True,
             form = "--replicas",
             ),
         )
@@ -409,10 +409,17 @@ def test_plain_bool_with_a_default_is_a_switch_whole_spec() -> None:
             annotation = bool,
             kind = "switch",
             default = False,
-            owner = "deploy_plain",
+            declared_by = "deploy_plain",
             doc = "Simulate it.",
             ),
-        Flag(name = "region", form = "--region", annotation = str, kind = "value", default = "eu", owner = "deploy_plain"),
+        Flag(
+            name = "region",
+            form = "--region",
+            annotation = str,
+            kind = "value",
+            default = "eu",
+            declared_by = "deploy_plain",
+            ),
         )
 
 
@@ -431,7 +438,7 @@ def test_positionals_before_a_plain_switch_keep_their_place() -> None:
     def copy(source: str, target: str = ".", force: bool = False) -> None: ...
 
     spec = get_function_spec(copy)
-    assert [(p.name, p.by_name) for p in spec.positionals] == [("source", False), ("target", False)]
+    assert [(p.name, p.passed_by_keyword) for p in spec.positionals] == [("source", False), ("target", False)]
     assert [f.name for f in spec.flags] == ["force"]
 
 
@@ -439,7 +446,7 @@ def test_every_positional_after_the_first_plain_switch_is_by_name() -> None:
     def command(a: str, loud: bool = False, b: int = 0, quiet: bool = False, c: str = "") -> None: ...
 
     spec = get_function_spec(command)
-    assert [(p.name, p.by_name) for p in spec.positionals] == [("a", False), ("b", True), ("c", True)]
+    assert [(p.name, p.passed_by_keyword) for p in spec.positionals] == [("a", False), ("b", True), ("c", True)]
     assert [f.name for f in spec.flags] == ["loud", "quiet"]
 
 
@@ -447,9 +454,9 @@ def test_a_plain_switch_in_a_method() -> None:
     class Deploy:
         def run(self, tag: str, dry_run: bool = False) -> None: ...
 
-    spec = get_method_spec(Deploy.run, command_sequence = ("deploy", "run"))
+    spec = get_method_spec(Deploy.run, path = ("deploy", "run"))
     assert [p.name for p in spec.positionals] == ["tag"]
-    assert [(f.form, f.kind, f.owner) for f in spec.flags] == [("--dry-run", "switch", "Deploy.run")]
+    assert [(f.form, f.kind, f.declared_by) for f in spec.flags] == [("--dry-run", "switch", "Deploy.run")]
 
 
 def test_unannotated_plain_with_false_is_still_an_optional_positional() -> None:
@@ -477,7 +484,7 @@ def test_a_plain_switch_after_args_is_keyword_only_anyway() -> None:
     def fixed(name: str, *rest: str, loud: bool = False) -> None: ...
 
     spec = get_function_spec(fixed)
-    assert [(p.name, p.by_name) for p in spec.positionals] == [("name", False), ("rest", False)]
+    assert [(p.name, p.passed_by_keyword) for p in spec.positionals] == [("name", False), ("rest", False)]
     assert [f.name for f in spec.flags] == ["loud"]
 
 
@@ -493,5 +500,5 @@ def test_a_method_positional_has_a_form() -> None:
         def run(self, tag: str, from_: str = "", /, *, dry_run: bool = False) -> None: ...
         def check(self, tag: str, from_: str = "") -> None: ...
 
-    assert [p.form for p in get_method_spec(Deploy.run, command_sequence = ("run",)).positionals] == ["", ""]
-    assert [p.form for p in get_method_spec(Deploy.check, command_sequence = ("check",)).positionals] == ["--tag", "--from"]
+    assert [p.form for p in get_method_spec(Deploy.run, path = ("run",)).positionals] == ["", ""]
+    assert [p.form for p in get_method_spec(Deploy.check, path = ("check",)).positionals] == ["--tag", "--from"]

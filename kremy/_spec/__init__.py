@@ -2,7 +2,7 @@
 What `Main` knows about a command before anything runs: its positionals, its flags, its docstring.
 
 Built once from the app (`get_function_spec` for a function, `get_method_spec` for a method: `build`), then read by
-the scanner, the value step and the help. For a class app, `command_sequence` holds the words before the command,
+the scanner, the value step and the help. For a class app, `path` holds the words that reach the command,
 and the flags come from several owners (the app, the group, the command). What a spec is made of is `model`; how a
 name is typed, `names`; an annotation past its wrappers, `annotations`; what it is to a command line,
 `annotation_kinds`; the rules a parameter passes, `validate`; its doc, `docstrings`.
@@ -14,7 +14,7 @@ from .model import (
     REQUIRED,
     UNANNOTATED,
     AppSpec,
-    BrokenPlugin,
+    DisabledPlugin,
     CommandSpec,
     Flag,
     FlagKind,
@@ -96,7 +96,7 @@ __all__ = [
     "UNANNOTATED",
     "AppSpec",
     "Bracketed",
-    "BrokenPlugin",
+    "DisabledPlugin",
     "CommandSpec",
     "DEEPEST",
     "Flag",

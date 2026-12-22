@@ -145,7 +145,7 @@ def test_refused_in_a_method_names_the_class() -> None:
         def show(self, *, port: bool = True) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        get_method_spec(Status.show, command_sequence = ("status", "show"))
+        get_method_spec(Status.show, path = ("status", "show"))
     assert str(caught.value) == (
         "Status.show: port is a switch, and a switch's default must be False (typing it always sets True): no_port: "
         "bool = False"

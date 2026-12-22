@@ -202,7 +202,7 @@ def test_enforced_guards_what_a_command_assigns(capsys: pytest.CaptureFixture[st
     ])
 def test_a_line_scanned(argv: list[str], path: tuple[str, ...], positionals: tuple[str, ...], flags: dict[str, object]) -> None:
     scanned = scan_app(SPEC, argv)
-    assert (scanned.command_sequence, scanned.positionals, scanned.flags, scanned.help) == (path, positionals, flags, False)
+    assert (scanned.path, scanned.positionals, scanned.flags, scanned.help) == (path, positionals, flags, False)
 
 
 @pytest.mark.parametrize(("argv", "path"), [
@@ -217,7 +217,7 @@ def test_a_line_scanned(argv: list[str], path: tuple[str, ...], positionals: tup
     (["--qqqqqq", "x", "deploy", "-h"], ()),                                    # nobody's: x may be its value, so stop
     ])
 def test_help_is_for_the_path_typed_so_far(argv: list[str], path: tuple[str, ...]) -> None:
-    assert scan_app(SPEC, argv) == ScannedCommand(command_sequence = path, help = True)
+    assert scan_app(SPEC, argv) == ScannedCommand(path = path, help = True)
 
 
 @pytest.mark.parametrize(("argv", "kind", "word", "at", "fix"), [
@@ -575,7 +575,7 @@ def test_round_trips(seed: int) -> None:
     for _ in range(25):
         argv, path, positionals, flags = _valid_line(rng)
         scanned = scan_app(SPEC, argv)
-        assert (scanned.command_sequence, scanned.positionals, scanned.flags) == (path, positionals, flags), argv
+        assert (scanned.path, scanned.positionals, scanned.flags) == (path, positionals, flags), argv
 
 
 @pytest.mark.parametrize("seed", range(30))
@@ -592,7 +592,7 @@ def test_random_lines_are_read_one_way_or_refused(seed: int) -> None:
                 argv = tuple(argv),
                 program = PROGRAM,
                 target = App,
-                rescan = lambda words: SPEC.node(scan_app(SPEC, words).command_sequence),
+                rescan = lambda words: SPEC.node(scan_app(SPEC, words).path),
                 )
             line = usage_problem_line(problem, ctx)
             assert line.text and problem.kind not in line.text, (argv, line)

@@ -122,14 +122,14 @@ def _flags_by_owner(spec: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple
     app_class, inner = spec.layers[0].cls, spec.layers[-1].cls
     #* A method's own flags are its parameters; a plugin command's class is its own too (its inputs are __call__'s).
     own_class = inner if isinstance(spec, GroupSpec) or is_plugin_command(inner) else None
-    own = tuple(flag for flag in spec.flags if flag.of_class is None or flag.of_class is own_class)
+    own = tuple(flag for flag in spec.flags if flag.layer_class is None or flag.layer_class is own_class)
     groups: list[tuple[str, tuple[Flag, ...]]] = []
     for layer in reversed(spec.layers):
         if layer.cls is own_class:
             continue
         #* By the words the user types to reach it (`ship flags` for name = "ship", `deploy canary flags` for a group in
         #* deploy), never a Python name: the layer at place i is reached by the path's first i words.
-        words = " ".join(spec.command_sequence[:spec.layers.index(layer)])
+        words = " ".join(spec.path[:spec.layers.index(layer)])
         heading = "Global flags" if layer.cls is app_class else f"{words} flags"
         groups.append((heading, layer.flags))
     return own, groups
@@ -141,7 +141,7 @@ def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
         return ()
     plugins = spec.plugins if isinstance(spec, AppSpec) else {}
     found: list[HelpRow] = []
-    for name, entry in spec.commands.items():
+    for name, entry in spec.children.items():
         if not show_hidden and not word_is_displayed(entry):
             continue
         found.append(HelpRow(
@@ -169,7 +169,7 @@ def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
                 broken = plugin.reason,
                 hidden = plugin.hidden,
                 )
-            for plugin in spec.broken
+            for plugin in spec.disabled_plugins
             if show_hidden or not plugin.hidden
             )
     return tuple(found)
@@ -187,7 +187,7 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
         every_flag (bool): List every flag, or the required ones and `[flags]`.
         aliases (Aliases): The names its `Annotated` types go by (`named_aliases`).
     """
-    words = [program, *spec.command_sequence]
+    words = [program, *spec.path]
     if not isinstance(spec, CommandSpec):
         words.append("<command>")
     for positional in spec.positionals:

@@ -54,7 +54,7 @@ def test_a_class_with_no_generic_goes_where_it_is_listed() -> None:
     class Bare(CommandGroup):
         def go(self) -> None: ...
 
-    assert list(build_app_spec(app_with(App, [Bare])).commands)[-1] == "bare"
+    assert list(build_app_spec(app_with(App, [Bare])).children)[-1] == "bare"
 
 
 def test_protocol_itself_is_no_parent() -> None:
@@ -77,8 +77,8 @@ def test_a_parent_the_app_fits() -> None:
     class Plain(CommandGroup[Like]):                # a plain Protocol: its members are read, no isinstance
         def go(self) -> None: ...
 
-    assert list(build_app_spec(app_with(App, [Status, Fits, Plain])).commands) == ["version", "status", "fits", "plain"]
-    assert "deploy" in build_app_spec(app_with(Sub, [Deploy])).commands               # an app derived from the parent
+    assert list(build_app_spec(app_with(App, [Status, Fits, Plain])).children) == ["version", "status", "fits", "plain"]
+    assert "deploy" in build_app_spec(app_with(Sub, [Deploy])).children               # an app derived from the parent
 
 
 def test_a_clash_along_a_path_names_both_owners() -> None:
@@ -101,7 +101,7 @@ def test_a_clash_along_a_path_names_both_owners() -> None:
 
 
 def test_siblings_may_share_a_flag() -> None:
-    assert list(build_app_spec(app_with(App, [Status, Clean])).commands) == ["version", "status", "clean"]
+    assert list(build_app_spec(app_with(App, [Status, Clean])).children) == ["version", "status", "clean"]
 
 
 def test_a_flag_spelled_with_a_dash_clashes_too() -> None:

@@ -56,7 +56,7 @@ class ScannedCommand:
     What a command line typed, every value still as text.
 
     Args:
-        command_sequence (tuple[str, ...]): The words that reach the command; empty for a function app.
+        path (tuple[str, ...]): The words that reach the command; empty for a function app.
         positionals (tuple[str, ...]): The words typed by place, in order (a variadic one's included).
         flags (dict[str, FlagText]): The flags typed, by Python name: `True` for a switch, the text for a value, the
             texts in order for a list, the pairs in order for a dict.
@@ -72,7 +72,7 @@ class ScannedCommand:
         flag_forms (dict[str, list[str]]): How each flag, or positional typed by name, was typed (`-t`, `--times`), once
             per time, in the order typed: a message names what the user wrote. Left out of equality.
     """
-    command_sequence: tuple[str, ...]
+    path: tuple[str, ...]
     positionals: tuple[str, ...] = ()
     flags: dict[str, FlagText] = field(default_factory = dict[str, FlagText])
     help: bool = False

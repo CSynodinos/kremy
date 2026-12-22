@@ -22,16 +22,16 @@ class Build(CommandGroup[App], name = "make"):
 
 def test_the_tree() -> None:
     spec = build_app_spec(app_with(App, [Deploy, Status, Clean, Build]))
-    assert list(spec.commands) == ["version", "deploy", "status", "clean", "make"]
-    assert spec.private == frozenset({"_helper"})
+    assert list(spec.children) == ["version", "deploy", "status", "clean", "make"]
+    assert spec.private_methods == frozenset({"_helper"})
     assert spec.doc == "Deploy and watch."
     assert [flag.form for flag in spec.flags] == ["--verbose"]
-    deploy = spec.commands["deploy"]
+    deploy = spec.children["deploy"]
     assert isinstance(deploy, GroupSpec)
-    assert (deploy.command_sequence, list(deploy.commands), deploy.private) == (
+    assert (deploy.path, list(deploy.children), deploy.private_methods) == (
         ("deploy",), ["run", "rollback"], frozenset({"_notify"}),
         )
-    assert [(flag.form, flag.owner, flag.default) for flag in deploy.flags] == [
+    assert [(flag.form, flag.declared_by, flag.default) for flag in deploy.flags] == [
         ("--region", "Deploy", "eu"), ("--token", "Deploy", REQUIRED), ("--verbose", "App", False),
         ]
 
@@ -41,8 +41,8 @@ def test_a_command_holds_every_flag_of_its_path_its_own_first() -> None:
     spec = build_app_spec(app)
     run = spec.node(("deploy", "run"))
     assert isinstance(run, CommandSpec)
-    assert run.command_sequence == ("deploy", "run")
-    assert [(flag.form, flag.owner, flag.of_class) for flag in run.flags] == [
+    assert run.path == ("deploy", "run")
+    assert [(flag.form, flag.declared_by, flag.layer_class) for flag in run.flags] == [
         ("--dry-run", "Deploy.run", None), ("--region", "Deploy", Deploy), ("--token", "Deploy", Deploy),
         ("--verbose", "App", app),
         ]
@@ -59,10 +59,10 @@ def test_names_by_the_flags_rules() -> None:
         def x(self) -> None: ...
 
     spec = build_app_spec(app_with(App, [Deployall, DeployAll]))
-    assert list(spec.commands) == ["version", "deployall", "ship-it"]
-    group = spec.commands["deployall"]
+    assert list(spec.children) == ["version", "deployall", "ship-it"]
+    group = spec.children["deployall"]
     assert isinstance(group, GroupSpec)
-    assert list(group.commands) == ["deploy-all", "import"]
+    assert list(group.children) == ["deploy-all", "import"]
 
 
 def test_the_doc_is_the_class_own_never_dataclass_s() -> None:
@@ -71,11 +71,11 @@ def test_the_doc_is_the_class_own_never_dataclass_s() -> None:
 
         def go(self) -> None: ...
 
-    assert build_app_spec(app_with(App, [Plain])).commands["plain"].doc == ""
+    assert build_app_spec(app_with(App, [Plain])).children["plain"].doc == ""
 
 
 def test_main_without_a_list() -> None:
-    assert list(build_app_spec(App).commands) == ["version"]
+    assert list(build_app_spec(App).children) == ["version"]
 
 
 def test_an_item_refused() -> None:
@@ -118,7 +118,7 @@ def test_a_factory_is_called_once_with_the_app_class_existing() -> None:
 
     spec = build_app_spec(app_with(App, [make_deploy, Build]))
     assert calls == [App]
-    assert list(spec.commands) == ["version", "deploy", "make"]
+    assert list(spec.children) == ["version", "deploy", "make"]
 
 
 def test_a_factory_s_class_is_checked_as_any() -> None:
@@ -211,5 +211,5 @@ def test_an_app_s_groups_are_inherited_unless_it_lists_its_own() -> None:
     class Own(Base, groups = [Watch]):
         pass
 
-    assert list(build_app_spec(Same).commands) == ["check", "ship"]
-    assert list(build_app_spec(Own).commands) == ["check", "watch"]
+    assert list(build_app_spec(Same).children) == ["check", "ship"]
+    assert list(build_app_spec(Own).children) == ["check", "watch"]

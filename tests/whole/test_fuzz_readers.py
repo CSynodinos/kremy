@@ -92,11 +92,11 @@ def check_read_alike(app: AppSpec | CommandSpec, argv: list[str]) -> bool:
         return False
     if isinstance(app, AppSpec):
         end = argv.index("--") if "--" in argv else len(argv)
-        assert help_path(app, argv[:end]) == scanned.command_sequence, argv
+        assert help_path(app, argv[:end]) == scanned.path, argv
     walk = _walk(app, argv)
     assert walk is not None, argv
     assert (tuple(walk.path), walk.placed, walk.waiting) == (
-        scanned.command_sequence, len(scanned.positionals), None,
+        scanned.path, len(scanned.positionals), None,
         ), argv
     assert set(walk.typed) == _forms(walk.node, scanned), argv
     return True

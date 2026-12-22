@@ -190,7 +190,7 @@ def test_a_plugin_command_s_public_staticmethod_is_refused() -> None:
         def go(self) -> None: ...
 
     spec = build_app_spec(Host, plugins = [Plugin(name = "odd", distribution = "odd", loaded = Odd)])
-    assert [plugin.reason for plugin in spec.broken] == [
+    assert [plugin.reason for plugin in spec.disabled_plugins] == [
         "Odd.helper is a public method, and a PluginCommand is one command, its __call__. Make it private (_helper), "
         "or make Odd a PluginGroup",
         ]

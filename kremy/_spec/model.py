@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 __all__ = [
     "AppSpec",
-    "BrokenPlugin",
+    "DisabledPlugin",
     "CommandSpec",
     "DEEPEST",
     "every_command",
@@ -87,8 +87,8 @@ class Positional:
         default (object): Its default, or `REQUIRED`.
         variadic (bool): `*args`: as many words as are given, none included.
         doc (str): Its entry in the docstring's `Args:`, or empty.
-        by_name (bool): Passed by name, not by place: a switch made of a plain parameter before it holds its place
-            (`def f(name, loud: bool = False, times = 1)`).
+        passed_by_keyword (bool): Passed by name, not by place: a switch made of a plain parameter before it holds its
+            place (`def f(name, loud: bool = False, times = 1)`).
         form (str): How it is typed by name (`--name`); empty when it is typed by place only.
         short (str): Its short name's letter (`n` for `-n`), or empty.
     """
@@ -97,7 +97,7 @@ class Positional:
     default: object
     variadic: bool = False
     doc: str = ""
-    by_name: bool = False
+    passed_by_keyword: bool = False
     form: str = ""
     short: str = ""
 
@@ -114,9 +114,9 @@ class Flag:
         kind (FlagKind): `switch`, `count` (a switch typed up to three times in one word, as `-vvv`), `value`, `list`
             or `dict`.
         default (object): Its default, or `REQUIRED`.
-        owner (str): Who declares it, for the messages (`greet`, `Deploy.run`, `App`).
+        declared_by (str): Who declares it, for the messages (`greet`, `Deploy.run`, `App`).
         doc (str): Its doc, or empty.
-        of_class (type | None): The class whose attribute it is (its value goes to that object); `None` for a
+        layer_class (type | None): The class whose attribute it is (its value goes to that object); `None` for a
             parameter of the command.
         short (str): Its short name's letter (`v` for `-v`), or empty.
         hidden (bool): Typed and checked as any flag, but never listed or suggested (`hide_flags`).
@@ -126,9 +126,9 @@ class Flag:
     annotation: object
     kind: FlagKind
     default: object
-    owner: str
+    declared_by: str
     doc: str = ""
-    of_class: type | None = None
+    layer_class: type | None = None
     short: str = ""
     hidden: bool = False
 
@@ -141,12 +141,12 @@ class LayerSpec:
     Args:
         cls (type): The class; kremy makes its object when a command under it runs.
         flags (tuple[Flag, ...]): Its flags, in the order declared.
-        check (Callable[..., object]): A stand-in whose signature is the class's flags, keyword-only, with their
-            defaults: what `validate_record` checks the values typed for the class against.
+        signature_stand_in (Callable[..., object]): A stand-in whose signature is the class's flags, keyword-only, with
+            their defaults: what `validate_record` checks the values typed for the class against.
     """
     cls: type
     flags: tuple[Flag, ...]
-    check: Callable[..., object]
+    signature_stand_in: Callable[..., object]
 
 
 @dataclass(frozen = True, slots = True)
@@ -155,7 +155,7 @@ class CommandSpec:
     A command: the words that reach it, what it calls, its positionals, flags and docstring.
 
     Args:
-        command_sequence (tuple[str, ...]): The words that reach it (`("deploy", "run")`); empty for a function app.
+        path (tuple[str, ...]): The words that reach it (`("deploy", "run")`); empty for a function app.
         target (Callable[..., object]): What is called with the values typed.
         positionals (tuple[Positional, ...]): In the order they are typed; a variadic one is last.
         flags (tuple[Flag, ...]): Its own flags, then for a class app those of each class along its path, the
@@ -167,7 +167,7 @@ class CommandSpec:
         static (bool): A `staticmethod` of the app or a group: called without the object (the objects along its
             path are still made and entered).
     """
-    command_sequence: tuple[str, ...]
+    path: tuple[str, ...]
     target: Callable[..., object]
     positionals: tuple[Positional, ...]
     flags: tuple[Flag, ...]
@@ -183,24 +183,24 @@ class GroupSpec:
     A group of a class app (`mycli deploy`): its flags and its commands. A line that stops here needs a command.
 
     Args:
-        command_sequence (tuple[str, ...]): The words that reach it, as typed (`("deploy",)`, `("deploy", "canary")`).
+        path (tuple[str, ...]): The words that reach it, as typed (`("deploy",)`, `("deploy", "canary")`).
         target (type): The group's class.
         flags (tuple[Flag, ...]): Its own flags, then those of each group above it, the innermost first, then the
             app's.
-        commands (dict[str, CommandSpec | GroupSpec]): Its commands and the groups in it, by name: its methods, then
+        children (dict[str, CommandSpec | GroupSpec]): Its commands and the groups in it, by name: its methods, then
             its `groups = [...]`, in the order declared.
-        private (frozenset[str]): Its private methods' names, refused by name when typed.
+        private_methods (frozenset[str]): Its private methods' names, refused by name when typed.
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): The app's layer, each group's above it, then its own.
         plugin (str): The distribution it came from, for a plugin; empty otherwise.
         positionals (tuple[Positional, ...]): None: a group takes none.
         hidden (bool): Typed as any group, but never listed or suggested, nor its commands (`hide`).
     """
-    command_sequence: tuple[str, ...]
+    path: tuple[str, ...]
     target: type
     flags: tuple[Flag, ...]
-    commands: dict[str, "CommandSpec | GroupSpec"]
-    private: frozenset[str] = frozenset()
+    children: dict[str, "CommandSpec | GroupSpec"]
+    private_methods: frozenset[str] = frozenset()
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
     plugin: str = ""
@@ -209,7 +209,7 @@ class GroupSpec:
 
 
 @dataclass(frozen = True, slots = True)
-class BrokenPlugin:
+class DisabledPlugin:
     """
     A plugin the app can't use: disabled whole, with why.
 
@@ -244,29 +244,29 @@ class AppSpec:
     Args:
         target (type): The app's class.
         flags (tuple[Flag, ...]): Its global flags.
-        commands (dict[str, CommandSpec | GroupSpec]): Its methods, then the groups it lists
+        children (dict[str, CommandSpec | GroupSpec]): Its methods, then the groups it lists
             (`groups = [...]`), then the plugins, by name.
-        private (frozenset[str]): Its private methods' names.
+        private_methods (frozenset[str]): Its private methods' names.
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): Its own layer.
         plugins (dict[str, str]): The distribution of each command or group that is a plugin, by name (its entry
             point's name when the distribution is unknown).
         plugin_versions (dict[str, str]): What `--version` prints on a plugin's path (`mycli-cache 0.4.1`), by its
             command's name; only for a plugin whose distribution has a version.
-        broken (tuple[BrokenPlugin, ...]): The plugins that were disabled, each with its reason.
-        command_sequence (tuple[str, ...]): Empty: no word reaches the app.
+        disabled_plugins (tuple[DisabledPlugin, ...]): The plugins that were disabled, each with its reason.
+        path (tuple[str, ...]): Empty: no word reaches the app.
         positionals (tuple[Positional, ...]): None.
     """
     target: type
     flags: tuple[Flag, ...]
-    commands: dict[str, CommandSpec | GroupSpec]
-    private: frozenset[str] = frozenset()
+    children: dict[str, CommandSpec | GroupSpec]
+    private_methods: frozenset[str] = frozenset()
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
     plugins: dict[str, str] = field(default_factory = dict[str, str])
     plugin_versions: dict[str, str] = field(default_factory = dict[str, str])
-    broken: tuple[BrokenPlugin, ...] = ()
-    command_sequence: tuple[str, ...] = ()
+    disabled_plugins: tuple[DisabledPlugin, ...] = ()
+    path: tuple[str, ...] = ()
     positionals: tuple[Positional, ...] = ()
 
     def node(self, path: tuple[str, ...]) -> "AppSpec | GroupSpec | CommandSpec":
@@ -274,7 +274,7 @@ class AppSpec:
         found: AppSpec | GroupSpec | CommandSpec = self
         for name in path:
             assert not isinstance(found, CommandSpec), "a path ends at a command"
-            found = found.commands[name]
+            found = found.children[name]
         return found
 
 
@@ -289,5 +289,5 @@ def every_command(commands: dict[str, CommandSpec | GroupSpec]) -> list[CommandS
     """
     found: list[CommandSpec] = []
     for entry in commands.values():
-        found.extend(every_command(entry.commands) if isinstance(entry, GroupSpec) else (entry,))
+        found.extend(every_command(entry.children) if isinstance(entry, GroupSpec) else (entry,))
     return found

@@ -219,7 +219,7 @@ def brackets_are_read(spec: CommandSpec, name: str, text: str) -> bool:
         name (str): The positional's name.
         text (str): The word (`[1,2]`).
     """
-    brackets = _split_brackets(spec, ScannedCommand(command_sequence = (), named_positionals = {name: text}))
+    brackets = _split_brackets(spec, ScannedCommand(path = (), named_positionals = {name: text}))
     if brackets.problems:
         return False
     annotation = next(positional.annotation for positional in spec.positionals if positional.name == name)
@@ -294,7 +294,7 @@ def check_layer_defaults(layer: LayerSpec) -> None:
         KremyDefinitionError: A default its annotation refuses, about the class.
     """
     try:
-        _validation_layer(layer, ScannedCommand(command_sequence = ()))
+        _validation_layer(layer, ScannedCommand(path = ()))
     except InvalidDataError as error:
         default = next((problem for problem in _problems_of(error) if problem.get("type") == "default"), None)
         if default is not None:
@@ -327,7 +327,7 @@ def _validation_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, An
         name: _copied(text) for name, text in scanned.flags.items() if name in names
         }
     _, kwargs = _DeepLaxValidator.validate_record({
-        "object_name": layer.check,
+        "object_name": layer.signature_stand_in,
         "record": {flag.name: _checked_against(flag) for flag in layer.flags},
         "kwargs": typed,
         })
@@ -445,7 +445,7 @@ def _record_spec(
             value = []
         #* After a switch made of a plain parameter (it holds the place), or after a default left, by name. One before
         #* / is never left out with another after it: by place only, it is filled first.
-        by_place = by_place and not positional.by_name
+        by_place = by_place and not positional.passed_by_keyword
         if by_place:
             args.append(value)
         else:
@@ -537,7 +537,7 @@ def _quotes(reason: str, typed: str) -> bool:
 
 def _own_flags(spec: CommandSpec) -> tuple[Flag, ...]:
     """The command's own flags: its keyword-only parameters (and plain switches), never a class's attribute."""
-    return tuple(flag for flag in spec.flags if flag.of_class is None)
+    return tuple(flag for flag in spec.flags if flag.layer_class is None)
 
 
 def _parameter_order(spec: CommandSpec) -> dict[str, int]:

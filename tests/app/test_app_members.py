@@ -96,7 +96,8 @@ def test_private_helpers_and_nested_classes_that_are_no_command_are_welcome() ->
         def _url(self) -> str:
             return ""
 
-    assert list(build_app_spec(app_with(App, [Helpers])).commands["helpers"].commands) == ["go"]     # type: ignore[union-attr]
+    helpers = build_app_spec(app_with(App, [Helpers])).children["helpers"]
+    assert list(helpers.children) == ["go"]             # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(("annotations", "values", "message"), [
@@ -170,10 +171,10 @@ class Save(_Retries, CommandGroup[Mixed]):
 
 def test_a_mixin_s_methods_and_flags(capsys: pytest.CaptureFixture[str]) -> None:
     spec = build_app_spec(app_with(Mixed, [Ship, Save]))
-    ship = spec.commands["ship"]
+    ship = spec.children["ship"]
     assert isinstance(ship, GroupSpec)
-    assert (list(spec.commands), list(ship.commands)) == (["check", "ping", "ship", "save"], ["check", "run"])
-    assert [(flag.name, flag.doc) for flag in ship.commands["run"].flags] == [("retries", "How often to retry.")]
+    assert (list(spec.children), list(ship.children)) == (["check", "ping", "ship", "save"], ["check", "run"])
+    assert [(flag.name, flag.doc) for flag in ship.children["run"].flags] == [("retries", "How often to retry.")]
     cli = Main(app_with(Mixed, [Ship, Save]))
     for argv, out in ((["check"], "Mixed healthy"), (["ship", "check"], "Ship healthy"),
                       (["ship", "run", "--retries", "2"], "ship in 3"), (["save", "now"], "save in 1")):

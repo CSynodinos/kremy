@@ -79,7 +79,7 @@ def read_command_words(
     help_boundary = words.index("--") if "--" in words else len(words)
     if asked := help_asked(words[:help_boundary]):
         return ScannedCommand(
-            command_sequence = spec.command_sequence,
+            path = spec.path,
             help = True,
             help_all = asked == HELP_ALL,
             ), []
@@ -182,7 +182,7 @@ def read_command_words(
     #* Which positional each word by place filled, recorded where they are filled.
     open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in named_positionals]
     return ScannedCommand(
-        command_sequence = spec.command_sequence,
+        path = spec.path,
         positionals = tuple(positionals),
         flags = flags,
         named_positionals = named_positionals,

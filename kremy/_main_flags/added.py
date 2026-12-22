@@ -27,13 +27,13 @@ def with_kremy_flag(spec: CommandSpec | AppSpec, make_flag: Callable[[type | Non
             return replace(
                 node,
                 flags = (*node.flags, flag),
-                commands = {key: with_flag(found) for key, found in node.commands.items()},
+                children = {key: with_flag(found) for key, found in node.children.items()},
                 layers = _in_app_layer(node.layers, flag),
                 )
         return replace(node, flags = (*node.flags, flag), layers = _in_app_layer(node.layers, flag))
 
-    commands = {name: with_flag(node) for name, node in spec.commands.items()}
-    return replace(spec, flags = (*spec.flags, flag), commands = commands, layers = _in_app_layer(spec.layers, flag))
+    commands = {name: with_flag(node) for name, node in spec.children.items()}
+    return replace(spec, flags = (*spec.flags, flag), children = commands, layers = _in_app_layer(spec.layers, flag))
 
 
 def _in_app_layer(layers: tuple[LayerSpec, ...], flag: Flag) -> tuple[LayerSpec, ...]:

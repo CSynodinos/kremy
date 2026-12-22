@@ -79,9 +79,9 @@ def _log_flag(of_class: type | None) -> Flag:
         annotation = File,
         kind = "value",
         default = None,
-        owner = "kremy",
+        declared_by = "kremy",
         doc = _FLAG_DOC,
-        of_class = of_class,
+        layer_class = of_class,
         )
 
 
@@ -102,7 +102,7 @@ def check_log_free(spec: CommandSpec | AppSpec) -> None:
         _check_entries(spec.flags, spec.positionals, function_label(spec.target))
         return
     check_flags_log_free(spec.flags, spec.target.__name__)
-    for name, node in spec.commands.items():
+    for name, node in spec.children.items():
         if name not in spec.plugins:                    # a plugin's were checked when it was added
             check_node_log_free(node)
     return
@@ -126,7 +126,7 @@ def check_node_log_free(node: CommandSpec | GroupSpec) -> None:
     Raises:
         KremyDefinitionError: Naming it, with the fix.
     """
-    for command in (every_command(node.commands) if isinstance(node, GroupSpec) else (node,)):
+    for command in (every_command(node.children) if isinstance(node, GroupSpec) else (node,)):
         owner = command.layers[-1].cls.__name__
         _check_entries(command.flags, command.positionals, f"{owner}.{command.target.__name__}")
     return
@@ -135,7 +135,7 @@ def check_node_log_free(node: CommandSpec | GroupSpec) -> None:
 def _check_entries(flags: tuple[Flag, ...], positionals: tuple[Positional, ...], owner: str) -> None:
     for entry in (*flags, *positionals):
         if entry.form == "--log" or entry.name == "log":
-            shown = entry.owner if isinstance(entry, Flag) and entry.owner else owner
+            shown = entry.declared_by if isinstance(entry, Flag) and entry.declared_by else owner
             raise KremyDefinitionError(
                 f"{shown}: {entry.name} would be typed --log, which kremy keeps for the log (Main(..., log = True)). "
                 "Rename it, or leave the log off"

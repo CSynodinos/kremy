@@ -296,7 +296,7 @@ def test_a_plain_mixin_s_class_variable_private_state_and_needs_are_welcome() ->
 
 def _plugin_reason(loaded: object) -> str:
     spec = build_app_spec(Base, plugins = [Plugin(name = "x", distribution = "", loaded = loaded)])
-    return spec.broken[0].reason
+    return spec.disabled_plugins[0].reason
 
 
 def test_an_attribute_of_a_plugin_command_s_plain_mixin() -> None:
@@ -360,7 +360,7 @@ def test_no_message_shows_an_object_s_address() -> None:
     assert refused(Handle) == (
         "Handle.x has no annotation, and a flag must say its type: x: object = ... (or _x, if it is no flag)"
         )
-    assert list(build_app_spec(CachedHelper).commands) == ["go"]
+    assert list(build_app_spec(CachedHelper).children) == ["go"]
 
 
 class NoType1(Base):

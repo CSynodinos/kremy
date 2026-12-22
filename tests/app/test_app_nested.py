@@ -453,7 +453,7 @@ def test_a_group_of_groups_needs_no_method_but_an_empty_one_is_refused() -> None
     assert _refused(Shop, [Empty]) == (
         "Empty has no commands: a group holds at least one (a public method, or a group in groups = [...])"
         )
-    assert list(build_app_spec(app_with(Shop, [Db])).commands) == ["status", "db"]
+    assert list(build_app_spec(app_with(Shop, [Db])).children) == ["status", "db"]
 
 
 def test_a_class_defined_inside_a_group_is_refused_with_where_to_list_it() -> None:
@@ -508,7 +508,7 @@ def test_a_plugin_group_that_lists_groups_is_refused_where_it_is_written() -> No
 def test_a_command_group_from_an_entry_point_is_disabled() -> None:
     found = Plugin(name = "deploy", distribution = "shop_deploy", loaded = Deploy)
     spec = build_app_spec(app_with(Shop, [Db]), plugins = [found])
-    assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [(
+    assert [(plugin.name, plugin.reason) for plugin in spec.disabled_plugins] == [(
         "deploy",
         "Deploy is a CommandGroup, and a plugin is a PluginGroup or a PluginCommand: derive it from PluginGroup "
         "(class Deploy(PluginGroup))",
@@ -641,7 +641,8 @@ def test_a_subclass_of_a_group_holds_what_the_group_holds() -> None:
     class Sub(Base):
         pass
 
-    assert list(build_app_spec(app_with(Shop, [Sub])).node(("sub",)).commands) == ["stop", "twin"]   # type: ignore[union-attr]
+    sub = build_app_spec(app_with(Shop, [Sub])).node(("sub",))
+    assert list(sub.children) == ["stop", "twin"]       # type: ignore[union-attr]
 
 
 class HasUser(Protocol):
@@ -667,7 +668,7 @@ def test_a_plugin_typed_by_the_app_is_added() -> None:
             return f"cleared by {self.kremy.root.user}"
 
     spec = build_app_spec(app_with(Shop, [Db]), plugins = [Plugin(name = "cache", distribution = "shop_cache", loaded = Cache)])
-    assert (list(spec.commands), spec.broken) == (["status", "db", "cache"], ())
+    assert (list(spec.children), spec.disabled_plugins) == (["status", "db", "cache"], ())
 
 
 def test_a_plugin_class_listed_in_a_group_is_refused() -> None:

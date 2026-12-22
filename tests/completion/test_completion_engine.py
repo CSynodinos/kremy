@@ -538,7 +538,7 @@ def _with_plugins() -> AppSpec:
 
 def test_plugins_are_offered_and_a_disabled_one_never() -> None:
     spec = _with_plugins()
-    assert [plugin.typed for plugin in spec.broken] == ["odd-one"]
+    assert [plugin.typed for plugin in spec.disabled_plugins] == ["odd-one"]
     assert complete(spec, [], "", version = True)[-2:] == [
         Candidate("plain", "cache", "The cache."),
         Candidate("plain", "ping", "Answer."),

@@ -17,7 +17,7 @@ def load_plugins(group: str) -> list[Plugin]:
     """
     Every plugin of an entry-point group, loaded, sorted by name (then by distribution): `importlib.metadata` promises
     no order, and when two plugins clash the earlier one wins, so which one that is must not depend on how the
-    environment was built. A plugin that fails to import is returned with its `broken` reason, never raised: the app
+    environment was built. A plugin that fails to import is returned with its `load_error`, never raised: the app
     runs without it.
 
     Args:
@@ -40,8 +40,8 @@ def _distribution_name(entry_point: EntryPoint) -> str:
 
 def _load(entry_point: EntryPoint) -> Plugin:
     """
-    One entry point, loaded; one that fails to import (anything it raises while loading) comes back `broken`, with the
-    reason and the fix.
+    One entry point, loaded; one that fails to import (anything it raises while loading) comes back with its
+    `load_error`, the reason and the fix.
     """
     distribution = _distribution_name(entry_point)
     version = entry_point.dist.version if entry_point.dist is not None else ""
@@ -50,5 +50,5 @@ def _load(entry_point: EntryPoint) -> Plugin:
         loaded = entry_point.load()
     except (Exception, SystemExit) as error:            # a module that ends the program would end the app with it
         reason = f"can't be loaded ({entry_point.value}): {type(error).__name__}: {error}"
-        return replace(plugin, broken = f"{plugin.label} {reason}. Fix it, or uninstall its distribution")
+        return replace(plugin, load_error = f"{plugin.label} {reason}. Fix it, or uninstall its distribution")
     return replace(plugin, loaded = loaded)

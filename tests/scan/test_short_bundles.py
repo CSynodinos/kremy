@@ -359,15 +359,15 @@ def _counting_app() -> AppSpec:
     """The class app with its `quiet` made a counted flag, wherever the spec holds it."""
     app = build_app_spec(app_with(App, [Deploy]))
     commands: dict[str, CommandSpec | GroupSpec] = {}
-    for name, node in app.commands.items():
+    for name, node in app.children.items():
         if isinstance(node, GroupSpec):
-            node = replace(node, commands = {
-                key: replace(command, flags = _counted(command.flags)) for key, command in node.commands.items()
+            node = replace(node, children = {
+                key: replace(command, flags = _counted(command.flags)) for key, command in node.children.items()
                 })
         else:
             node = replace(node, flags = _counted(node.flags))
         commands[name] = node
-    return replace(app, flags = _counted(app.flags), commands = commands)
+    return replace(app, flags = _counted(app.flags), children = commands)
 
 
 @pytest.mark.parametrize("argv", [["-vv", "ping"], ["ping", "-vv"], ["-vv", "deploy", "run"], ["deploy", "run", "-vv"]])

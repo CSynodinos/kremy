@@ -65,7 +65,7 @@ def plugin(loaded: object, name: str = "cache", distribution: str = "mycli_cache
 
 def refused(*found: Plugin, items: list[object] | None = None) -> str:
     """Why the plugin was disabled (the app is built, never refused for a plugin's fault)."""
-    broken = build_app_spec(app_with(App, items or [Deploy]), plugins = found).broken
+    broken = build_app_spec(app_with(App, items or [Deploy]), plugins = found).disabled_plugins
     assert [plugin.name for plugin in broken] == [plugin.name for plugin in found]
     return broken[0].reason
 
@@ -74,11 +74,11 @@ def refused(*found: Plugin, items: list[object] | None = None) -> str:
 
 def test_two_plugins_after_the_app_s_groups() -> None:
     spec = build_app_spec(app_with(App, [Deploy]), plugins = [plugin(Cache), plugin(Notify, "notify", "mycli_notify")])
-    assert list(spec.commands) == ["version", "deploy", "cache", "notify"]
+    assert list(spec.children) == ["version", "deploy", "cache", "notify"]
     assert spec.plugins == {"cache": "mycli_cache", "notify": "mycli_notify"}
-    cache = spec.commands["cache"]
+    cache = spec.children["cache"]
     assert isinstance(cache, GroupSpec)
-    assert (list(cache.commands), cache.plugin) == (["clear", "stats"], "mycli_cache")
+    assert (list(cache.children), cache.plugin) == (["clear", "stats"], "mycli_cache")
 
 
 def test_a_factory_plugin_is_called_once() -> None:
@@ -88,7 +88,7 @@ def test_a_factory_plugin_is_called_once() -> None:
         calls.append(1)
         return Cache
 
-    assert "cache" in build_app_spec(App, plugins = [plugin(make)]).commands
+    assert "cache" in build_app_spec(App, plugins = [plugin(make)]).children
     assert calls == [1]
 
 
@@ -236,13 +236,13 @@ def test_a_plugin_that_fails_to_import(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(plugins_module, "entry_points", lambda *, group: [Broken()])
     (found,) = load_plugins("mycli.plugins")
-    assert (found.name, found.loaded, found.broken) == (
+    assert (found.name, found.loaded, found.load_error) == (
         "cache",
         None,
         'plugin "cache" (mycli_cache 0.3.1) can\'t be loaded (mycli_cache.cli:Cache): ModuleNotFoundError: No module named '
         "'redis'. Fix it, or uninstall its distribution",
         )
-    assert build_app_spec(App, plugins = [found]).broken[0].reason == (
+    assert build_app_spec(App, plugins = [found]).disabled_plugins[0].reason == (
         "it can't be loaded (mycli_cache.cli:Cache): ModuleNotFoundError: No module named 'redis'. Fix it, or "
         "uninstall its distribution"
         )
@@ -256,7 +256,7 @@ def test_a_plugin_that_ends_the_program_as_it_is_imported(monkeypatch: pytest.Mo
             raise SystemExit("needs redis")
 
     monkeypatch.setattr(plugins_module, "entry_points", lambda *, group: [Leaving()])
-    assert build_app_spec(App, plugins = load_plugins("mycli.plugins")).broken[0].reason == (
+    assert build_app_spec(App, plugins = load_plugins("mycli.plugins")).disabled_plugins[0].reason == (
         "it can't be loaded (mycli_cache.cli:Cache): SystemExit: needs redis. Fix it, or uninstall its distribution"
         )
 
@@ -287,7 +287,7 @@ def test_an_app_that_names_none_reads_no_entry_point(monkeypatch: pytest.MonkeyP
         raise AssertionError("read")
 
     monkeypatch.setattr(plugins_module, "entry_points", entry_points)
-    assert "version" in build_app_spec(App).commands
+    assert "version" in build_app_spec(App).children
 
 
 def test_the_plugins_found_are_added_after_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -302,7 +302,7 @@ def test_the_plugins_found_are_added_after_the_list(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(plugins_module, "load_plugins", load)
     spec = build_app_spec(app_with(Named, [Deploy]))
-    assert (asked, list(spec.commands), spec.plugins) == (
+    assert (asked, list(spec.children), spec.plugins) == (
         ["mycli.plugins"], ["version", "deploy", "cache"], {"cache": "mycli_cache"},
         )
 
@@ -325,8 +325,8 @@ def test_a_disabled_plugin_is_named_with_its_version() -> None:
     spec = build_app_spec(
         App, plugins = [Plugin(name = "cache", distribution = "mycli_cache", loaded = 3, version = "0.3.1")],
         )
-    assert spec.broken[0].label == 'plugin "cache" (mycli_cache 0.3.1)'
-    assert spec.broken[0].distribution == "mycli_cache"
+    assert spec.disabled_plugins[0].label == 'plugin "cache" (mycli_cache 0.3.1)'
+    assert spec.disabled_plugins[0].distribution == "mycli_cache"
 
 
 # ── a refusal points at the class it is about ─────────────────────────────────────────────────
@@ -454,8 +454,8 @@ def test_a_broken_plugin_is_red_on_a_terminal() -> None:
 
 def test_a_second_plugin_with_a_taken_name_is_disabled_not_the_first() -> None:
     spec = build_app_spec(App, plugins = [plugin(Cache, "cache", "a"), plugin(Cache, "cache2", "b")])
-    assert list(spec.commands) == ["version", "cache"]
-    assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [(
+    assert list(spec.children) == ["version", "cache"]
+    assert [(plugin.name, plugin.reason) for plugin in spec.disabled_plugins] == [(
         "cache2",
         'App: the command cache is both plugin "cache" (a) and plugin "cache2" (b). Rename one of them (a group '
         "takes name = ...)",

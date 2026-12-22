@@ -50,7 +50,7 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
         argv (list[str]): The words after the program's name.
 
     Returns:
-        ScannedCommand: Its `command_sequence` the path read (to a command, or as far as it went for help).
+        ScannedCommand: Its `path` the one read (to a command, or as far as it went for help).
 
     Raises:
         UsageProblem: The line's first problem, every other one in its `also`.
@@ -61,7 +61,7 @@ def scan_app(app: AppSpec, argv: list[str]) -> ScannedCommand:
         return version
     if asked := help_asked(words[:end]):
         return ScannedCommand(
-            command_sequence = help_path(app, words[:end]),
+            path = help_path(app, words[:end]),
             help = True,
             help_all = asked == HELP_ALL,
             )
@@ -135,7 +135,7 @@ def _ask_plugin_version(app: AppSpec, words: list[str]) -> ScannedCommand | None
         return None
     if asked != VERSION:
         raise UsageProblem("help_value", asked, app, fix = VERSION, at = words.index(asked))
-    return ScannedCommand(command_sequence = help_path(app, words), version = app.plugin_versions[plugin])
+    return ScannedCommand(path = help_path(app, words), version = app.plugin_versions[plugin])
 
 
 def _read_flags_before_path(
@@ -209,7 +209,7 @@ def _read_path(
                 kind = "missing_command",
                 word = "",
                 spec = node,
-                fix = f"<{'|'.join(get_displayed_entries(node.commands))}>",
+                fix = f"<{'|'.join(get_displayed_entries(node.children))}>",
                 at = index,
                 ))
             raise first_with_rest(problems)
@@ -224,15 +224,15 @@ def _read_path(
                 problems = problems,
                 )
             continue
-        found = node.commands.get(command_key(word))
+        found = node.children.get(command_key(word))
         if found is None:
-            if word in node.private:
+            if word in node.private_methods:
                 problems.append(UsageProblem("private_command", word, node, at = index))
                 raise first_with_rest(problems)
             if (broken := broken_plugin(node, word)) is not None:
                 problems.append(UsageProblem("broken_plugin", word, node, fix = broken, at = index))
                 raise first_with_rest(problems)
-            close = closest_name(command_key(word), get_displayed_entries(node.commands))
+            close = closest_name(command_key(word), get_displayed_entries(node.children))
             problems.append(UsageProblem(
                 kind = "unknown_command",
                 word = word,
@@ -242,7 +242,7 @@ def _read_path(
                 ))
             if not close:
                 raise first_with_rest(problems)
-            found = node.commands[close]
+            found = node.children[close]
         index += 1
         if isinstance(found, CommandSpec):
             return found, index

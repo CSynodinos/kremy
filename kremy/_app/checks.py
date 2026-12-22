@@ -192,14 +192,14 @@ def check_unique_along_path(spec: CommandSpec, *, plugin_labels: dict[type, str]
             by Deploy`).
     """
     def owner_of(flag: Flag) -> str:
-        if flag.of_class is not None and flag.of_class in plugin_labels:
-            return plugin_labels[flag.of_class]
-        return flag.owner
+        if flag.layer_class is not None and flag.layer_class in plugin_labels:
+            return plugin_labels[flag.layer_class]
+        return flag.declared_by
 
     own_label = function_label(inspect.unwrap(spec.target))
     entries: list[tuple[str, str]] = [
         *((typed, owner_of(flag)) for layer in spec.layers for flag in layer.flags for typed in forms_of(flag)),
-        *((typed, flag.owner) for flag in spec.flags if flag.of_class is None for typed in forms_of(flag)),
+        *((typed, flag.declared_by) for flag in spec.flags if flag.layer_class is None for typed in forms_of(flag)),
         *((typed, own_label) for positional in spec.positionals for typed in forms_of(positional)),
         ]
 

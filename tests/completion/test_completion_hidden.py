@@ -128,7 +128,7 @@ def _currents() -> list[str]:
 
 def test_the_app_is_built_with_everything_hidden_in_it() -> None:
     app = _app()
-    assert (list(app.commands), app.broken) == (["status", "secret", "deploy", "debug", "cache", "ghost"], ())
+    assert (list(app.children), app.disabled_plugins) == (["status", "secret", "deploy", "debug", "cache", "ghost"], ())
 
 
 def test_nothing_hidden_is_offered_anywhere() -> None:

@@ -125,7 +125,7 @@ def _step(walk: _Walk, word: str) -> bool:
     if isinstance(node, CommandSpec):
         walk.placed += 1
         return True
-    found = node.commands.get(command_key(word))
+    found = node.children.get(command_key(word))
     if found is None or not word_is_displayed(found):
         return False                                    # a word that names nothing, or a hidden group or command
     walk.path.append(command_key(word))
@@ -253,7 +253,7 @@ def _commands(walk: _Walk, current: str) -> list[Candidate]:
     prefix = current.replace("_", "-")
     return [
         Candidate("plain", name, _summary(entry.doc))
-        for name, entry in node.commands.items()
+        for name, entry in node.children.items()
         if name.startswith(prefix) and word_is_displayed(entry)
         ]
 

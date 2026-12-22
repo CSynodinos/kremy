@@ -65,8 +65,8 @@ def _shop(monkeypatch: pytest.MonkeyPatch, *loaded: object) -> Runner:
 def _reason(loaded: object) -> str:
     """Why the plugin is disabled."""
     spec = build_app_spec(Shop, plugins = [Plugin(name = "p", distribution = "shop_p", loaded = loaded)])
-    assert len(spec.broken) == 1, spec.broken
-    return spec.broken[0].reason
+    assert len(spec.disabled_plugins) == 1, spec.disabled_plugins
+    return spec.disabled_plugins[0].reason
 
 
 # ── it runs ───────────────────────────────────────────────────────────────────────────────────

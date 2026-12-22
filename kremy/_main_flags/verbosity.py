@@ -98,9 +98,9 @@ def _verbose_flag(of_class: type | None) -> Flag:
         annotation = int,
         kind = "count",
         default = 0,
-        owner = "kremy",
+        declared_by = "kremy",
         doc = _FLAG_DOC,
-        of_class = of_class,
+        layer_class = of_class,
         short = "v",
         )
 
@@ -127,7 +127,7 @@ def check_verbosity_free(spec: CommandSpec | AppSpec) -> None:
         _check_entries(spec.flags, spec.positionals, function_label(spec.target))
         return
     check_flags_verbosity_free(spec.flags, spec.target.__name__)
-    for name, node in spec.commands.items():
+    for name, node in spec.children.items():
         if name not in spec.plugins:                    # a plugin's were checked when it was added
             check_node_verbosity_free(name, node)
     return
@@ -152,10 +152,10 @@ def check_node_verbosity_free(name: str, node: CommandSpec | GroupSpec) -> None:
         KremyDefinitionError: Naming it, with the fix.
     """
     _check_group_names(name, node)
-    for command in (every_command(node.commands) if isinstance(node, GroupSpec) else (node,)):
+    for command in (every_command(node.children) if isinstance(node, GroupSpec) else (node,)):
         #* Named by the class that declares it: a group's command by the group.
         owner = command.layers[-1].cls.__name__
-        if command.command_sequence[-1:] == ("verbose",):
+        if command.path[-1:] == ("verbose",):
             raise KremyDefinitionError(
                 f"{owner}: a command named verbose clashes with --verbose, which kremy keeps for verbosity "
                 "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
@@ -178,14 +178,14 @@ def _check_group_names(name: str, node: CommandSpec | GroupSpec) -> None:
             f"{node.layers[-1].cls.__name__}: a group named verbose clashes with --verbose, which kremy keeps for "
             "verbosity (Main(..., verbosity = True)). Rename it, or leave verbosity off"
             )
-    for key, inner in node.commands.items():
+    for key, inner in node.children.items():
         _check_group_names(key, inner)
     return
 
 
 def _check_entries(flags: tuple[Flag, ...], positionals: tuple[Positional, ...], owner: str) -> None:
     for entry in (*flags, *positionals):
-        shown = entry.owner if isinstance(entry, Flag) and entry.owner else owner
+        shown = entry.declared_by if isinstance(entry, Flag) and entry.declared_by else owner
         short = entry.short
         if entry.form == "--verbose" or entry.name in ("v", "verbose"):
             raise KremyDefinitionError(

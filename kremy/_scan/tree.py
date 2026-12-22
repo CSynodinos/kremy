@@ -61,7 +61,13 @@ def broken_plugin(node: AppSpec | GroupSpec, word: str) -> str | None:
     if not isinstance(node, AppSpec):
         return None
     key = command_key(word)
-    found = next((plugin for plugin in node.broken if key in (command_key(plugin.typed), command_key(plugin.name))), None)
+    found = next(
+        (
+            plugin for plugin in node.disabled_plugins
+            if key in (command_key(plugin.typed), command_key(plugin.name))
+            ),
+        None,
+        )
     if found is None:
         return None
     #* The reason's fix is the plugin author's; the user of the app can update or remove the plugin.
@@ -104,7 +110,7 @@ def entries_at(entries: AppEntries, node: Node, words: list[str], index: int) ->
 
 def _names_a_command(node: Node, words: list[str], index: int) -> bool:
     """Whether the word at `index` names a command or a group of the node."""
-    return not isinstance(node, CommandSpec) and index < len(words) and command_key(words[index]) in node.commands
+    return not isinstance(node, CommandSpec) and index < len(words) and command_key(words[index]) in node.children
 
 
 def _every_node(app: AppSpec, *, displayed: bool = False) -> list[Node]:
@@ -113,14 +119,14 @@ def _every_node(app: AppSpec, *, displayed: bool = False) -> list[Node]:
     what kremy may name: a hidden group or command is left out, and so is everything under a hidden group.
     """
     nodes: list[Node] = [app]
-    pending: list[CommandSpec | GroupSpec] = list(reversed(app.commands.values()))
+    pending: list[CommandSpec | GroupSpec] = list(reversed(app.children.values()))
     while pending:
         node = pending.pop()
         if displayed and not word_is_displayed(node):
             continue
         nodes.append(node)
         if isinstance(node, GroupSpec):
-            pending.extend(reversed(node.commands.values()))
+            pending.extend(reversed(node.children.values()))
     return nodes
 
 
@@ -150,7 +156,7 @@ def owners_of(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
         own = _own_entries(node)
         table = {typed: entry for entry in own for typed in forms_of(entry)}
         if form in table or find_glued_int_flag(word, table) is not None:
-            owners.append(" ".join(node.command_sequence))
+            owners.append(" ".join(node.path))
     return tuple(dict.fromkeys(owners))
 
 
@@ -160,10 +166,10 @@ def _own_entries(node: CommandSpec | GroupSpec) -> list[Flag | Positional]:
     parameters and its positionals typed by name.
     """
     if isinstance(node, GroupSpec):
-        return [flag for flag in node.flags if flag.of_class is node.target]
+        return [flag for flag in node.flags if flag.layer_class is node.target]
     return [
         *(positional for positional in node.positionals if positional.form),
-        *(flag for flag in node.flags if flag.of_class is None),
+        *(flag for flag in node.flags if flag.layer_class is None),
         ]
 
 
@@ -236,9 +242,9 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
             continue
         if isinstance(node, CommandSpec):
             break
-        found = node.commands.get(command_key(word))
+        found = node.children.get(command_key(word))
         if found is None:
-            if word in node.private:
+            if word in node.private_methods:
                 raise UsageProblem("private_command", word, node, at = index - 1)
             if (broken := broken_plugin(node, word)) is not None:
                 raise UsageProblem("broken_plugin", word, node, fix = broken, at = index - 1)
@@ -246,7 +252,7 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
                 kind = "unknown_command",
                 word = word,
                 spec = node,
-                fix = closest_name(command_key(word), get_displayed_entries(node.commands)),
+                fix = closest_name(command_key(word), get_displayed_entries(node.children)),
                 at = index - 1,
                 )
         path.append(command_key(word))

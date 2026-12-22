@@ -257,8 +257,8 @@ def test_a_plugin_s_short_name_clashes_with_the_apps() -> None:
         def site(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
     spec = build_app_spec(Global, plugins = [Plugin(name = "build", distribution = "mycli_build", loaded = Build)])
-    assert list(spec.commands) == ["ping"]
-    assert [(plugin.name, plugin.reason) for plugin in spec.broken] == [
+    assert list(spec.children) == ["ping"]
+    assert [(plugin.name, plugin.reason) for plugin in spec.disabled_plugins] == [
         ("build", '-q is declared by Global and by Build.site. Rename one of them'),
         ]
 

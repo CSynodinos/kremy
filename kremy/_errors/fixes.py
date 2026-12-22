@@ -264,7 +264,7 @@ def _placed_words(ctx: RunContext, spec: CommandSpec) -> list[int]:
             continue
         entry = table.get(split_flag_word(typed)[0])
         position += 2 if entry is not None and not is_switch(entry) and "=" not in typed else 1
-    return placed[len(spec.command_sequence):]
+    return placed[len(spec.path):]
 
 
 def _value_word(ctx: RunContext, spec: CommandSpec, name: str, placed: list[int]) -> tuple[int, str, str] | None:

@@ -162,7 +162,7 @@ def method_command(
     static: bool = False,
     ) -> CommandSpec:
     """A method's command (a staticmethod's, called without the object): its own spec, then the flags along its path."""
-    return _along_path(get_method_spec(method, command_sequence = path, static = static), layers)
+    return _along_path(get_method_spec(method, path = path, static = static), layers)
 
 
 def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...]) -> CommandSpec:
@@ -216,12 +216,12 @@ def build_group_spec(
             f"them{hide_group}"
             )
     return GroupSpec(
-        command_sequence = path,
+        path = path,
         target = cls,
         # The flags of this group: its own, then those of the layers above it.
         flags = (*layer.flags, *(flag for above_layer in reversed(above) for flag in above_layer.flags)),
-        commands = commands,
-        private = private,
+        children = commands,
+        private_methods = private,
         doc = own_doc(cls),
         layers = layers,
         plugin = distribution,
@@ -264,7 +264,7 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
             f"{name}.__call__ is marked @hide, and a PluginCommand is hidden as a whole: put @hide on class {name}"
             )
     hide_and_hide_flags_conflict_check(cls, name, flags_of = call)
-    spec = get_method_spec(call, command_sequence = path)
+    spec = get_method_spec(call, path = path)
     doc = own_doc(cls)
     docs = arg_docs_from_docstring(doc)
     parameters = list(inspect.signature(call).parameters)[1:]

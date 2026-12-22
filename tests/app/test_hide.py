@@ -269,7 +269,7 @@ def test_a_hidden_plugin_is_typed_and_never_listed() -> None:
         Plugin(name = "loud", distribution = "mycli_loud", loaded = Loud),
         ]
     spec = build_app_spec(app_with(App, [Deploy]), plugins = plugins)
-    assert (list(spec.commands), spec.broken) == (["status", "secret", "zap", "deploy", "quiet", "loud"], ())
+    assert (list(spec.children), spec.disabled_plugins) == (["status", "secret", "zap", "deploy", "quiet", "loud"], ())
     shown = get_help_display(spec, program = "app")
     assert [row.name for row in shown.plugins] == ["loud"]
     assert [row.name for row in shown.commands] == ["status", "deploy"]
@@ -464,8 +464,9 @@ def test_an_app_whose_commands_are_all_hidden_beside_a_broken_plugin_still_build
         def go(self) -> str:
             return ""
 
-    broken = Plugin(name = "cache", distribution = "", loaded = None, broken = "it can't be loaded")
-    assert [plugin.reason for plugin in build_app_spec(Odd, plugins = [broken]).broken] == ["it can't be loaded"]
+    broken = Plugin(name = "cache", distribution = "", loaded = None, load_error = "it can't be loaded")
+    spec = build_app_spec(Odd, plugins = [broken])
+    assert [plugin.reason for plugin in spec.disabled_plugins] == ["it can't be loaded"]
 
 
 def test_a_hidden_group_whose_commands_are_all_hidden_is_not_told_to_hide_itself() -> None:

@@ -244,7 +244,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
             return fix, Fix()
         case "missing_command":
             #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
-            names = ", ".join(get_displayed_entries(spec.commands)) if isinstance(spec, AppSpec | GroupSpec) else ""
+            names = ", ".join(get_displayed_entries(spec.children)) if isinstance(spec, AppSpec | GroupSpec) else ""
             if not names:
                 #* An app made only of plugins, every one disabled: nothing to choose from, and the help says why.
                 return f"{command} has no command to run: every plugin is broken and disabled. See {command} --help", Fix()
@@ -280,7 +280,7 @@ def command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str, 
         path (tuple[str, ...] | None): A path given instead of `spec`.
     """
     name = program_word(ctx.program)
-    words = path if path is not None else (spec.command_sequence if spec is not None else ())
+    words = path if path is not None else (spec.path if spec is not None else ())
     return f'"{name} {" ".join(words)}"' if words else name
 
 

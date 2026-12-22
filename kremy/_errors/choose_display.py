@@ -155,7 +155,7 @@ def _error_display(problems: tuple[ErrorLine, ...], spec: Node, ctx: RunContext)
         problems = problems,
         usage = usage_line(spec, ctx.program, every_flag = True, aliases = aliases),
         usage_short = usage_line(spec, ctx.program, every_flag = False, aliases = aliases),
-        program = " ".join((ctx.program, *spec.command_sequence)),
+        program = " ".join((ctx.program, *spec.path)),
         )
 
 

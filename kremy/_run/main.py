@@ -31,7 +31,7 @@ from .._main_flags.verbosity import (
 from .._spec import (
     DEEPEST,
     AppSpec,
-    BrokenPlugin,
+    DisabledPlugin,
     GroupSpec,
     LayerSpec,
     CommandSpec,
@@ -133,7 +133,7 @@ class Main:
                 depth = depth if depth is not None else 3,
                 )
             checked: set[type] = {app}
-            for name, node in self._app.commands.items():
+            for name, node in self._app.children.items():
                 if name not in self._app.plugins:       # a plugin's were checked when it was added
                     for command in every_command({name: node}):
                         self._check_command(command, checked)
@@ -189,7 +189,7 @@ class Main:
             if layer.cls not in checked:
                 checked.add(layer.cls)
                 check_layer_defaults(layer)
-        _check_defaults(replace(command, layers = (), flags = tuple(f for f in command.flags if f.of_class is None)))
+        _check_defaults(replace(command, layers = (), flags = tuple(f for f in command.flags if f.layer_class is None)))
         if self._version is not None:
             check_version_free(command)
         check_return(command.target)
@@ -221,7 +221,7 @@ class Main:
             #* `--version` is kept on a plugin's path whatever its metadata says: a plugin that works without a version
             #* must not break the day it is installed with one.
             for command in every_command({name: node}):
-                own = (*(f for f in command.flags if f.of_class is not command.layers[0].cls), *command.positionals)
+                own = (*(f for f in command.flags if f.layer_class is not command.layers[0].cls), *command.positionals)
                 ensure_no_version_entries(own, function_label(command.target), "a plugin's version")
             checked: set[type] = {node.layers[0].cls}     # the app's class: checked before any plugin
             for command in every_command({name: node}):
@@ -310,7 +310,7 @@ class Main:
                 refuse_version_value(argv, self._app if self._app is not None else self._spec)
             if self._app is not None:
                 scanned = scan_app(self._app, argv)
-                node = self._app.node(scanned.command_sequence)
+                node = self._app.node(scanned.path)
             else:
                 assert spec is not None
                 scanned = scan_commandspec(spec, argv)
@@ -321,7 +321,7 @@ class Main:
             if scanned.help:
                 from .._help import get_help_display     # only for the help: a command that runs never loads it
                 #* On a plugin's path `--version` is the plugin's: the app's is not listed there, it isn't valid there.
-                plugin_version = self._plugin_has_version(scanned.command_sequence)
+                plugin_version = self._plugin_has_version(scanned.path)
                 display = get_help_display(
                     node,
                     program = program,
@@ -343,7 +343,7 @@ class Main:
             except ValueProblems as found:
                 log_path_problem, typed_log_path = found, None
             if self._plain_app is not None:
-                bound_spec = cast(CommandSpec, self._plain_app.node(scanned.command_sequence))
+                bound_spec = cast(CommandSpec, self._plain_app.node(scanned.path))
             else:
                 bound_spec = self._plain_spec
             try:
@@ -462,7 +462,7 @@ class Main:
         from .._scan import flag_table
         from .._values.bind import is_secret
 
-        commands = every_command(self._app.commands) if self._app is not None else [self._spec]
+        commands = every_command(self._app.children) if self._app is not None else [self._spec]
         return {
             form: entry
             for command in commands
@@ -478,7 +478,7 @@ class Main:
         app, has_version = self._app, self._version is not None
         scan: Callable[[list[str]], object]
         if app is not None:
-            scan = lambda words: _node_at(app, scan_app(app, words).command_sequence)
+            scan = lambda words: _node_at(app, scan_app(app, words).path)
         else:
             spec = self._spec
             scan = lambda words: (scan_commandspec(spec, words), spec)[1]
@@ -660,9 +660,9 @@ def _log_path_problem(
     return ValueProblems((problem,), node)
 
 
-def disabled_plugins(cli: "Main") -> tuple[BrokenPlugin, ...]:
+def disabled_plugins(cli: "Main") -> tuple[DisabledPlugin, ...]:
     """The plugins `Main` disabled, each with its reason; none for a function app."""
-    return cli._app.broken if cli._app is not None else ()      # pyright: ignore[reportPrivateUsage]
+    return cli._app.disabled_plugins if cli._app is not None else ()      # pyright: ignore[reportPrivateUsage]
 
 
 def _validate_depth_range(depth: int) -> None:
@@ -690,7 +690,7 @@ def _check_defaults(spec: CommandSpec) -> None:
     #* Nothing typed: enforced checks every default first and stops at a bad one; past them, only what is required
     #* and missing is left, which a build doesn't care about.
     try:
-        bind_parameters(spec, ScannedCommand(command_sequence = spec.command_sequence))
+        bind_parameters(spec, ScannedCommand(path = spec.path))
     except ValueProblems:
         pass
     return
@@ -700,5 +700,5 @@ def _node_at(app: AppSpec, command_sequence: tuple[str, ...]) -> Node:
     """What a class app's command words reach, as the scanner read them: the app, a group, or the command."""
     node: Node = app
     for word in command_sequence:
-        node = cast(AppSpec | GroupSpec, node).commands[word]    # only the last word names a command
+        node = cast(AppSpec | GroupSpec, node).children[word]    # only the last word names a command
     return node

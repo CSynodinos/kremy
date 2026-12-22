@@ -137,7 +137,7 @@ def value_typed_shown(ctx: RunContext, spec: Node, name: str, item: int | None) 
         return None
     index = len(slots) + (item or 0) if variadic else slots.index(name)
     line = _read_line(ctx, spec, list(ctx.argv))
-    placed = line.by_place[len(spec.command_sequence):]
+    placed = line.by_place[len(spec.path):]
     if index >= len(placed):
         return None
     at = placed[index]
@@ -181,7 +181,7 @@ def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positio
     line = _read_line(ctx, node, words)
     secrets = dict(line.secrets)
     table = flag_table(node)
-    path = len(node.command_sequence)
+    path = len(node.path)
     placed = line.by_place[path:]
     left = [positional for positional in node.positionals if positional.name not in line.named]
 
@@ -255,7 +255,7 @@ def _read_line(ctx: RunContext, node: Node, words: list[str]) -> _LineRead:
     #* What the app takes a secret by at every layer, then the node's own: a flag the node hasn't is still a secret's.
     entries: dict[str, Flag | Positional] = {**ctx.secret_flags, **flag_table(node)}
     names = _long_names(entries, node.positionals)
-    path = len(node.command_sequence)
+    path = len(node.path)
     line = _LineRead(
         secrets = {},
         by_place = [],
@@ -339,7 +339,7 @@ def _is_read_as_a_flag(word: str, table: dict[str, Flag | Positional]) -> bool:
 
 def _is_a_command(node: Node, word: str) -> bool:
     """Whether a word names a command of the app or the group a line stops at."""
-    return isinstance(node, (AppSpec, GroupSpec)) and command_key(word) in node.commands
+    return isinstance(node, (AppSpec, GroupSpec)) and command_key(word) in node.children
 
 
 def _long_names(

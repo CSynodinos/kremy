@@ -51,13 +51,13 @@ def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
             "@hide (@hide_flags hides flags)"
             )
     all_parameters = _parameters(fn)
-    return _build_command_spec(fn, all_parameters, command_sequence = ())
+    return _build_command_spec(fn, all_parameters, path = ())
 
 
 def get_method_spec(
     method: Callable[..., object],
     *,
-    command_sequence: tuple[str, ...],
+    path: tuple[str, ...],
     static: bool = False,
     ) -> CommandSpec:
     """
@@ -69,7 +69,7 @@ def get_method_spec(
     Args:
         method (Callable[..., object]): The function in the class (`Deploy.run`, not `Deploy().run`), a
             `staticmethod`'s own function for a static one.
-        command_sequence (tuple[str, ...]): The words that reach it (`("deploy", "run")`).
+        path (tuple[str, ...]): The words that reach it (`("deploy", "run")`).
         static (bool): It is a `staticmethod`'s function: no `self`.
 
     Raises:
@@ -93,13 +93,13 @@ def get_method_spec(
             )
     parameters = _parameters(method)
     if static:
-        return replace(_build_command_spec(method, parameters, command_sequence = command_sequence), static = True)
+        return replace(_build_command_spec(method, parameters, path = path), static = True)
     #* self comes first and by position; anything else there would be a real parameter lost.
     if not parameters or parameters[0].kind not in (parameters[0].POSITIONAL_ONLY, parameters[0].POSITIONAL_OR_KEYWORD):
         raise KremyDefinitionError(
             f"{function_label(method)} has no self: a command method takes self first: def {method.__name__}(self, ...)"
             )
-    return _build_command_spec(method, parameters[1:], command_sequence = command_sequence)
+    return _build_command_spec(method, parameters[1:], path = path)
 
 
 def _parameters(fn: Callable[..., object]) -> list[inspect.Parameter]:
@@ -150,7 +150,7 @@ def _build_command_spec(
     fn: Callable[..., object],
     parameters: list[inspect.Parameter],
     *,
-    command_sequence: tuple[str, ...],
+    path: tuple[str, ...],
     ) -> CommandSpec:
     """
     The `CommandSpec` of `fn`, from the parameters the command line gives (in signature order).
@@ -205,7 +205,7 @@ def _build_command_spec(
                     annotation = annotation,
                     kind = flag_kind(annotation),
                     default = _default(parameter),
-                    owner = label,
+                    declared_by = label,
                     doc = docs.get(name, ""),
                     short = short,
                     )
@@ -218,7 +218,7 @@ def _build_command_spec(
                     default = _default(parameter),
                     variadic = parameter.kind is parameter.VAR_POSITIONAL,
                     doc = docs.get(name, ""),
-                    by_name = promoted is not None,
+                    passed_by_keyword = promoted is not None,
                     form = form,
                     short = short,
                     )
@@ -227,7 +227,7 @@ def _build_command_spec(
     check_typed_once(label, (*positionals, *flags))
     hide_and_hide_flags_conflict_check(fn, label)
     return CommandSpec(
-        command_sequence = command_sequence,
+        path = path,
         target = fn,
         positionals = tuple(positionals),
         flags = with_hidden_flags(tuple(flags), tuple(positionals), hidden_flag_names(fn), label = label),

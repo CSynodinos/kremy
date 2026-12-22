@@ -328,32 +328,30 @@ class ParameterValidationPipeline:
         """
         name = self.parameter.name
         mapping = unwrapped(self.annotation)
+        key, value = dict_types(mapping)
+        written = f"dict[str, {annotation_name(_pair_value(value))}]"
         if not is_dict(mapping):
             shown = annotation_name(mapping)
             raise KremyDefinitionError(
                 f"{self.label}: {name} is {_article(shown)} {shown}, and only a dict is typed on a "
                 f"command line, as KEY=VALUE "
-                f"pairs. Write {name}: dict[str, str], after *"
+                f"pairs. Write {name}: {written}, after *"
                 )
         if self.parameter.kind is not self.parameter.KEYWORD_ONLY:
             stars = "*" if self.parameter.kind is self.parameter.VAR_POSITIONAL else ""
             raise KremyDefinitionError(
                 f"{self.label}: {stars}{name} is a dict, and only a flag is typed as KEY=VALUE pairs: "
                 f"a positional is one word "
-                f"each. Make it a flag: *, {name}: dict[str, str]"
+                f"each. Make it a flag: *, {name}: {written}"
                 )
-        key, value = dict_types(mapping)
         if key is not str:
             raise KremyDefinitionError(
-                f"{self.label}: {name}'s keys are text, as typed on a command line. Write dict[str, "
-                f"{annotation_name(value)}]"
+                f"{self.label}: {name}'s keys are text, as typed on a command line. Write {written}"
                 )
         if nested_collection(value, item = True) is not None:
-            items = [item for item in get_args(unwrapped(value)) if item is not Ellipsis]
-            suggested = annotation_name(items[-1]) if items and not is_mapping(value) else "str"
             raise KremyDefinitionError(
                 f"{self.label}: {name}'s values are {annotation_name(value)}, and KEY=VALUE has one value per key. Use "
-                f"dict[str, {suggested}]"
+                f"{written}"
                 )
         if (unreadable := unreadable_type(value)) is not None:
             shown = annotation_name(unreadable)
@@ -364,6 +362,19 @@ class ParameterValidationPipeline:
                 "text (text, a number, a path, a date, a duration, an Enum, a Literal)"
                 )
         return
+
+
+def _pair_value(value: object) -> object:
+    """
+    The type of a KEY=VALUE pair's value nearest to an annotation, for a message to write: its own when a command line
+    can type it, a collection's items', else text.
+    """
+    if is_mapping(value):
+        return str
+    if nested_collection(value, item = True) is not None:
+        items = [item for item in get_args(unwrapped(value)) if item is not Ellipsis]
+        return _pair_value(items[-1]) if items else str
+    return value if unreadable_type(value) is None else str
 
 
 def _json_type(annotation: object) -> str:

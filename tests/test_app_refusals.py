@@ -166,6 +166,56 @@ def test_a_name_that_is_a_flag_in_one_class_and_a_method_in_another() -> None:
     assert refused(FlagAfter) == "FlagAfter.status is both a flag and a method. Rename one of them"
 
 
+class HasRegion(ABC):
+    @property
+    @abstractmethod
+    def region(self) -> str: ...
+
+    def shout(self) -> str:
+        return self.region.upper()
+
+
+class HasPlace:
+    @property
+    def region(self) -> str:
+        return "nowhere"
+
+
+class AbstractMet(HasRegion, Base):
+    region: str = "eu"                                                                  # type: ignore[assignment]
+
+
+class PropertyOverridden(Base, HasPlace):
+    region: str = "eu"                                                                  # type: ignore[assignment]
+
+    def shout(self) -> str:
+        return self.region.upper()
+
+
+class AbstractRequired(HasRegion, Base):
+    region: str                                                                         # type: ignore[assignment]
+
+
+class OverriddenByFactory(Base, HasPlace):
+    region: list[str] = flag(default_factory = list)                                    # type: ignore[assignment]
+
+
+@pytest.mark.parametrize("app", [AbstractMet, PropertyOverridden])
+def test_a_flag_s_default_overrides_a_base_s_property(app: type[BaseApp]) -> None:
+    runner = Runner(Main(app))
+    assert (runner.invoke("shout").stdout, runner.invoke("shout --region us").stdout) == ("EU\n", "US\n")
+
+
+def test_a_flag_that_can_t_override_a_property() -> None:
+    assert refused(AbstractRequired) == (
+        "AbstractRequired.region is abstract in one of its bases, and a flag stands for it only with a default: "
+        "region: ... = <default>"
+        )
+    assert refused(OverriddenByFactory) == (
+        "OverriddenByFactory.region is both a flag and a property. Rename one of them"
+        )
+
+
 class Verbose(Protocol):
     level: int
 
@@ -209,11 +259,28 @@ class TakesQuiet(Quiet, Base):
     region: str = "eu"                              # the mixin says it needs one, and here it is
 
 
+class NotAFlag(Bare, Base):
+    retries: ClassVar[int]
+
+    def __post_init__(self) -> None:
+        type(self).retries = 5
+
+    def tries(self) -> int:
+        return self.retries
+
+
+def test_a_mixin_s_attribute_the_app_says_is_no_flag() -> None:
+    assert build_app_spec(NotAFlag).flags == ()
+    assert Runner(Main(NotAFlag)).invoke("tries").stdout == "5\n"
+
+
 @pytest.mark.parametrize(("app", "about", "message"), [
     (TakesBare, Bare, "TakesBare.retries is a flag of Bare, a mixin that isn't a dataclass, so TakesBare can't take its "
-     "flags. Write @flags above class Bare (or name it _retries, if it is no flag)"),
+     "flags. Write @flags above class Bare. If it is no flag, name it _retries, or write retries: ClassVar[...] in "
+     "TakesBare"),
     (TakesValued, Valued, "TakesValued.retries is a flag of Valued, a mixin that isn't a dataclass, so TakesValued "
-     "can't take its flags. Write @flags above class Valued (or name it _retries, if it is no flag)"),
+     "can't take its flags. Write @flags above class Valued. If it is no flag, name it _retries, or write retries: "
+     "ClassVar[...] in TakesValued"),
     (TakesNoType, NoType, "NoType.retries has no annotation, and a flag must say its type: retries: ... = flag(...), "
      "with @flags above class NoType"),
     ])

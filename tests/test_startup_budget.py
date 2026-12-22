@@ -79,6 +79,9 @@ _HELP: frozenset[str] = frozenset({
     "unicodedata",
     })
 
+if sys.version_info < (3, 13):
+    _HELP |= {"ipaddress"}                              # pathlib's own import there, through urllib.parse
+
 #* What a wrong line is shown with: the help's, and the error displays.
 _ERROR: frozenset[str] = _HELP | {
     "kremy._errors.displays",

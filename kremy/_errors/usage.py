@@ -114,6 +114,9 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
             text = f"{whole}: {value_flag[:2]} takes a value, so it is a word of its own"
             if whole != word and not _holds_secrets(spec, value_flag[:2]):
                 return text, Fix()                      # what was typed for a secret starts as a flag does: no fix shows it
+            glued = written[-1] if written[-1] != value_flag else ""
+            if glued and _holds_secrets(spec, value_flag[:2]) and _are_switches(glued, spec):
+                return text, Fix()                      # -qpv x: as for a glued value, x may be the secret
             if written[-1] == value_flag:                   # -qn with no value after it: the value's placeholder
                 written += _value_to_choose(problem, ctx, value_flag)
             return text, replace_word(problem, ctx, *written)
@@ -123,6 +126,9 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
             replacement = (flag_word, value) if value else (flag_word,)
             text = f"{whole}: a flag's value is a word of its own"
             if whole != word and not _holds_secrets(spec, flag_word[:2]):
+                return text, Fix()
+            if value and _holds_secrets(spec, flag_word[:2]) and _are_switches(value, spec):
+                #* -pq x: is q the secret, or a switch and x the secret? A fix line would show x in the second case.
                 return text, Fix()
             return text, replace_word(problem, ctx, *replacement)
         case "switch_value":
@@ -277,6 +283,12 @@ def _holds_secrets(spec: Node, form: str) -> bool:
 
     entry = flag_table(spec).get(form)
     return entry is not None and is_secret(entry.annotation)
+
+
+def _are_switches(letters: str, spec: Node) -> bool:
+    """Whether every letter is a switch's short name (`qv` of `-pqv`)."""
+    table = flag_table(spec)
+    return all((entry := table.get(f"-{letter}")) is not None and is_switch(entry) for letter in letters)
 
 
 def _is_secret_positional(spec: CommandSpec, name: str) -> bool:

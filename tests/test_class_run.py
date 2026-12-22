@@ -183,7 +183,9 @@ def test_enforced_guards_what_a_command_assigns(capsys: pytest.CaptureFixture[st
     assert code == 1
     assert err.startswith("Traceback (most recent call last):\n")
     assert ", in assign\n" in err                  # the app's line that assigned it
-    assert "InvalidDataError" in err and "region" in err
+    assert err.splitlines()[-1].strip() == (
+        "-> Field Deploy.region of <Dataclass Deploy>: expected type: 'str', got type 'int' (Value: 5)"
+        )
 
 
 # ── the scanner with a path ───────────────────────────────────────────────────────────────────
@@ -316,7 +318,7 @@ def worded(argv: list[str]) -> ErrorLine:
     (["deploy", "run", "v1", "--fast"], '--fast is a flag of "app.py make", not of "app.py deploy run"', ""),
     (["deploy", "run", "v1", "--regoin", "eu"], '--regoin is not a flag of "app.py deploy run"',
      "python3 app.py deploy run v1 --region eu"),
-    (["make", "--_version", "x"], '--_version is not a flag of "app.py make"', "python3 app.py make --version x"[:0] or
+    (["make", "--_version", "x"], '--_version is not a flag of "app.py make"', 
      "python3 app.py make --verbose x"),
     (["deploy", "run", "--tag", "v1"], "<tag> is typed by place, never by name", "python3 app.py deploy run v1"),
     (["deploy", "run"], '"app.py deploy run" needs <tag> and --token <text>',
@@ -499,7 +501,27 @@ def test_each_table_is_boxed_on_a_terminal() -> None:
 def test_help_runs_from_main(capsys: pytest.CaptureFixture[str]) -> None:
     code, out, err = run(["deploy", "-h"], capsys)
     assert (code, err) == (0, "")
-    assert out.startswith("usage: python3 app.py deploy <command> --token <text> [flags]\n")
+    assert out == (
+        "usage: python3 app.py deploy <command> --token <text> [flags]\n"
+        "\n"
+        "Put a release on the servers.\n"
+        "\n"
+        "Commands\n"
+        "  run         Deploy the release.\n"
+        "  rollback    Go back STEPS releases.\n"
+        "  fail        Raise, as an app's bug would.\n"
+        "  assign      Assign a value its annotation refuses (enforced checks the Python\n"
+        "              side too).\n"
+        "\n"
+        "Flags\n"
+        "  --region  text  Where to deploy. (default: eu)\n"
+        "  --token   text  The deploy token. (required)\n"
+        "\n"
+        "Global flags\n"
+        "  --verbose                   Print every step.\n"
+        "  --retries  int              How often to retry. (default: 0)\n"
+        "  --tags     repeatable text  Labels; repeat to add several.\n"
+        )
 
 
 # ── the scanner with a path: round trips, random lines ────────────────────────────────────────
@@ -566,9 +588,16 @@ def test_random_lines_are_read_one_way_or_refused(seed: int) -> None:
         try:
             first = scan_app(SPEC, argv)
         except UsageProblem as problem:
-            ctx = RunContext(argv = tuple(argv), program = PROGRAM, target = App)
+            ctx = RunContext(
+                argv = tuple(argv),
+                program = PROGRAM,
+                target = App,
+                rescan = lambda words: SPEC.node(scan_app(SPEC, words).command_sequence),
+                )
             line = usage_problem_line(problem, ctx)
             assert line.text and problem.kind not in line.text, (argv, line)
+            if line.fix and "<" not in line.fix:        # with nothing left to fill in, it is read without a problem
+                scan_app(SPEC, shlex.split(line.fix)[2:])
             continue
         assert scan_app(SPEC, argv) == first        # the same words, the same reading
 
@@ -592,8 +621,18 @@ def test_an_app_whose_module_isn_t_in_sys_modules(tmp_path: object, capsys: pyte
     ran = runpy.run_path(str(source), run_name = "ran_by_runpy")["cli"]
     assert (ran(["deploy"]), ran(["deploy", "-h"]), ran(["deploy", "run", "v1"])) == (2, 0, 0)
     out, err = capsys.readouterr()
-    assert err.startswith('error: "app.py deploy" needs a command: run\n')
-    assert out.endswith("v1\n")
+    assert out == (
+        "usage: python3 app.py deploy <command> [--verbose]\n\n"
+        "Commands\n  run\n\n"
+        "Global flags\n  --verbose\n"
+        "v1\n"
+        )
+    assert err == (
+        'error: "app.py deploy" needs a command: run\n'
+        "write: python3 app.py deploy <run>\n"
+        "usage: python3 app.py deploy <command> [--verbose]\n"
+        "see: python3 app.py deploy --help\n"
+        )
 
 
 def test_a_group_s_flags_are_headed_by_its_name_as_typed() -> None:

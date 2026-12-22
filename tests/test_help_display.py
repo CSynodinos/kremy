@@ -424,3 +424,20 @@ def test_the_help_is_written_whatever_the_encoding(monkeypatch: pytest.MonkeyPat
     assert Main(greet)(["--help"]) == 0
     written.flush()
     assert b"Gr\\xfc\\xdfe." in written.buffer.getvalue()              # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("width", [46, 60])
+def test_a_long_choice_of_wide_characters_is_wrapped_never_cut(width: int) -> None:
+    colours = ("\u8d64\u3044\u8272", "\u9752\u3044\u8272", "\u7dd1\u306e\u8272", "\u9ec4\u8272\u3044", "\u9ed2", "\u767d", "\u7070")
+
+    def paint(*, colour: Literal[colours] = "\u9ed2") -> None:                 # type: ignore[valid-type]
+        """
+        Paint it.
+
+        Args:
+            colour: Which colour to paint it, described at some length here.
+        """
+
+    shown = Runner(Main(paint), program = "app").invoke("--help", width = width).stdout
+    assert "\N{HORIZONTAL ELLIPSIS}" not in shown
+    assert all(colour in shown.partition("Flags")[2] for colour in (*colours[:2], colours[-1]))

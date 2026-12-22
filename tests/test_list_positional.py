@@ -233,6 +233,20 @@ def test_a_word_not_in_brackets_is_read_as_if_it_were_and_its_items_reported() -
         )
 
 
+def test_no_fix_line_for_a_word_in_brackets_beside_a_value_refused() -> None:
+    #* The line would be refused again, for the other value.
+    def weighed(counts: list[int], *, limit: int = 0) -> None: ...
+
+    assert _run(weighed, ["1,2", "--limit", "x"]) == (
+        2,
+        "",
+        'error: <counts>: "1,2" is not a list: write it in brackets, items split by commas\n'
+        'error: --limit: "x" is not an int\n'
+        "usage: show <counts: [int,...]> [--limit <int>]\n"
+        "see: show --help\n",
+        )
+
+
 def test_a_word_not_in_brackets_with_an_empty_item_has_one_fix() -> None:
     assert _run(numbers, ["1,,2"]) == (
         2,

@@ -409,7 +409,7 @@ def test_help_for_a_variadic_and_no_flags(monkeypatch: pytest.MonkeyPatch, capsy
     assert capsys.readouterr().out == "usage: mycli [<services: text>...]\n\nArguments\n  <services>...  text\n"
 
 
-def test_help_never_runs_the_command(capsys: pytest.CaptureFixture[str]) -> None:
+def test_help_never_runs_the_command() -> None:
     calls: list[object] = []
 
     def command(name: str, /) -> None:

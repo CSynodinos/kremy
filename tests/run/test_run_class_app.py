@@ -597,7 +597,6 @@ def test_random_lines_are_read_one_way_or_refused(seed: int) -> None:
 def test_an_app_whose_module_isn_t_in_sys_modules(tmp_path: object, capsys: pytest.CaptureFixture[str]) -> None:
     #* runpy runs a file under a name it removes afterwards: the help and the errors look names up, never crash.
     import runpy
-    from pathlib import Path
 
     assert isinstance(tmp_path, Path)
     source = tmp_path / "ran.py"

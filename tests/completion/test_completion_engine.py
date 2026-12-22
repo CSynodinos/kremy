@@ -34,6 +34,7 @@ from kremy.models import (
     )
 from kremy.plugins import PluginCommand, PluginGroup
 from helpers import app_spec, fresh_python
+from kremy._help.type_wording import choice_values
 
 
 # ── the app ──────────────────────────────────────────────────────────────────────────────────
@@ -679,8 +680,6 @@ class Size(str, Enum):
 
 @pytest.mark.parametrize("enum", [Color, Level, Delay, Day, Nested, Mixed, Mode, Size])
 def test_an_enum_is_worded_as_the_help_words_it(enum: type[Enum]) -> None:
-    from kremy._help.type_wording import choice_values
-
     assert enum_words(enum) == choice_values(enum)
 
 
@@ -694,8 +693,6 @@ def test_an_enum_is_worded_as_the_help_words_it(enum: type[Enum]) -> None:
     Version,
     ])
 def test_a_choice_s_values_are_the_help_s(annotation: object) -> None:
-    from kremy._help.type_wording import choice_values
-
     assert values_of(annotation).words == choice_values(annotation)
 
 

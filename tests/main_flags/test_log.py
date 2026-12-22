@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 import asyncio
+import contextvars
 import logging
 import os
 import sys
@@ -25,6 +26,7 @@ from kremy.testing import Runner, plugin_runner
 import kremy.log
 import kremy._main_flags.log as log_module
 from helpers import fresh_python, outcome, refusal
+from kremy._main_flags.log import _close_run_log, open_run_log
 
 
 @pytest.fixture(autouse = True)
@@ -807,9 +809,6 @@ def test_a_logger_that_only_starts_as_kremy_s_is_the_app_s_own() -> None:
 
 
 def test_with_two_logs_open_a_thread_of_no_run_has_no_path() -> None:
-    import contextvars
-    from kremy._main_flags.log import _close_run_log, open_run_log
-
     first = contextvars.copy_context().run(open_run_log, Path("a.log"))
     try:
         assert kremy.log.current_path() == str(Path("a.log").absolute())
@@ -823,8 +822,6 @@ def test_with_two_logs_open_a_thread_of_no_run_has_no_path() -> None:
 
 
 def test_a_thread_whose_run_has_ended_writes_to_no_other_run_s_log() -> None:
-    import contextvars
-
     leftovers: list[contextvars.Context] = []
 
     def first() -> None:
@@ -841,7 +838,6 @@ def test_a_thread_whose_run_has_ended_writes_to_no_other_run_s_log() -> None:
 # ── the log's parts, where no command reaches them ───────────────────────────
 
 def test_a_log_closed_from_another_context_and_twice_is_closed() -> None:
-    import contextvars
     from kremy._main_flags.log import _close_run_log, any_run_has_a_log, open_run_log
 
     run = contextvars.copy_context().run(open_run_log, Path("app.log"))
@@ -853,7 +849,6 @@ def test_a_log_closed_from_another_context_and_twice_is_closed() -> None:
 
 
 def test_a_line_from_no_run_goes_to_every_open_log_as_one_record() -> None:
-    import contextvars
     from kremy._main_flags.log import _close_run_log, log_echo, log_kremy_note, open_run_log
 
     log_kremy_note("no log open")

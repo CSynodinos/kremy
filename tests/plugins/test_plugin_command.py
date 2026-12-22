@@ -5,6 +5,7 @@ entry point only, never from a `groups = [...]`.
 """
 from dataclasses import field
 from typing import Any, Protocol
+import types
 
 import pytest
 
@@ -257,8 +258,6 @@ def test_a_root_the_app_doesn_t_fit_is_refused() -> None:
 
 
 def test_a_class_keyword_other_than_name_is_refused() -> None:
-    import types
-
     with pytest.raises(KremyDefinitionError) as caught:
         types.new_class("X", (PluginCommand[Any],), {"groups": []})
     assert str(caught.value) == "X: groups is not a class keyword of PluginCommand; it takes name = ..."
@@ -266,8 +265,6 @@ def test_a_class_keyword_other_than_name_is_refused() -> None:
 
 @pytest.mark.parametrize("plugin", [PluginCommand, PluginGroup])
 def test_a_plugin_class_in_groups_is_refused(plugin: type) -> None:
-    import types
-
     def go(self: object) -> None: ...
 
     def call(self: object) -> None: ...

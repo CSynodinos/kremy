@@ -33,6 +33,7 @@ from kremy.models import (
 from kremy.testing import Runner
 import kremy.models
 from helpers import fresh_python, refusal
+from kremy.models import _full_match
 
 
 #* A pipe or a socket file: not on Windows, where an app taking one is refused (tested by name below).
@@ -528,8 +529,6 @@ def test_a_regex_is_held_compiled() -> None:
     ("x/a.py", "**/*.py", True), ("a.txt", "**/*.py", False), ("ab.py", "?.py", False), ("a/c", "a/*/c", False),
     ])
 def test_a_glob_matches_as_pathlib_does_from_3_13(path: str, pattern: str, matches: bool) -> None:
-    from kremy.models import _full_match
-
     assert _full_match(PurePath(path), PurePath(pattern)) is matches     # the fallback, on every Python
     assert Glob(pattern).matches(path) is matches
 
@@ -541,16 +540,12 @@ def test_a_glob_matches_as_pathlib_does_from_3_13(path: str, pattern: str, match
     (".", "**", True), (".", "*", False), (".", ".", True), ("a", ".", False),
     ])
 def test_a_glob_reads_an_absolute_path_and_this_folder_as_3_13_does(path: str, pattern: str, matches: bool) -> None:
-    from kremy.models import _full_match
-
     assert _full_match(PurePosixPath(path), PurePosixPath(pattern)) is matches
     if sys.version_info >= (3, 13):
         assert PurePosixPath(path).full_match(pattern) is matches
 
 
 def test_a_glob_on_windows_reads_its_drive_and_either_case() -> None:
-    from kremy.models import _full_match
-
     for path, pattern, matches in (
         (r"C:\Src\A.PY", "c:/src/*.py", True), (r"C:\a.py", "*.py", False), (r"C:\a.py", r"C:\**", True),
         ):

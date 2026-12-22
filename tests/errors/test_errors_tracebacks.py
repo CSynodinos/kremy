@@ -217,7 +217,6 @@ def _traceback_of(argv: list[str], capsys: pytest.CaptureFixture[str], *, debug:
             self.verbose = "yes"                    # type: ignore[assignment]
 
     sys.argv = ["app"]
-    import os
     if debug:
         os.environ["KREMY_DEBUG"] = "1"
     try:
@@ -246,8 +245,6 @@ def test_kremy_debug_still_shows_every_frame(capsys: pytest.CaptureFixture[str])
 
 
 def test_a_decorator_of_the_app_s_own_still_starts_the_traceback(capsys: pytest.CaptureFixture[str]) -> None:
-    import functools
-
     def logged(fn: Callable[..., object]) -> Callable[..., object]:
         @functools.wraps(fn)
         def wrapper(*args: object, **kwargs: object) -> object:

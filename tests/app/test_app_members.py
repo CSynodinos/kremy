@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import sys
+import types
 
 import pytest
 
@@ -23,8 +24,6 @@ def _app_with(**members: object) -> type:
 
 
 def _group_with(**members: object) -> type:
-    import types
-
     def run(self: object) -> None: ...
 
     return types.new_class("G", (CommandGroup[App],), {}, lambda ns: ns.update(run = run, **members))
@@ -133,8 +132,6 @@ def test_a_flag_that_is_also_a_method() -> None:
     ("a__b", 'G: name = "a__b" has a double underscore. Use one'),
     ])
 def test_a_name_refused(name: str, message: str) -> None:
-    import types
-
     def run(self: object) -> None: ...
 
     group = types.new_class("G", (CommandGroup[App],), {"name": name}, lambda ns: ns.update(run = run))

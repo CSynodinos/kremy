@@ -441,7 +441,6 @@ def test_an_enum_read_by_value_only(capsys: pytest.CaptureFixture[str]) -> None:
 def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
     #* enforced's reason for a duration starts with its own verdict ("not a duration: ..."): kremy's sentence has said
     #* it, so only what follows is kept.
-    from datetime import timedelta
     from kremy._errors.value_problems import _reason_after_verdict
 
     def wait(*, every: timedelta = timedelta(hours = 1)) -> None: ...

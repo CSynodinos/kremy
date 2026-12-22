@@ -553,7 +553,7 @@ def test_a_plain_switch_first_is_not_taken_for_self() -> None:
     assert command(*bound.args, **bound.kwargs) == (True, 5)
 
 
-def test_a_plain_switch_in_a_method() -> None:
+def test_a_plain_switch_of_a_method_is_bound_by_name() -> None:
     class Deploy:
         def run(self, tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
             return (tag, dry_run, replicas)

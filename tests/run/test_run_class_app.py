@@ -344,7 +344,7 @@ def _fix_moves_on(argv: list[str]) -> None:
     ["deploy", "--verbose", "run", "v1"], ["deploy", "run", "v1", "--regoin", "eu"], ["make", "--fst"],
     ["deploy", "run", "--tag", "v1"], ["--verbose=1", "make"], ["make", "-vq"],
     ])
-def test_every_fix_works(argv: list[str]) -> None:
+def test_every_fix_of_a_path_works(argv: list[str]) -> None:
     _fix_moves_on(argv)
 
 

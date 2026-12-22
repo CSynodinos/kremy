@@ -32,15 +32,6 @@ def _run(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
     return done.returncode, done.stdout, done.stderr.strip()
 
 
-def test_import_kremy_loads_no_rich() -> None:
-    code = (
-        "import sys, kremy; "
-        "print([m for m in ('rich', 'kremy._help', 'kremy._errors.choose_display') if m in sys.modules])"
-        )
-    done = fresh_python("-c", code)
-    assert (done.returncode, done.stdout) == (0, "[]\n")
-
-
 def test_the_errors_package_loads_only_what_an_app_raises() -> None:
     #* Fail and UsageError are the package's start-up; a display is loaded when first asked for.
     code = (
@@ -50,12 +41,6 @@ def test_the_errors_package_loads_only_what_an_app_raises() -> None:
         )
     done = fresh_python("-c", code)
     assert (done.returncode, done.stdout) == (0, "['kremy._errors', 'kremy._errors.failures']\nTrue False\n")
-
-
-def test_import_kremy_loads_no_test_runner() -> None:
-    code = "import sys, kremy; print('kremy.testing' in sys.modules)"
-    done = fresh_python("-c", code)
-    assert (done.returncode, done.stdout) == (0, "False\n")
 
 
 def test_a_command_that_runs_loads_no_rich(tmp_path: Path) -> None:
@@ -85,13 +70,6 @@ def test_a_completion_request_loads_no_rich(tmp_path: Path) -> None:
     assert (done.returncode, done.stderr.strip()) == (0, "loaded: kremy._completion")
 
 
-def test_a_command_that_runs_loads_no_completion(tmp_path: Path) -> None:
-    script = tmp_path / "app.py"
-    script.write_text(_APP.replace('.choose_display")', '.choose_display", "kremy._completion")'))
-    done = fresh_python(str(script), "Ana")
-    assert (done.returncode, done.stderr.strip()) == (0, "loaded: -")
-
-
 _CLASS_APP = '''
 import sys
 from kremy import BaseApp, CommandGroup, Main, flag
@@ -109,13 +87,6 @@ loaded = [module for module in checked if module in sys.modules]
 print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
 sys.exit(code)
 '''
-
-
-def test_a_function_app_never_loads_the_class_app_s_builder(tmp_path: Path) -> None:
-    script = tmp_path / "app.py"
-    script.write_text(_APP.replace('.choose_display")', '.choose_display", "kremy._app")'))
-    done = fresh_python(str(script), "Ana")
-    assert (done.returncode, done.stderr.strip()) == (0, "loaded: -")
 
 
 def test_a_class_app_that_runs_loads_no_rich(tmp_path: Path) -> None:

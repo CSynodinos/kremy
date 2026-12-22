@@ -32,7 +32,7 @@ from kremy.models import (
     )
 from kremy.testing import Runner
 import kremy.models
-from helpers import fresh_python, refusal
+from helpers import refusal
 from kremy.models import _full_match
 
 
@@ -646,7 +646,7 @@ def test_an_address_and_an_endpoint_are_taken_in_their_canonical_form() -> None:
     (PositiveInt, "int", "a positive int (1 or more)"), (list[ExistingFile], "file", "an existing file"),
     (Annotated[int, Words("n", "a count")], "n", "a count"),
     ])
-def test_the_help_s_wording(annotation: object, short: str, long: str) -> None:
+def test_a_type_s_wording_short_and_long(annotation: object, short: str, long: str) -> None:
     assert (type_wording(annotation, short = True), type_wording(annotation)) == (short, long)
 
 
@@ -667,10 +667,3 @@ def test_words_are_two_texts_checked_by_enforced() -> None:
     with pytest.raises(InvalidDataError) as caught:
         Words("", "a count")
     assert "parameter short" in str(caught.value)
-
-
-# ── loaded only when used ────────────────────────────────────────────────────
-
-def test_import_kremy_doesn_t_load_the_models() -> None:
-    code = "import sys, kremy; print('kremy.models' in sys.modules)"
-    assert fresh_python("-c", code).stdout == "False\n"

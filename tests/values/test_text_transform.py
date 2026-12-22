@@ -61,7 +61,7 @@ def test_a_wrong_word_is_reworded() -> None:
     assert err.splitlines()[0] == 'error: <target>: "x,4" is not a Point[text]: write it as X,Y'
 
 
-def test_the_help_s_wording() -> None:
+def test_the_help_shows_a_transform_s_words() -> None:
     display = build_help_display(build_function_spec(deploy), program = "app")
     assert display.usage == "app <target: Point[text]> [--env <key=value>]..."
     assert (display.positionals[0].wording, display.flags[0].wording) == ("Point[text]", "repeatable a KEY=VALUE pair")

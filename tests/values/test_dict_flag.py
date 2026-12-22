@@ -273,7 +273,7 @@ def test_a_value_problem_names_its_key() -> None:
     assert result.stderr == f'error: --limit cpu: "x" is not an int\nerror: --limit gpu: "y" is not an int\n{_USAGE}'
 
 
-def test_a_value_problem_names_the_form_typed() -> None:
+def test_a_pair_s_problem_names_the_form_typed() -> None:
     def tagged(*, limit: Annotated[dict[str, int], flag(short = "l")] = {}) -> str:
         return str(limit)
 

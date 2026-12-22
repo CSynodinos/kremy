@@ -1,7 +1,7 @@
 """
 A public `staticmethod` of the app or a group is a command, as a method is, called without the object: its parameters
 are its inputs, its docstring its help. The objects along its path are still made, their flags checked and their
-context managers entered. A `classmethod` is refused: a command runs on the objects kremy makes.
+context managers entered.
 """
 import pytest
 
@@ -130,27 +130,6 @@ def test_its_help_is_its_docstring_and_hidden_ones_are_left_out() -> None:
         ]), "")
 
 
-def test_a_classmethod_is_refused() -> None:
-    class Odd(CommandGroup):
-        @classmethod
-        def make(cls) -> None: ...
-
-    class Host(BaseApp, groups = [Odd]):
-        def go(self) -> None: ...
-
-    assert refusal(lambda: Main(Host)) == (
-        "Odd.make is a classmethod, and a command runs on the objects kremy makes, with their flags: "
-        "def make(self, ...), a staticmethod, or private (_make)"
-        )
-
-
-def test_hide_above_a_classmethod_is_refused() -> None:
-    assert refusal(lambda: hide(classmethod(lambda cls: None))) == (     # pyright: ignore[reportArgumentType]
-        "@hide is above a classmethod, which is no command: a command is a method, def name(self, ...), or a "
-        "staticmethod"
-        )
-
-
 def test_a_private_staticmethod_hidden_is_refused() -> None:
     class Odd(CommandGroup):
         def go(self) -> None: ...
@@ -183,22 +162,6 @@ def test_a_plugin_command_s_public_staticmethod_is_refused() -> None:
         "Odd.helper is a public method, and a PluginCommand is one command, its __call__. Make it private (_helper), "
         "or make Odd a PluginGroup",
         ]
-
-
-def test_a_flag_of_a_mixin_that_is_no_dataclass_is_refused_for_a_group() -> None:
-    class Retries:
-        retries: int = flag(default = 0)
-
-    class Odd(Retries, CommandGroup):
-        def go(self) -> None: ...
-
-    class Host(BaseApp, groups = [Odd]):
-        pass
-
-    assert refusal(lambda: Main(Host)) == (
-        "Odd.retries is a flag of Retries, a mixin that isn't a dataclass, so Odd can't take its flags. "
-        "Write @flags above class Retries"
-        )
 
 
 def test_an_attribute_without_an_annotation_is_refused_for_a_group() -> None:

@@ -191,7 +191,7 @@ _NESTED = "and an item typed on a command line is one value, never a collection.
      "x: dict[str, int], after *", "dict[str, int]"),
     (Mapping[str, list[date]], "*, x: A",
      "x is a collections.abc.Mapping[str, list[datetime.date]], and only a dict is typed on a command line, as "
-     "KEY=VALUE pairs. Write x: dict[str, datetime.date], after *", "dict[str, date]"),
+     "KEY=VALUE pairs. Write x: dict[str, date], after *", "dict[str, date]"),
     (Mapping[str, Color.__class__], "*, x: A",
      "x is a collections.abc.Mapping[str, enum.EnumType], and only a dict is typed on a command line, as KEY=VALUE "
      "pairs. Write x: dict[str, str], after *", "dict[str, str]"),

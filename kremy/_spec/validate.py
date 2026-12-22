@@ -96,7 +96,7 @@ class ParameterValidationPipeline:
         """Each rule in turn; the first one the parameter breaks raises."""
         if self.parameter.kind is self.parameter.VAR_KEYWORD:
             raise KremyDefinitionError(
-                f"{self.label}: **{self.parameter.name} can't be given on the command line: no "
+                f"{self.label}: **{self.parameter.name} can't be typed on the command line: no "
                 f"command line could name what "
                 "it takes. Name each flag as a keyword-only parameter instead (after *)"
                 )
@@ -136,7 +136,7 @@ class ParameterValidationPipeline:
         if appears is not None and not variadic and self.parameter.default is not self.parameter.empty:
             raise KremyDefinitionError(
                 f"{self.label}: {name} is a bool with a default before /, which can only be a switch, and a switch is "
-                f"given by name. Move it after the /, or make it keyword-only: *, {name}: bool = False"
+                f"typed by name. Move it after the /, or make it keyword-only: *, {name}: bool = False"
                 )
         return
 

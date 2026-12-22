@@ -7,7 +7,7 @@ from .flag_fields import build_layer_spec
 from .._classes import BaseApp, CommandGroup, PluginCommand, PluginGroup, class_name_keyword, own_doc
 from .._spec import (
     CommandSpec,
-    GroupSpec,
+    Flag,
     KremyDefinitionError,
     LayerSpec,
     arg_docs_from_docstring,
@@ -15,12 +15,8 @@ from .._spec import (
     command_key,
     describe_object,
     function_label,
-    hidden_flag_names,
-    is_hidden,
-    refuse_hide_with_hide_flags,
-    with_hidden_flags,
     )
-from collections.abc import Callable
+from .._spec.hiding import hidden_flag_names, is_hidden, refuse_hide_with_hide_flags, with_hidden_flags
 from dataclasses import replace
 from types import FunctionType
 from typing import Any, cast
@@ -30,9 +26,8 @@ import re
 
 __all__ = [
     "take_command_name",
-    "NestedBuilder",
-    "build_group_spec",
     "class_command_name",
+    "flags_along",
     "GroupClass",
     "method_command",
     "plugin_command",
@@ -46,8 +41,6 @@ __all__ = [
 type GroupClass = type[CommandGroup[Any, Any]]
 #* What an entry point gives, once resolved: a group or a single command from another package.
 type PluginClass = type[PluginGroup[Any]] | type[PluginCommand[Any]]
-#* What builds the groups a group lists, given the group's layers and the names its methods took.
-type NestedBuilder = Callable[[tuple[LayerSpec, ...], dict[str, str]], dict[str, CommandSpec | GroupSpec]]
 
 
 def resolve_item_type(item: object, place: str) -> GroupClass:
@@ -167,66 +160,12 @@ def method_command(
 
 def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...]) -> CommandSpec:
     """A command's spec with its path's classes: their flags after its own, the innermost first."""
-    path_flags = tuple(flag for layer in reversed(layers) for flag in layer.flags)
-    return replace(spec, flags = (*spec.flags, *path_flags), layers = layers)
+    return replace(spec, flags = (*spec.flags, *flags_along(layers)), layers = layers)
 
 
-def build_group_spec(
-    cls: GroupClass,
-    path: tuple[str, ...],
-    above: tuple[LayerSpec, ...],
-    distribution: str,
-    nested: NestedBuilder,
-    ) -> GroupSpec:
-    """
-    A group: its flags, its methods as commands (each with the flags of every class along its path), the groups it
-    lists (`groups = [...]`, built by `nested`), its private names.
-
-    Args:
-        cls (GroupClass): The group.
-        path (tuple[str, ...]): The words that reach it (`("deploy", "canary")`).
-        above (tuple[LayerSpec, ...]): The layers above it: the app's, then each group's.
-        distribution (str): For a plugin, its distribution; empty otherwise.
-        nested (NestedBuilder): Builds what the group lists, given its layers and the names its methods took.
-
-    Raises:
-        KremyDefinitionError: As its members and flags are refused; a group with no commands; two of its commands
-            one name; every command hidden.
-    """
-    layer = build_layer_spec(cls)
-    methods, private = collect_cls_members(cls, "group")
-    layers = (*above, layer)
-    commands: dict[str, CommandSpec | GroupSpec] = {}
-    owners: dict[str, str] = {}
-    for method_name, method, static in methods:
-        key = command_key(method_name)
-        take_command_name(cls, owners, key, f"{cls.__name__}.{method_name}")
-        commands[key] = method_command(method, (*path, key), layers, static = static)
-    commands.update(nested(layers, owners))
-    if not commands:
-        raise KremyDefinitionError(
-            f"{cls.__name__} has no commands: a group holds at least one (a public method, or a group in "
-            "groups = [...])"
-            )
-    if all(command.hidden for command in commands.values()):
-        #* Even a hidden group lists its commands in the help the user asks of it.
-        hide_group = "" if is_hidden(cls) else f", or hide the group (@hide on class {cls.__name__})"
-        raise KremyDefinitionError(
-            f"Every command of {cls.__name__} is hidden, so the group would list none: remove @hide from one of "
-            f"them{hide_group}"
-            )
-    return GroupSpec(
-        path = path,
-        target = cls,
-        # The flags of this group: its own, then those of the layers above it.
-        flags = (*layer.flags, *(flag for above_layer in reversed(above) for flag in above_layer.flags)),
-        children = commands,
-        private_methods = private,
-        doc = own_doc(cls),
-        layers = layers,
-        plugin = distribution,
-        hidden = is_hidden(cls),
-        )
+def flags_along(layers: tuple[LayerSpec, ...]) -> tuple[Flag, ...]:
+    """The flags of the classes along a path, the innermost class's first."""
+    return tuple(flag for layer in reversed(layers) for flag in layer.flags)
 
 
 def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: tuple[LayerSpec, ...]) -> CommandSpec:
@@ -235,12 +174,45 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
     docstring, whose `Args:` describe `__call__`'s parameters. It holds no flags: its attributes are private state.
 
     Raises:
-        KremyDefinitionError: As its members are refused; a public attribute (its own or a mixin's); a docstring on
-            `__call__`; a `__post_init__` (its own or a mixin's); an `Args:` entry naming no parameter of `__call__`.
+        KremyDefinitionError: As its members and its `__call__` are refused; a public attribute (its own or a mixin's);
+            an `Args:` entry naming no parameter of `__call__`.
     """
     refuse_command_attributes(cls)
     layer = build_layer_spec(cls)
     collect_cls_members(cls, "command")
+    name = cls.__name__
+    call = _run_method(cls)
+    refuse_hide_with_hide_flags(cls, name, flags_of = call)
+    spec = build_method_spec(call, path = path)
+    doc = own_doc(cls)
+    docs = arg_docs_from_docstring(doc)
+    parameters = list(inspect.signature(call).parameters)[1:]
+    unknown = [arg_name for arg_name in docs if arg_name not in parameters]
+    if unknown:
+        raise KremyDefinitionError(
+            f"{name}: its docstring's Args: names {unknown[0]}, and __call__ has no such parameter. Fix the name, or "
+            "remove the entry"
+            )
+    positionals = tuple(replace(positional, doc = docs.get(positional.name, "")) for positional in spec.positionals)
+    flags = tuple(replace(flag, doc = docs.get(flag.name, "")) for flag in spec.flags)
+    spec = replace(
+        spec,
+        positionals = positionals,
+        flags = with_hidden_flags(flags, positionals, hidden_flag_names(cls), label = name),
+        doc = doc,
+        hidden = is_hidden(cls),
+        )
+    return _along_path(spec, (*above, layer))
+
+
+def _run_method(cls: type[PluginCommand[Any]]) -> FunctionType:
+    """
+    The `__call__` a plugin command is run by.
+
+    Raises:
+        KremyDefinitionError: No plain method; a docstring on it; marked `@hide`; a `__post_init__` beside it (its own
+            or a mixin's).
+    """
     name = cls.__name__
     call = next(vars(klass)["__call__"] for klass in cls.__mro__ if "__call__" in vars(klass))
     if not isinstance(call, FunctionType):
@@ -263,30 +235,7 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
         raise KremyDefinitionError(
             f"{name}.__call__ is marked @hide, and a PluginCommand is hidden as a whole: put @hide on class {name}"
             )
-    refuse_hide_with_hide_flags(cls, name, flags_of = call)
-    spec = build_method_spec(call, path = path)
-    doc = own_doc(cls)
-    docs = arg_docs_from_docstring(doc)
-    parameters = list(inspect.signature(call).parameters)[1:]
-    unknown = [arg_name for arg_name in docs if arg_name not in parameters]
-    if unknown:
-        raise KremyDefinitionError(
-            f"{name}: its docstring's Args: names {unknown[0]}, and __call__ has no such parameter. Fix the name, or "
-            "remove the entry"
-            )
-    spec = replace(
-        spec,
-        positionals = tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.positionals),
-        flags = with_hidden_flags(
-            tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.flags),
-            spec.positionals,
-            hidden_flag_names(cls),
-            label = name,
-            ),
-        doc = doc,
-        hidden = is_hidden(cls),
-        )
-    return _along_path(spec, (*above, layer))
+    return call
 
 
 def _name_keyword_as_text(cls: type, given: object) -> str | None:

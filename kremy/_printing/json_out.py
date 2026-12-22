@@ -133,9 +133,7 @@ def _refusal(error: TypeError | ValueError, value: object) -> KremyDefinitionErr
         reason = message.removeprefix("to_json: ")
         fix = "Write a copy without the loop" if "contains itself" in reason else "Write None or text in its place"
         text = f"JsonOut can't write the value: {reason}. {fix}"
-    refusal = KremyDefinitionError(text)
-    refusal.at = _caller()
-    return refusal
+    return KremyDefinitionError(text, at = _caller())
 
 
 def _caller() -> tuple[str, int, str] | None:

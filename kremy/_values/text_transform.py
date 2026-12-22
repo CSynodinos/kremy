@@ -81,13 +81,12 @@ class TextTransform[T](Transform[str, T]):
     @classmethod
     def wrong_output(cls, raw: str, out: object, expected: str) -> BaseException:
         """enforced's hook for a `transform` that returned no `T`: the app's bug, refused at its class."""
-        refusal = KremyDefinitionError(
+        return KremyDefinitionError(
             f"{cls.__name__}.transform returned {describe_object(out)}, and {cls.__name__} is a "
             f"TextTransform[{expected}]: make transform return its {expected}, or raise ValueError when the word is "
-            "wrong"
+            "wrong",
+            about = cls,
             )
-        refusal.about = cls
-        return refusal
 
 
 #* enforced's own `transform`: a subclass that keeps it has none.

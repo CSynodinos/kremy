@@ -47,47 +47,9 @@ def check_command_placement(cls: type, app: type, parent: type | None, *, plugin
     fix = f"class {cls.__name__}({base}[{app.__name__}{where}])"
     if root is not None:
         _check_root(cls, root, app, fix)
-    if named_parent is Any:
-        return                                          # some group, or the app: not said, so nothing to check
-    if named_parent is None and parent is not None:
-        raise KremyDefinitionError(
-            f"{cls.__name__} is in {parent.__name__}'s groups, and its generic puts it directly under the app: {fix}"
-            )
-    if named_parent is None or (parent is not None and _fits(parent, named_parent)):
-        return
-    name = cls.__name__
-    if not isinstance(named_parent, type):
-        raise KremyDefinitionError(f"{name}'s generic names {named_parent!r} as its parent, which is no class: {fix}")
-    named = named_parent.__name__
-    if not is_protocol(named_parent) and issubclass(app, named_parent):
-        raise KremyDefinitionError(
-            f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
-            f"none: {fix}"
-            )
-    if plugin:
-        raise KremyDefinitionError(
-            f"{name}'s generic puts it under {named}, and a plugin goes directly under the app: {fix}"
-            )
-    if parent is not None and is_protocol(named_parent):
-        needs, them = _wording_of_missing(_missing_members(named_parent, parent))
-        raise KremyDefinitionError(
-            f"{name}'s generic names {named} as its parent, which needs {needs}: {parent.__name__}, the group it is "
-            f"in, doesn't have {them}"
-            )
-    if parent is None and is_protocol(named_parent):
-        raise KremyDefinitionError(
-            f"{name}'s generic puts it under a group that fits {named}, and it is in {app.__name__}'s groups, directly "
-            f"under the app: list it in that group's groups = [...], or write {fix}"
-            )
-    if parent is None:
-        raise KremyDefinitionError(
-            f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {app.__name__}'s groups, "
-            f"directly under the app: list it in {named_parent.__name__}'s groups = [...], or write {fix}"
-            )
-    raise KremyDefinitionError(
-        f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {parent.__name__}'s groups: "
-        f"{fix}"
-        )
+    if named_parent is not Any:                         # Any: some group, or the app: not said, so nothing to check
+        _check_parent(cls, named_parent, app, parent, plugin = plugin, fix = fix)
+    return
 
 
 def _resolved(cls: type, written: object) -> object:
@@ -152,6 +114,49 @@ def _check_root(cls: type, root: object, app: type, fix: str) -> None:
             f"{cls.__name__}'s generic names {root.__name__} as its app, and the app is {app.__name__}: {fix}"
             )
     return
+
+
+def _check_parent(cls: type, named_parent: object, app: type, parent: type | None, *, plugin: bool, fix: str) -> None:
+    """
+    The parent a generic names (`None`: directly under the app), against where the class is placed.
+
+    Raises:
+        KremyDefinitionError: Not a class; the app; a class or a `Protocol` that `parent` isn't.
+    """
+    name = cls.__name__
+    if named_parent is None:
+        if parent is not None:
+            raise KremyDefinitionError(
+                f"{name} is in {parent.__name__}'s groups, and its generic puts it directly under the app: {fix}"
+                )
+        return
+    if parent is not None and _fits(parent, named_parent):
+        return
+    if not isinstance(named_parent, type):
+        raise KremyDefinitionError(f"{name}'s generic names {named_parent!r} as its parent, which is no class: {fix}")
+    named, by_protocol = named_parent.__name__, is_protocol(named_parent)
+    if not by_protocol and issubclass(app, named_parent):
+        raise KremyDefinitionError(
+            f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
+            f"none: {fix}"
+            )
+    if plugin:
+        raise KremyDefinitionError(
+            f"{name}'s generic puts it under {named}, and a plugin goes directly under the app: {fix}"
+            )
+    if parent is None:
+        group, whose = (f"a group that fits {named}", "that group's") if by_protocol else (named, f"{named}'s")
+        raise KremyDefinitionError(
+            f"{name}'s generic puts it under {group}, and it is in {app.__name__}'s groups, directly under the app: "
+            f"list it in {whose} groups = [...], or write {fix}"
+            )
+    if by_protocol:
+        needs, them = _wording_of_missing(_missing_members(named_parent, parent))
+        raise KremyDefinitionError(
+            f"{name}'s generic names {named} as its parent, which needs {needs}: {parent.__name__}, the group it is "
+            f"in, doesn't have {them}"
+            )
+    raise KremyDefinitionError(f"{name}'s generic puts it under {named}, and it is in {parent.__name__}'s groups: {fix}")
 
 
 def is_protocol(cls: type) -> bool:

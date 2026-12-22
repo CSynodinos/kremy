@@ -178,7 +178,8 @@ def _build_command_spec(
         check_parameter(label, parameter, annotation)
         if name.startswith("_"):
             continue                                        # private: never on the command line
-        if is_plain_switch(parameter, annotation) and promoted is None:
+        plain_switch = is_plain_switch(parameter, annotation)
+        if plain_switch and promoted is None:
             promoted = name
         if parameter.kind is parameter.VAR_POSITIONAL and promoted is not None:
             #* Python fills *args only once every plain parameter before it is given by place, the switch's too.
@@ -197,7 +198,7 @@ def _build_command_spec(
         form = flag_form(name) if named else ""
         #* Dropping a trailing _ can make two names one (type and type_), positionals share the flags' names, and a
         #* short name may be another's one-letter name: checked once all are read, so every clash is reported.
-        if parameter.kind is parameter.KEYWORD_ONLY or is_plain_switch(parameter, annotation):
+        if parameter.kind is parameter.KEYWORD_ONLY or plain_switch:
             flags.append(
                 Flag(
                     name = name,

@@ -140,7 +140,7 @@ def test_the_hook_is_installed_once(hooked: list[BaseException]) -> None:
 
 
 def test_the_base_renderer_shows_any_other_exception_as_a_traceback() -> None:
-    from kremy._errors.error_displays import RunContext, TracebackDisplay
+    from kremy._errors import RunContext, TracebackDisplay
 
     def boom() -> None:
         raise ValueError("mine")

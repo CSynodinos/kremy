@@ -11,18 +11,13 @@ from .._spec import (
     LayerSpec,
     annotation_name,
     arg_docs_from_docstring,
-    value_as_code,
     check_parameter,
-    check_typed_once,
     flag_form,
     flag_kind,
-    refuse_hide_with_hide_flags,
-    hidden_flag_names,
-    is_hidden,
-    markers_in,
-    resolved_hints,
-    with_hidden_flags,
     )
+from .._spec.build import markers_in, resolved_hints
+from .._spec.hiding import refuse_hide_with_hide_flags, hidden_flag_names, is_hidden, with_hidden_flags
+from .._spec.names import value_as_code, check_typed_once
 from collections.abc import Callable
 from dataclasses import Field, InitVar, MISSING, fields
 from types import FunctionType
@@ -74,7 +69,8 @@ def read_flag_fields(cls: type, hints: dict[str, Any]) -> tuple[FlagField, ...]:
         cls (type): The class.
         hints (dict[str, Any]): Its annotations, resolved.
     """
-    found: list[FlagField] = []
+    flag_fields: list[FlagField] = []
+    arg_docs: dict[type, dict[str, str]] = {}
     for field in fields(cls):
         private = field.name.startswith("_")
         if private:
@@ -87,30 +83,35 @@ def read_flag_fields(cls: type, hints: dict[str, Any]) -> tuple[FlagField, ...]:
             default: object = None if has_default else REQUIRED
         else:
             default = field_default(field, cls)
-        found.append(
+        flag_fields.append(
             FlagField(
                 name = field.name,
                 annotation = hints.get(field.name, UNANNOTATED),
                 default = default,
-                doc = "" if private else _flag_doc(cls, field),
+                doc = "" if private else _flag_doc(cls, field, arg_docs),
                 short = str(field.metadata.get(FLAG_SHORT, "")),
                 is_method = isinstance(field.default, FunctionType),
                 )
             )
-    return tuple(found)
+    return tuple(flag_fields)
 
 
-def _flag_doc(cls: type, field: Field[Any]) -> str:
-    """A flag's doc: its own `flag(doc = ...)`, else its entry in the `Args:` of the class that declares it."""
+def _flag_doc(cls: type, field: Field[Any], arg_docs: dict[type, dict[str, str]]) -> str:
+    """
+    A flag's doc: its own `flag(doc = ...)`, else its entry in the `Args:` of the class that declares it, each class's
+    read once, into `arg_docs`.
+    """
     if (own := str(field.metadata.get(FLAG_DOC, ""))):
         return own
-    for klass in cls.__mro__:
-        if field.name in inspect.get_annotations(klass):
-            #* A plain dataclass's own docstring. 3.15 puts a lazy object there, not text, where it wrote none.
-            written = vars(klass).get("__doc__")
-            doc = own_doc(klass) or inspect.cleandoc(written if isinstance(written, str) else "")
-            return arg_docs_from_docstring(doc).get(field.name, "")
-    return ""
+    declaring = next((klass for klass in cls.__mro__ if field.name in inspect.get_annotations(klass)), None)
+    if declaring is None:
+        return ""
+    if declaring not in arg_docs:
+        #* A plain dataclass's own docstring. 3.15 puts a lazy object there, not text, where it wrote none.
+        written = vars(declaring).get("__doc__")
+        doc = own_doc(declaring) or inspect.cleandoc(written if isinstance(written, str) else "")
+        arg_docs[declaring] = arg_docs_from_docstring(doc)
+    return arg_docs[declaring].get(field.name, "")
 
 
 def check_flags_class(cls: type) -> None:
@@ -146,12 +147,11 @@ def _refuse_hidden_flag_set(cls: type) -> None:
         KremyDefinitionError: About the set, with the fix.
     """
     if is_hidden(cls):
-        refusal = KremyDefinitionError(
+        raise KremyDefinitionError(
             f"{cls.__name__} is a set of flags, and a set of flags can't be hidden whole: remove @hide. @hide_flags "
-            "hides flags (on the class that takes them, or on this one)"
+            "hides flags (on the class that takes them, or on this one)",
+            about = cls,
             )
-        refusal.about = cls
-        raise refusal
     return
 
 
@@ -175,69 +175,64 @@ def build_layer_spec(cls: type) -> LayerSpec:
         raise KremyDefinitionError(RESERVED_NAME.format(label))
     _refuse_init_only(cls, hints)
     flags: list[Flag] = []
-    for found in read_flag_fields(cls, hints):
-        name = found.name
-        annotation = found.annotation
-        if found.is_method:
+    for flag_field in read_flag_fields(cls, hints):
+        name = flag_field.name
+        annotation = flag_field.annotation
+        if flag_field.is_method:
             raise KremyDefinitionError(f"{label}.{name} is both a flag and a method. Rename one of them")
-        if name.startswith("_"):
-            check_parameter(label, inspect.Parameter(
-                name, inspect.Parameter.KEYWORD_ONLY, default = None if found.default is None else inspect.Parameter.empty,
-                ), annotation)
-            continue
-        default = found.default
+        private = name.startswith("_")
+        if not private and (markers := markers_in(annotation)):
+            raise KremyDefinitionError(_marker_in_annotation_refusal(flag_field, label, markers[0]))
         parameter = inspect.Parameter(
             name,
             inspect.Parameter.KEYWORD_ONLY,
-            default = inspect.Parameter.empty if default is REQUIRED else default,
+            default = inspect.Parameter.empty if flag_field.default is REQUIRED else flag_field.default,
             )
-        if markers := markers_in(annotation):
-            raise KremyDefinitionError(_marker_in_annotation_refusal(found, label, markers[0]))
         check_parameter(label, parameter, annotation)
-        form = flag_form(name)
-        short = found.short
+        if private:
+            continue
         flags.append(
             Flag(
                 name = name,
-                form = form,
+                form = flag_form(name),
                 annotation = annotation,
                 kind = flag_kind(annotation),
-                default = default,
+                default = flag_field.default,
                 declared_by = label,
-                doc = found.doc,
+                doc = flag_field.doc,
                 layer_class = cls,
-                short = short,
+                short = flag_field.short,
                 )
             )
     check_typed_once(label, flags)
-    shown = tuple(flags)
+    layer_flags = tuple(flags)
     if not is_plugin_command(cls):
         #* A plugin command's hide_flags names __call__'s parameters: read where its command is made.
         refuse_hide_with_hide_flags(cls, label)
-        shown = with_hidden_flags(shown, (), hidden_flag_names(cls), label = label)
-    return LayerSpec(cls = cls, flags = shown, signature_stand_in = _flags_signature(cls, shown))
+        layer_flags = with_hidden_flags(layer_flags, (), hidden_flag_names(cls), label = label)
+    return LayerSpec(cls = cls, flags = layer_flags, signature_stand_in = _flags_signature(cls, layer_flags))
 
 
-def field_default(found: Field[Any], cls: type) -> object:
+def field_default(field: Field[Any], cls: type) -> object:
     """
     A field's default: its value, what its factory makes (made once, for the help and the check), or `REQUIRED`.
 
     Args:
-        found (Field[Any]): The field.
+        field (Field[Any]): The field.
         cls (type): The class it is read for, as a message names it.
 
     Raises:
         KremyDefinitionError: Its factory raised.
     """
-    if found.default is not MISSING:
-        return found.default
-    if found.default_factory is not MISSING:
+    if field.default is not MISSING:
+        return field.default
+    if field.default_factory is not MISSING:
         try:
-            return found.default_factory()
+            return field.default_factory()
         except Exception as error:
             raise KremyDefinitionError(
-                f"{cls.__name__}: the default_factory of {found.name} raised {type(error).__name__}: {error}. Main calls "
-                "it, for the help and the check, before any command runs: return a value whatever is missing"
+                f"{cls.__name__}: the default_factory of {field.name} raised {type(error).__name__}: {error}. Main "
+                "calls it, for the help and the check, before any command runs: return a value whatever is missing"
                 ) from error
     return REQUIRED
 

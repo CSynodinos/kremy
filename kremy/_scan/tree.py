@@ -168,7 +168,7 @@ def _own_entries(node: CommandSpec | GroupSpec) -> list[Entry]:
         return [flag for flag in node.flags if flag.layer_class is node.target]
     return [
         *(positional for positional in node.positionals if positional.form),
-        *(flag for flag in node.flags if flag.layer_class is None),
+        *node.own_flags,
         ]
 
 

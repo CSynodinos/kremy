@@ -14,6 +14,7 @@ from .._spec import (
     Node,
     Positional,
     bracket_shape,
+    docstring_summary,
     forms_of,
     is_displayed,
     without_trailing_underscore,
@@ -63,11 +64,8 @@ def build_help_display(
     group_rows = [(heading, rows(flags)) for heading, flags in groups]
     if has_version:
         if node.layers or isinstance(node, AppSpec):
-            found = next((index for index, (heading, _) in enumerate(group_rows) if heading == "Global flags"), None)
-            if found is None:
-                group_rows.append(("Global flags", (_VERSION_ROW,)))
-            else:
-                group_rows[found] = ("Global flags", (*group_rows[found][1], _VERSION_ROW))
+            _, global_rows = group_rows.pop()           # the app's flags: always the last group
+            group_rows.append((_GLOBAL_FLAGS, (*global_rows, _VERSION_ROW)))
         else:
             own_rows = (*own_rows, _VERSION_ROW)
     if has_plugin_version:
@@ -93,6 +91,9 @@ def build_help_display(
 _HIDDEN_NOTE: Final = "(hidden) marks what the help leaves out without --help-all."
 
 
+#* The heading of the app's own flags.
+_GLOBAL_FLAGS: Final = "Global flags"
+
 
 #* `--version`, when the app has one: kremy's, typed alone, anywhere.
 _VERSION_ROW: Final = HelpRow(name = "--version", wording = "", default = "", required = False, doc = "Print the version.")
@@ -114,7 +115,7 @@ def _flags_by_owner(node: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple
     the innermost first, as (heading, flags): `Global flags` for the app's, `deploy flags` for a group's.
     """
     if isinstance(node, AppSpec):
-        return (), [("Global flags", node.flags)]
+        return (), [(_GLOBAL_FLAGS, node.flags)]
     if not node.layers:
         return node.flags, []                           # a function app: every flag is its own
     from .._classes import is_plugin_command
@@ -130,7 +131,7 @@ def _flags_by_owner(node: Node) -> tuple[tuple[Flag, ...], list[tuple[str, tuple
         #* By the words the user types to reach it (`ship flags` for name = "ship", `deploy canary flags` for a group in
         #* deploy), never a Python name: the layer at place i is reached by the path's first i words.
         words = " ".join(node.path[:node.layers.index(layer)])
-        heading = "Global flags" if layer.cls is app_class else f"{words} flags"
+        heading = _GLOBAL_FLAGS if layer.cls is app_class else f"{words} flags"
         groups.append((heading, layer.flags))
     return own, groups
 
@@ -149,7 +150,7 @@ def _command_rows(node: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
             wording = "",
             default = "",
             required = False,
-            doc = docstring_parts(child.doc)[0],
+            doc = docstring_summary(child.doc),
             from_plugin = name in plugins,
             hidden = not is_displayed(child),
             group = isinstance(child, GroupSpec),

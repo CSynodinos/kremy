@@ -1,17 +1,26 @@
 """
 What a display of something gone wrong holds, already worded, and how it is drawn: a wrong command line
 (`ErrorDisplay`, exit 2), the app's own exception (`TracebackDisplay`, 1), an app kremy refuses (`RefusalDisplay`,
-1), the app's `Fail` (`FailDisplay`, 1); and what a display needs to know of the run (`RunContext`). rich is imported
-only in `render()`.
+1), the app's `Fail` (`FailDisplay`, 1). rich is imported only in `render()`.
 """
-from .._spec import CommandSpec, Entry
-from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, fitted_usage, style_line, usage_grid
+from .._drawing import (
+    KEPT_SPACE,
+    ONION,
+    drawing_console,
+    drawn_text,
+    fitted_usage,
+    is_control,
+    style_line,
+    usage_grid,
+    )
 from .._run.program import EXIT_FAILED, EXIT_USAGE
-from .._scan import ScannedCommand
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Final
+from typing import TYPE_CHECKING, Final
 import re
+
+if TYPE_CHECKING:
+    from rich.panel import Panel
+    from rich.text import Text                          # for the annotations only: rich is imported when drawing
 
 
 __all__ = [
@@ -20,7 +29,6 @@ __all__ = [
     "ErrorDisplay",
     "FailDisplay",
     "RefusalDisplay",
-    "RunContext",
     "TracebackDisplay",
     "WordedProblem",
     ]
@@ -28,7 +36,6 @@ __all__ = [
 
 #* An error's title and its box's border, bold red as the problem it holds; a fix line, and the help to see.
 _STYLE_ERROR: Final = "bold red"
-_STYLE_ERROR_BORDER: Final = "bold red"
 _STYLE_WRITE: Final = "bold green"
 _STYLE_SEE: Final = "bold cyan"
 #* A refusal's name, and where the refused definition is.
@@ -94,37 +101,34 @@ class ErrorDisplay:
         Returns:
             str: The error, ending in a newline, ready for `print(..., end = "", file = sys.stderr)`.
         """
-        from rich.box import ROUNDED
         from rich.cells import cell_len
-        from rich.console import Group
-        from rich.panel import Panel
         from rich.text import Text
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
 
-        def written(problem: WordedProblem) -> Text:
+        def fix_text(problem: WordedProblem) -> Text:
             #* A fix line is never wrapped where it can be helped: it is copied whole, by a person or a log tool.
             line = style_line(problem.fix)
             for start, end in changed_words(problem.typed, problem.fix):
                 line.stylize(_STYLE_CHANGED, start, end)        # what was corrected (`report` for `reprt`)
             return Text.assemble(("write:", _STYLE_WRITE), " ", line)
 
-        def sentence(text: str) -> str:
+        def with_quoted_names_whole(text: str) -> str:
             #* A quoted name ("mycli deploy run") is never split by a wrap: it is read, and searched for, whole.
             return re.sub(r'"[^"]*"', lambda match: match.group().replace(" ", KEPT_SPACE), text)
 
-        def said(problem: WordedProblem) -> Text:
-            #* The sentence, with the parts its type marked in their style (same length: `sentence` swaps characters).
+        def sentence_text(problem: WordedProblem) -> Text:
+            #* The sentence, with the parts its type marked in their style (a kept space is as long as a space).
             #* A control character the user typed is shown escaped (`\n`, `\x1b`): the sentence stays one line, and
-            #* sends the terminal no code of its own; `at` keeps the marks on the characters they were on.
+            #* sends the terminal no code of its own; `shown_at` keeps the marks on the characters they were on.
             kept = "\n\t" if problem.from_the_app else ""
             shown = [char if char in kept else _visible(char) for char in problem.text]
-            at = [0]
+            shown_at = [0]
             for part in shown:
-                at.append(at[-1] + len(part))
-            line = Text(sentence("".join(shown)))
+                shown_at.append(shown_at[-1] + len(part))
+            line = Text(with_quoted_names_whole("".join(shown)))
             for start, end, style in problem.marks:
-                line.stylize(style, at[start], at[end])
+                line.stylize(style, shown_at[start], shown_at[end])
             return line
 
         if terminal:
@@ -133,33 +137,40 @@ class ErrorDisplay:
             inside = all(cell_len(f"write: {problem.fix}") <= console.width - 4 for problem in self.problems)
             lines: list[Text] = []
             for problem in self.problems:
-                lines.append(said(problem))
+                lines.append(sentence_text(problem))
                 if problem.fix and inside:
-                    lines.append(written(problem))
-            console.print(
-                Panel(
-                    renderable = Group(*lines),
-                    title = Text("Error", style = _STYLE_ERROR),
-                    title_align = "left",
-                    box = ROUNDED,
-                    border_style = _STYLE_ERROR_BORDER,
-                    padding = (0, 1),
-                    )
-                )
+                    lines.append(fix_text(problem))
+            console.print(_error_box(Text("\n").join(lines)))
             for problem in self.problems:
                 if problem.fix and not inside:
-                    console.print(written(problem), soft_wrap = True)
+                    console.print(fix_text(problem), soft_wrap = True)
         else:
             for problem in self.problems:
-                console.print(Text.assemble(("error:", _STYLE_ERROR), " ", said(problem)))
+                console.print(Text.assemble(("error:", _STYLE_ERROR), " ", sentence_text(problem)))
                 if problem.fix:
-                    console.print(written(problem), soft_wrap = True)
+                    console.print(fix_text(problem), soft_wrap = True)
         #* The width decides, as in the help: every flag while the line fits, else [flags]; a long choice cut to it.
         usage = fitted_usage(self.usage, self.usage_short, width = console.width, terminal = terminal)
         console.print(usage_grid(usage, terminal = terminal))
         see = Text.assemble(ONION if terminal else "", ("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help"))
         console.print(see)
         return drawn_text(buffer)
+
+
+def _error_box(content: "Text") -> "Panel":
+    """What went wrong, in a red box titled `Error`, on a terminal."""
+    from rich.box import ROUNDED
+    from rich.panel import Panel
+    from rich.text import Text
+
+    return Panel(
+        renderable = content,
+        title = Text("Error", style = _STYLE_ERROR),
+        title_align = "left",
+        box = ROUNDED,
+        border_style = _STYLE_ERROR,
+        padding = (0, 1),
+        )
 
 
 def _app_text(message: str) -> str:
@@ -169,12 +180,9 @@ def _app_text(message: str) -> str:
 
 def _visible(char: str) -> str:
     """
-    A character as a sentence shows it: itself, or a control character escaped (`\\n`, `\\x1b`), and the character
-    kremy marks a space it keeps from wrapping with, which would be drawn as a space.
+    A character as a sentence shows it: itself, or escaped (`\\n`, `\\x1b`) when it is a control character (`is_control`).
     """
-    import unicodedata
-
-    if unicodedata.category(char) not in ("Cc", "Zl", "Zp") and char != KEPT_SPACE:
+    if not is_control(char):
         return char
     named = {"\n": "\\n", "\t": "\\t", "\r": "\\r"}
     return named.get(char) or (f"\\x{ord(char):02x}" if ord(char) < 0x100 else f"\\u{ord(char):04x}")
@@ -258,22 +266,11 @@ class FailDisplay:
             width (int | None): The width; `None` for stderr's.
             colour (bool | None): As for `ErrorDisplay.render`.
         """
-        from rich.box import ROUNDED
-        from rich.panel import Panel
         from rich.text import Text
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
         if terminal:
-            console.print(
-                Panel(
-                    renderable = Text(_app_text(self.message)),
-                    title = Text("Error", style = _STYLE_ERROR),
-                    title_align = "left",
-                    box = ROUNDED,
-                    border_style = _STYLE_ERROR_BORDER,
-                    padding = (0, 1),
-                    )
-                )
+            console.print(_error_box(Text(_app_text(self.message))))
         else:
             console.print(Text.assemble(("error:", _STYLE_ERROR), " ", _app_text(self.message)))
         if self.traceback:
@@ -283,35 +280,6 @@ class FailDisplay:
 
 
 type AnyErrorDisplay = ErrorDisplay | TracebackDisplay | RefusalDisplay | FailDisplay
-
-
-@dataclass(frozen = True, slots = True)
-class RunContext:
-    """
-    What a display needs to know about the run that went wrong, beyond the problem itself.
-
-    Args:
-        argv (tuple[str, ...]): The words after the program's name, as typed (a fix line is made from them).
-        program (str): The program's name, as the user types it.
-        target (Callable[..., object]): The app's function or class (the traceback starts at it; a refusal's place is
-            its definition).
-        spec (CommandSpec | None): The command, once the line reached one.
-        scanned (ScannedCommand | None): What the scanner read, for a value problem; `None` before it.
-        debug (bool): `KREMY_DEBUG` is on: nothing hidden.
-        rescan (Callable[[list[str]], object] | None): Reads a command line as the run read its own, raising
-            `UsageProblem` if it can't: a `write:` line is shown only if it reads clean. `None`: not checked.
-        secret_flags (Mapping[str, Entry]): Everything the app takes a secret by, at any layer, by form
-            (`--token`, a group's `--signing-key`, a positional typed by name): its value is hidden wherever it is typed, also where the line reaches another
-            command than the one that has it.
-    """
-    argv: tuple[str, ...]
-    program: str
-    target: Callable[..., object]
-    spec: CommandSpec | None = None
-    scanned: ScannedCommand | None = None
-    debug: bool = False
-    rescan: Callable[[list[str]], object] | None = None
-    secret_flags: Mapping[str, Entry] = field(default_factory = dict[str, Entry])
 
 
 def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:

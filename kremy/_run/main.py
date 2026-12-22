@@ -162,7 +162,7 @@ class Main:
             plugins = self._plugins,
             check_app = self._check_app_layer,
             check = self._check_plugin,
-            depth = depth if depth is not None else 3,
+            depth = depth,
             )
         own = {name: node for name, node in spec.children.items() if name not in spec.plugins}
         checked: set[type] = {app}
@@ -429,7 +429,7 @@ class Main:
     def _secret_flags(self) -> dict[str, Entry]:
         """What the app takes a secret by, at any layer, by form: what an error hides wherever it is typed."""
         from .._scan import flag_table
-        from .._values.bind import is_secret
+        from .._spec import is_secret
 
         commands = every_command(self._root.children) if isinstance(self._root, AppSpec) else [self._root]
         return {

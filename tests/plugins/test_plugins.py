@@ -10,7 +10,8 @@ import sys
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
-from kremy._help.help_display import _STYLE_GROUP, drawing_console
+from kremy._drawing import drawing_console
+from kremy._help.help_display import _STYLE_GROUP
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner
 from kremy._app import Plugin, build_app_spec
@@ -79,7 +80,18 @@ def test_two_plugins_after_the_app_s_groups() -> None:
     assert spec.plugins == {"cache": "mycli_cache", "notify": "mycli_notify"}
     cache = spec.children["cache"]
     assert isinstance(cache, GroupSpec)
-    assert (list(cache.children), cache.plugin) == (["clear", "stats"], "mycli_cache")
+    assert list(cache.children) == ["clear", "stats"]
+
+
+def test_a_plugin_disabled_by_a_check_of_main_s_leaves_its_class_free() -> None:
+    def refuse_first(name: str, node: object) -> None:
+        checked.append(name)
+        if len(checked) == 1:
+            raise KremyDefinitionError("refused")
+
+    checked: list[str] = []
+    spec = build_app_spec(App, plugins = [plugin(Cache, "first"), plugin(Cache, "second")], check = refuse_first)
+    assert ([broken.reason for broken in spec.disabled_plugins], list(spec.plugins)) == (["refused"], ["cache"])
 
 
 def test_a_factory_plugin_is_called_once() -> None:

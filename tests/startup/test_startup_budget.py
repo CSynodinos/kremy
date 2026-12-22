@@ -25,6 +25,7 @@ from helpers import fresh_python, python_path
 #* loads itself (pathlib and datetime on some versions) is never counted.
 _NEVER: frozenset[str] = frozenset({
     "rich",
+    "kremy._drawing",
     "kremy._help",
     "kremy._errors.choose_display",
     "kremy._errors.error_displays",
@@ -41,6 +42,7 @@ _NEVER: frozenset[str] = frozenset({
     "kremy._printing.echo",
     "kremy._printing.json_out",
     "kremy._printing.result_lines",
+    "kremy._values.as_typed",
     "kremy._values.json_in",
     "kremy._values.text_transform",
     "kremy.display",
@@ -70,8 +72,9 @@ _NEVER: frozenset[str] = frozenset({
 #* onion's `\N{ONION}` when no .pyc is written yet.
 _HELP: frozenset[str] = frozenset({
     "rich",
+    "kremy._drawing",
     "kremy._help",
-    "kremy._printing.result_lines",
+    "kremy._values.as_typed",
     "kremy._values.text_transform",
     "datetime",
     "pathlib",

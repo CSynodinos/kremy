@@ -6,11 +6,12 @@ the scanner, the value step and the help. For a class app, `path` holds the word
 and the flags come from several owners (the app, the group, the command). What a spec is made of is `model`; how a
 name is typed, `names`; an annotation past its wrappers, `annotations`; what it is to a command line,
 `annotation_kinds`; the rules a parameter passes, `validate`; its doc, `docstrings`.
+
+What only the class app's builder and the decorators use isn't here: they import it from its module (`hiding`, `names`,
+`build`).
 """
 from .model import (
     DEEPEST,
-    FLAG_DOC,
-    FLAG_SHORT,
     REQUIRED,
     UNANNOTATED,
     AppSpec,
@@ -18,7 +19,6 @@ from .model import (
     DisabledPlugin,
     Entry,
     Flag,
-    FlagKind,
     GroupSpec,
     KremyDefinitionError,
     LayerSpec,
@@ -28,25 +28,17 @@ from .model import (
     )
 from .names import (
     annotation_name,
-    check_typed_once,
     command_key,
     describe_object,
     flag_form,
     forms_of,
     function_label,
     joined_with_and,
-    value_as_code,
     without_trailing_underscore,
     )
 from .hiding import (
     displayed_only,
-    hidden_flag_names,
     is_displayed,
-    is_hidden,
-    mark_hidden,
-    mark_hidden_flags,
-    refuse_hide_with_hide_flags,
-    with_hidden_flags,
     )
 from .annotations import (
     COLLECTIONS,
@@ -62,7 +54,6 @@ from .annotations import (
     without_alias,
     )
 from .annotation_kinds import (
-    BracketShape,
     bracket_shape,
     bracketed_parts,
     dict_types,
@@ -75,10 +66,9 @@ from .annotation_kinds import (
     typemodel_base,
     )
 from .validate import check_parameter
-from .build import build_function_spec, build_method_spec, markers_in, resolved_hints
+from .build import build_function_spec, build_method_spec
 from .docstrings import (
     ARG_HEADINGS,
-    SECTION_HEADINGS,
     arg_docs_from_docstring,
     docstring_paragraphs,
     docstring_summary,
@@ -91,18 +81,13 @@ __all__ = [
     "ARG_HEADINGS",
     "COLLECTIONS",
     "DEEPEST",
-    "FLAG_DOC",
-    "FLAG_SHORT",
     "REQUIRED",
-    "SECTION_HEADINGS",
     "UNANNOTATED",
     "AppSpec",
-    "BracketShape",
     "CommandSpec",
     "DisabledPlugin",
     "Entry",
     "Flag",
-    "FlagKind",
     "GroupSpec",
     "KremyDefinitionError",
     "LayerSpec",
@@ -115,7 +100,6 @@ __all__ = [
     "build_function_spec",
     "build_method_spec",
     "check_parameter",
-    "check_typed_once",
     "classes_in",
     "command_key",
     "describe_object",
@@ -128,33 +112,24 @@ __all__ = [
     "flag_kind",
     "forms_of",
     "function_label",
-    "hidden_flag_names",
     "indent_of",
     "is_abstract_collection",
     "is_displayed",
-    "is_hidden",
     "is_mapping",
     "is_one_of",
     "is_secret",
     "is_transform",
     "is_type_model",
     "joined_with_and",
-    "mark_hidden",
-    "mark_hidden_flags",
-    "markers_in",
     "metadata_in",
     "readable_annotation",
     "reads_as_int",
     "reads_from_text",
-    "refuse_hide_with_hide_flags",
-    "resolved_hints",
     "section_heading",
     "transform_input",
     "typemodel_base",
     "union_members",
     "unwrapped",
-    "value_as_code",
-    "with_hidden_flags",
     "without_alias",
     "without_trailing_underscore",
     ]

@@ -3,7 +3,7 @@ What a spec is made of: a command (`CommandSpec`), a group (`GroupSpec`), a clas
 a path (`LayerSpec`), a positional and a flag, a disabled plugin; the markers for no default and no annotation; and
 `KremyDefinitionError`, what refuses an app.
 """
-from typing import Final, Literal
+from typing import ClassVar, Final, Literal
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -37,6 +37,9 @@ class _Marker:
         return
     def __repr__(self) -> str:
         return self._name
+    def __reduce__(self) -> str:
+        """Copied or pickled with an app, it is still the module's own one: it is told by `is`."""
+        return self._name
 
 
 #* Where a flag's doc and short name are kept in its field's metadata (`flag()`).
@@ -63,14 +66,23 @@ class KremyDefinitionError(Exception):
     Its message names what is refused and how to write it instead. Exported from `kremy`, and named so in a traceback
     (`kremy.KremyDefinitionError`), so an app may catch it.
 
-    Attributes:
+    Args:
+        *message (object): The message, as any exception's.
         about (type | None): For a class app, the class the refusal is about, whose line the display points at;
             `None` for the app's function or class.
         at (tuple[str, int, str] | None): The app's line to point at instead, as (file, line, function): for a
             refusal met while a command runs (a `JsonOut` JSON can't write), or while the app's module is imported.
     """
-    about: type | None = None
-    at: tuple[str, int, str] | None = None
+    def __init__(
+        self,
+        *message: object,
+        about: type | None = None,
+        at: tuple[str, int, str] | None = None,
+        ) -> None:
+        super().__init__(*message)
+        self.about = about
+        self.at = at
+        return
 
 
 KremyDefinitionError.__module__ = "kremy"
@@ -181,6 +193,11 @@ class CommandSpec:
     hidden: bool = False
     static: bool = False
 
+    @property
+    def own_flags(self) -> tuple[Flag, ...]:
+        """Its own flags (its keyword-only parameters, and plain switches), never a class's along its path."""
+        return tuple(flag for flag in self.flags if flag.layer_class is None)
+
 
 @dataclass(frozen = True, slots = True)
 class GroupSpec:
@@ -197,8 +214,6 @@ class GroupSpec:
         private_methods (frozenset[str]): Its private methods' names, refused by name when typed.
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): The app's layer, each group's above it, then its own.
-        plugin (str): The distribution it came from, for a plugin; empty otherwise.
-        positionals (tuple[Positional, ...]): None: a group takes none.
         hidden (bool): Typed as any group, but never listed or suggested, nor its commands (`hide`).
     """
     path: tuple[str, ...]
@@ -208,9 +223,8 @@ class GroupSpec:
     private_methods: frozenset[str] = frozenset()
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
-    plugin: str = ""
-    positionals: tuple[Positional, ...] = ()
     hidden: bool = False
+    positionals: ClassVar[tuple[Positional, ...]] = ()      # a group takes none
 
 
 @dataclass(frozen = True, slots = True)
@@ -259,8 +273,6 @@ class AppSpec:
         plugin_versions (dict[str, str]): What `--version` prints on a plugin's path (`mycli-cache 0.4.1`), by its
             command's name; only for a plugin whose distribution has a version.
         disabled_plugins (tuple[DisabledPlugin, ...]): The plugins that were disabled, each with its reason.
-        path (tuple[str, ...]): Empty: no word reaches the app.
-        positionals (tuple[Positional, ...]): None.
     """
     target: type
     flags: tuple[Flag, ...]
@@ -271,8 +283,8 @@ class AppSpec:
     plugins: dict[str, str] = field(default_factory = dict[str, str])
     plugin_versions: dict[str, str] = field(default_factory = dict[str, str])
     disabled_plugins: tuple[DisabledPlugin, ...] = ()
-    path: tuple[str, ...] = ()
-    positionals: tuple[Positional, ...] = ()
+    path: ClassVar[tuple[str, ...]] = ()                    # no word reaches the app
+    positionals: ClassVar[tuple[Positional, ...]] = ()
 
     def node(self, path: tuple[str, ...]) -> "AppSpec | GroupSpec | CommandSpec":
         """What a path the scanner read reaches: the app for `()`, a group, or a command."""

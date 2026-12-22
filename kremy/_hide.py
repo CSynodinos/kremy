@@ -2,7 +2,8 @@
 `hide` and `hide_flags`: what the command line still takes, but kremy never lists or suggests. They only leave a mark on
 what they decorate (a group, a method, an app class, a function); the app's build reads it.
 """
-from ._spec import KremyDefinitionError, describe_object, mark_hidden, mark_hidden_flags
+from ._spec import KremyDefinitionError, describe_object
+from ._spec.hiding import mark_hidden, mark_hidden_flags
 from collections.abc import Callable
 from types import FunctionType
 from typing import Final, TypeVar, cast

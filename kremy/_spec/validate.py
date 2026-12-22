@@ -1,6 +1,6 @@
 """
-The rules a parameter must pass to be typed on a command line (`ParameterValidationPipeline`, run by
-`check_parameter`): the first it breaks refuses the app, with the fix.
+The rules a parameter must pass to be typed on a command line (`check_parameter`): the first it breaks refuses the app,
+with the fix.
 """
 from .model import KremyDefinitionError
 from .names import annotation_name, flag_form
@@ -32,10 +32,7 @@ import inspect
 import re
 
 
-__all__ = [
-    "check_parameter",
-    "ParameterValidationPipeline",
-    ]
+__all__ = ["check_parameter"]
 
 
 def check_parameter(label: str, parameter: inspect.Parameter, annotation: object) -> None:
@@ -50,7 +47,7 @@ def check_parameter(label: str, parameter: inspect.Parameter, annotation: object
     Raises:
         KremyDefinitionError: The first rule it breaks, with the fix.
     """
-    ParameterValidationPipeline(label, parameter, annotation).run()
+    _ParameterRules(label, parameter, annotation).check()
     return
 
 
@@ -72,16 +69,8 @@ def _unreadable_enum_member(annotation: object) -> tuple[str, str, object] | Non
     return None
 
 
-class ParameterValidationPipeline:
-    """
-    The rules a parameter must pass to be typed on a command line, run in order by `run`: the first it breaks raises
-    its `KremyDefinitionError`, with the fix.
-
-    Args:
-        label (str): How the command is named in a message (`greet`, `Deploy.run`).
-        parameter (inspect.Parameter): From the signature (a class's flag as a keyword-only one).
-        annotation (object): Its annotation, or `UNANNOTATED`.
-    """
+class _ParameterRules:
+    """What `check_parameter` checks, given its arguments: a rule a method, each raising with its fix."""
 
     @validate
     def __init__(self, label: str, parameter: inspect.Parameter, annotation: object) -> None:
@@ -90,7 +79,7 @@ class ParameterValidationPipeline:
         self.annotation = annotation
         return
 
-    def run(self) -> None:
+    def check(self) -> None:
         """Each rule in turn; the first one the parameter breaks raises."""
         if self.parameter.kind is self.parameter.VAR_KEYWORD:
             raise KremyDefinitionError(
@@ -226,7 +215,7 @@ class ParameterValidationPipeline:
             variadic = self.parameter.kind is self.parameter.VAR_POSITIONAL
             taken = f"list[{alias}]" if variadic else alias
             raise KremyDefinitionError(
-                f"{self.label}: {self.parameter.name} is {_article(alias)} {alias}, a type that names itself, and each "
+                f"{self.label}: {self.parameter.name} is {_with_article(alias)}, a type that names itself, and each "
                 f"word on the command line is one value. Take it as JSON: {self.parameter.name}: JsonIn[{taken}]"
                 )
         return
@@ -246,7 +235,7 @@ class ParameterValidationPipeline:
                 )
         whole = f"list[{_json_type(self.annotation)}]" if variadic else _json_type(self.annotation)
         raise KremyDefinitionError(
-            f"{self.label}: each item of {name} is {_article(shown)} {shown}, and an item typed on a command line is one "
+            f"{self.label}: each item of {name} is {_with_article(shown)}, and an item typed on a command line is one "
             f"value, never a collection. Take it as JSON: {name}: JsonIn[{whole}]"
             )
 
@@ -301,14 +290,9 @@ class ParameterValidationPipeline:
     def _refuse_unreadable_type(self) -> None:
         """A type no text makes: the app would build, then refuse every value typed."""
         if (unreadable := unreadable_type(self.annotation)) is not None:
-            shown_type = annotation_name(unreadable)
             whole = "" if unreadable is self.annotation else f" (in {annotation_name(self.annotation)})"
-            article = "an" if shown_type[:1].lower() in "aeiou" else "a"
             raise KremyDefinitionError(
-                f"{self.label}: {self.parameter.name} is {article} {shown_type}{whole}, which no "
-                f"command line can type: no text is "
-                f"read as one. Make it a Transform[str, {shown_type}] that builds one from the text, or give it a type "
-                "read from text (text, a number, a path, a date, a duration, an Enum, a Literal)"
+                f"{self.label}: {self.parameter.name} is {_unreadable_wording(unreadable, whole)}"
                 )
         return
 
@@ -318,7 +302,7 @@ class ParameterValidationPipeline:
             unsupported = getattr(cls, "__kremy_unsupported__", None)
             if unsupported is not None and (reason := unsupported()) is not None:
                 raise KremyDefinitionError(
-                    f"{self.label}: {self.parameter.name} is {_article(cls.__name__)} {cls.__name__}, and {reason}"
+                    f"{self.label}: {self.parameter.name} is {_with_article(cls.__name__)}, and {reason}"
                     )
         return
 
@@ -334,7 +318,7 @@ class ParameterValidationPipeline:
         if not is_dict(mapping):
             shown = annotation_name(mapping)
             raise KremyDefinitionError(
-                f"{self.label}: {name} is {_article(shown)} {shown}, and only a dict is typed on a "
+                f"{self.label}: {name} is {_with_article(shown)}, and only a dict is typed on a "
                 f"command line, as KEY=VALUE "
                 f"pairs. Write {name}: {written}, after *"
                 )
@@ -355,13 +339,7 @@ class ParameterValidationPipeline:
                 f"{written}"
                 )
         if (unreadable := unreadable_type(value)) is not None:
-            shown = annotation_name(unreadable)
-            raise KremyDefinitionError(
-                f"{self.label}: {name}'s values are {_article(shown)} {shown}, which no command line "
-                f"can type: no text is read "
-                f"as one. Make it a Transform[str, {shown}] that builds one from the text, or give it a type read from "
-                "text (text, a number, a path, a date, a duration, an Enum, a Literal)"
-                )
+            raise KremyDefinitionError(f"{self.label}: {name}'s values are {_unreadable_wording(unreadable)}")
         return
 
 
@@ -398,6 +376,16 @@ def _json_type(annotation: object) -> str:
     return {int: "int", float: "float", bool: "bool"}.get(cast(Any, inner), "str")
 
 
-def _article(shown: str) -> str:
-    """`a` or `an` for a type's name."""
-    return "an" if shown[:1].lower() in "aeiou" else "a"
+def _with_article(name: str) -> str:
+    """A type's name after its article: `a Path`, `an Email`."""
+    return f"{'an' if name[:1].lower() in 'aeiou' else 'a'} {name}"
+
+
+def _unreadable_wording(unreadable: object, whole: str = "") -> str:
+    """What a type no text makes is, and the fix; `whole` the annotation it is in, when it is a part of one."""
+    name = annotation_name(unreadable)
+    return (
+        f"{_with_article(name)}{whole}, which no command line can type: no text is read as one. Make it a "
+        f"Transform[str, {name}] that builds one from the text, or give it a type read from text (text, a number, a "
+        "path, a date, a duration, an Enum, a Literal)"
+        )

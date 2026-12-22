@@ -42,7 +42,6 @@ __all__ = [
     "brackets_are_read",
     "check_command_defaults",
     "check_layer_defaults",
-    "is_secret",
     ]
 
 
@@ -331,12 +330,11 @@ def _refuse_wrong_default(problems: list[EnforcedProblem], label: str, about: ty
     """
     for problem in problems:
         if problem.get("type") == "default":
-            refusal = KremyDefinitionError(
+            raise KremyDefinitionError(
                 f"{label}: the default of {_problem_name(problem)} doesn't fit its annotation: {problem['msg']}. Fix "
-                "the default"
-                )
-            refusal.about = about
-            raise refusal from None
+                "the default",
+                about = about,
+                ) from None
     return
 
 
@@ -418,7 +416,7 @@ def _record(spec: CommandSpec) -> dict[str, object]:
     Each positional's and own flag's annotation by name, as its value is read (`_checked_against`).
     """
     record: dict[str, object] = {}
-    for parameter in (*spec.positionals, *_own_flags(spec)):
+    for parameter in (*spec.positionals, *spec.own_flags):
         record[parameter.name] = _checked_against(parameter)
     return record
 
@@ -447,7 +445,7 @@ def _record_spec(
     """
     #* A list flag's texts are a list: enforced converts it to the list, set or tuple the flag is annotated as. Only
     #* the command's own: a class's flags are checked for its object (`_bind_layer`).
-    own = {flag.name for flag in _own_flags(spec)}
+    own = {flag.name for flag in spec.own_flags}
     kwargs: dict[str, object] = {
         name: _copied(text) for name, text in scanned.flags.items() if name in own
         }
@@ -560,11 +558,6 @@ def _quotes(reason: str, typed: str) -> bool:
         return True
     typed_words = set(re.findall(r"\w\w+", typed))
     return any(word in typed_words or (len(word) > 3 and word in typed) for word in re.findall(r"\w\w+", reason))
-
-
-def _own_flags(spec: CommandSpec) -> tuple[Flag, ...]:
-    """The command's own flags: its keyword-only parameters (and plain switches), never a class's attribute."""
-    return tuple(flag for flag in spec.flags if flag.layer_class is None)
 
 
 def _parameter_order(spec: CommandSpec) -> dict[str, int]:

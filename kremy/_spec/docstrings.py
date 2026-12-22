@@ -43,12 +43,12 @@ def arg_docs_from_docstring(doc: str) -> dict[str, str]:
     """
     docs: dict[str, str] = {}
     lines = doc.splitlines()
-    starts = [index for index, line in enumerate(lines) if line.rstrip() in {f"{heading}:" for heading in ARG_HEADINGS}]
-    if not starts:
+    heading_index = next((index for index, line in enumerate(lines) if section_heading(line) in ARG_HEADINGS), None)
+    if heading_index is None:
         return docs
     entry_indent: int | None = None
     current: str | None = None
-    for line in lines[starts[0] + 1:]:
+    for line in lines[heading_index + 1:]:
         if not line.strip():
             continue
         indent = indent_of(line)

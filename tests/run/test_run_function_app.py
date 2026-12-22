@@ -5,7 +5,10 @@ End to end through `cli([...])`, stdout and stderr captured. For a wrong command
 something was written are checked here; what is written is `errors/test_errors_usage.py`'s and
 `errors/test_errors_values.py`'s.
 """
+import copy
 import functools
+import pickle
+from collections.abc import Callable
 from typing import Any
 import os
 import shlex
@@ -594,6 +597,29 @@ def test_a_private_default_is_handed_as_it_is(capsys: pytest.CaptureFixture[str]
     assert (cli(["a"]), cli(["b"])) == (0, 0)
     assert capsys.readouterr().out == "True True\nTrue True\n"
     assert cache == {"a": 0, "b": 1}
+
+
+def test_an_app_with_kremys_flags_can_be_sent_to_another_process(capsys: pytest.CaptureFixture[str]) -> None:
+    """A pool of processes pickles what it is given to run: `pool.submit(cli, ["Ana"])`."""
+    cli = Main(greet, version = "1.0", verbosity = True, log = True)
+    assert pickle.loads(pickle.dumps(cli))(["Ana", "-v"]) == EXIT_OK
+    assert capsys.readouterr().out == "Hello Ana\n"
+
+
+@pytest.mark.parametrize("again", [copy.deepcopy, lambda cli: pickle.loads(pickle.dumps(cli))])
+def test_a_copied_app_still_asks_for_what_is_required(
+    again: Callable[[Main], Main],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+    monkeypatch.setattr(sys, "argv", ["app"])
+    assert again(Main(greet))([]) == EXIT_USAGE
+    assert capsys.readouterr().err == (
+        "error: app needs <name>\n"
+        "write: app <name>\n"
+        "usage: app <name: text> [<times: int>] [--loud]\n"
+        "see: app --help\n"
+        )
 
 
 # ── what code passes in: enforced checks the arguments of an entry point ───────────────────────────────

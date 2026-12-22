@@ -8,7 +8,7 @@ run: it is given the level of the only run in progress, as its lines are given t
 """
 from .._spec import Entry, Flag
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from .kept import KeptFlag
@@ -78,23 +78,24 @@ def restore_verbosity(previous: _RunLevel | None) -> None:
     return
 
 
+_KEPT_FOR: Final = "which kremy keeps for verbosity (Main(..., verbosity = True))"
+
+
+def _verbosity_clash(entry: Entry) -> str | None:
+    """What is wrong with an entry that takes `--verbose` or `-v`: a module's function, so an app can be pickled."""
+    if entry.form == "--verbose" or entry.name in ("v", "verbose"):
+        return f"{entry.name} would be typed --verbose or -v, {_KEPT_FOR}. Rename it, or leave verbosity off"
+    if entry.short == "v" or entry.form == "-v":
+        return f"{entry.name} takes the short name -v, {_KEPT_FOR}. Give it another short name, or leave verbosity off"
+    return None
+
+
 def kept_verbosity() -> "KeptFlag":
     """What an app with `Main(..., verbosity = True)` keeps for kremy: `-v` to `-vvv`, `--verbose`, and a command's name."""
     from .kept import KeptFlag                          # only for an app with verbosity
 
-    kept_for = "which kremy keeps for verbosity (Main(..., verbosity = True))"
-
-    def clash(entry: Entry) -> str | None:
-        if entry.form == "--verbose" or entry.name in ("v", "verbose"):
-            return f"{entry.name} would be typed --verbose or -v, {kept_for}. Rename it, or leave verbosity off"
-        if entry.short == "v" or entry.form == "-v":
-            return (
-                f"{entry.name} takes the short name -v, {kept_for}. Give it another short name, or leave verbosity off"
-                )
-        return None
-
     return KeptFlag(
-        clash = clash,
+        clash = _verbosity_clash,
         flag = Flag(
             name = "verbose",
             form = "--verbose",
@@ -105,5 +106,5 @@ def kept_verbosity() -> "KeptFlag":
             doc = "Print more: -v, -vv, -vvv or --verbose, each one more.",
             short = "v",
             ),
-        command_clash = f"named verbose clashes with --verbose, {kept_for}. Rename it, or leave verbosity off",
+        command_clash = f"named verbose clashes with --verbose, {_KEPT_FOR}. Rename it, or leave verbosity off",
         )

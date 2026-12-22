@@ -3,9 +3,8 @@ A secret's value is never shown: where one was typed in a line, by its place, an
 for it, in a sentence and in a fix line. A line is read here as leniently as it was typed: a value that may be a secret
 (the word after a secret flag left empty, `--token:s3cret`, a passphrase not in quotes) is hidden rather than risked.
 """
-from .error_displays import RunContext
-from .._spec import AppSpec, Entry, Flag, GroupSpec, Node, Positional, command_key, flag_form
-from .._values.bind import is_secret
+from .run_context import RunContext
+from .._spec import AppSpec, Entry, Flag, GroupSpec, Node, Positional, command_key, flag_form, is_secret
 from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
 from .._scan.unknown_flag import unknown_flag_problem
 from .._scan.words import HELP, VERSION, find_glued_int_flag, switch_bundle

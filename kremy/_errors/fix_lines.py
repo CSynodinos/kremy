@@ -137,11 +137,12 @@ def positional_in_place(
     positional: Positional,
     *,
     start: int = 0,
-    ) -> list[str]:
+    ) -> list[str] | None:
     """
     The line with a positional typed by name, where it can only be typed by place, written in its place: the flag
     word gone, its value among the words typed by place at that positional's slot (`greet --times 2 Ana` is
-    `greet Ana 2`); a `*args` word after them.
+    `greet Ana 2`); a `*args` word after them. `None` when no word can say it by place: one before it is left out, so
+    the value would be that one's (`copy a b --level 3`, `mode` not typed), or the value is `--`.
 
     Args:
         context (RunContext): The run.
@@ -162,9 +163,13 @@ def positional_in_place(
     named = {p.name for p in spec.positionals if any(form in typed_forms for form in forms_of(p))}
     before = spec.positionals[:spec.positionals.index(positional)]
     slot = sum(1 for p in before if not p.variadic and p.name not in named)
+    if slot > len(placed) and not positional.variadic:
+        return None
     at = placed[slot] if not positional.variadic and slot < len(placed) else (placed[-1] + 1 if placed else len(rest))
     if "--" in rest and at > rest.index("--") and not any(i > rest.index("--") for i in placed):
         at = rest.index("--")
+    if value == "--" and "--" not in rest[:at]:
+        return None
     return [*head, *rest[:at], value, *rest[at:]]
 
 

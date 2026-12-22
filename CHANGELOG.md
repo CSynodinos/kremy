@@ -22,6 +22,11 @@ The codebase put in order: names, modules and tests. An app behaves as with 0.8.
 - With `KREMY_DEBUG`, a version that can't be read (`from_distribution`) had no traceback.
 - A long choice (more than six values) was shown garbled when a value holds one of the private characters kremy marks
   such a choice with (U+E001 to U+E003).
+- A class whose base has an `__init_subclass__` that doesn't call `super()` ended in a traceback, or was told to write
+  `@flags` above itself: it is refused with what to fix.
+- The `write:` line for a positional typed by name that is typed by place only gave the value to another one when a
+  positional before it was left out (`app eu --count 3`, for `<tag> [<region>] [<count>]`, wrote `app eu 3`): there is
+  no such line now, nor for `--` as the value.
 
 ## [0.8.0] - Unreleased
 
@@ -141,8 +146,6 @@ The codebase put in order: names, modules and tests. An app behaves as with 0.8.
 - **Every refusal met while the app's module is imported** (`flag(short = "vv")`, a wrong class keyword, `@hide` above a
   property) is two lines, the message and the app's line; most were a Python traceback. So were an annotation that is no
   type (`"list[str"`) and a flag's `default_factory` that raises.
-- A class whose base has an `__init_subclass__` that doesn't call `super()` ended in a traceback, or was told to write
-  `@flags` above itself: it is refused with what to fix.
 - A flag named `kremy` with no default was accepted, and every run then failed.
 - A method decorated into something else (`functools.cache`, `cached_property`, `partialmethod`) was refused with its
   `repr` and advice for a flag. No message shows an object's `repr` as a default.

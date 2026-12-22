@@ -195,15 +195,16 @@ def sentence_and_fix(problem: UsageProblem, context: RunContext, *, alone: bool 
             assert isinstance(spec, CommandSpec)
             typed_name = form.lstrip("-")
             positional = next(p for p in spec.positionals if flag_form(p.name).lstrip("-") == typed_name)
+            line = positional_in_place(
+                context = context,
+                spec = spec,
+                word = word,
+                positional = positional,
+                start = problem.command_start,
+                )
             return (
                 f"<{without_trailing_underscore(positional.name)}> is typed by place, never by name",
-                Fix(whole_line = tuple(positional_in_place(
-                    context = context,
-                    spec = spec,
-                    word = word,
-                    positional = positional,
-                    start = problem.command_start,
-                    ))),
+                Fix(whole_line = tuple(line)) if line is not None else Fix(),
                 )
         case "flag_too_early":
             #* The flag (and its value) moved after the command, before any `--`: two edits, so it can be made with

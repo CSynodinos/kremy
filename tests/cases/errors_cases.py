@@ -33,6 +33,9 @@ def greet(
 def copy(src: str, dest: str = "-", *rest: str, v: bool = False, q: bool = False, tag: list[str] = []) -> None: ...
 
 
+def ship(tag: str, region: str = "us", count: str = "1", /) -> None: ...
+
+
 def none() -> None: ...
 
 
@@ -99,6 +102,11 @@ USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
      "<name> is typed by place, never by name", "python3 app.py --loud Ana --"),
     (greet, ["--times", "2", "--", "-a"], "positional_as_flag",
      "<times> is typed by place, never by name", "python3 app.py -- -a 2"),
+    #* ... no line when one before it isn't typed: by place the value would be that one's; nor for a -- as the value
+    (ship, ["app", "--count", "3"], "positional_as_flag", "<count> is typed by place, never by name", ""),
+    (ship, ["app", "eu", "--count", "3"], "positional_as_flag",
+     "<count> is typed by place, never by name", "python3 app.py app eu 3"),
+    (greet, ["--name=--"], "positional_as_flag", "<name> is typed by place, never by name", ""),
     (copy, ["a", "--rest", "z", "b"], "positional_as_flag",
      "<rest> is typed by place, never by name", "python3 app.py a b z"),
     #* ... *args after every word typed by place, before the flags after them

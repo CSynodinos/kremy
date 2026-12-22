@@ -35,6 +35,11 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   whole: `the shell split [1, 2] at its spaces: write it without them, or in quotes`, with its fix. Completion offers
   nothing for such a positional. A flag of a list is unchanged (repeated), and so is `*args`.
 
+### Changed
+
+- **Requires enforced 0.5.3 or later** (was 0.5.2): with an earlier one a `Literal` of numbers (`Literal[1, 2]`)
+  refused every value typed.
+
 ### Fixed
 
 - **A positional annotated as a list was accepted, but could never be given:** `def show(load: list)` took one word

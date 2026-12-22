@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 __all__ = [
     "annotation_name",
     "check_typed_once",
+    "clash_wording",
     "command_key",
     "describe_object",
     "flag_form",
@@ -43,6 +44,25 @@ def joined_with_and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
+def clash_wording(forms: Iterable[tuple[str, str]], wording: Callable[[str, list[str]], str]) -> str:
+    """
+    What is wrong with forms typed for more than one thing, all of them at once, and the fix; empty when none is.
+
+    Args:
+        forms (Iterable[tuple[str, str]]): Each form (`--type`, `-n`) with what it is typed for.
+        wording (Callable[[str, list[str]], str]): Says one clash, from the form and all it is typed for.
+    """
+    typed_for: dict[str, list[str]] = {}
+    for form, name in forms:
+        typed_for.setdefault(form, []).append(name)
+    clashes = [(form, names) for form, names in typed_for.items() if len(names) > 1]
+    if not clashes:
+        return ""
+    pair = len(clashes) == 1 and len(clashes[0][1]) == 2
+    fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
+    return f"{'; '.join(wording(form, names) for form, names in clashes)}. {fix}"
+
+
 def check_typed_once(label: str, entries: Iterable[Entry]) -> None:
     """
     Refuse names that would be typed the same: every form (`--type`, `-n`) shared by two or more, all of them at once.
@@ -54,20 +74,13 @@ def check_typed_once(label: str, entries: Iterable[Entry]) -> None:
     Raises:
         KremyDefinitionError: Every clash, each with all the names that share its form, and the fix.
     """
-    owners: dict[str, list[str]] = {}
-    for entry in entries:
-        for typed in forms_of(entry):
-            owners.setdefault(typed, []).append(entry.name)
-    clashes = [(typed, names) for typed, names in owners.items() if len(names) > 1]
-    if not clashes:
-        return
-    said = [
-        f"{joined_with_and(names)} would {'both' if len(names) == 2 else 'all'} be typed {typed}"
-        for typed, names in clashes
-        ]
-    pair = len(clashes) == 1 and len(clashes[0][1]) == 2
-    fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
-    raise KremyDefinitionError(f"{label}: {'; '.join(said)}. {fix}")
+    clash = clash_wording(
+        ((form, entry.name) for entry in entries for form in forms_of(entry)),
+        lambda form, names: f"{joined_with_and(names)} would {'both' if len(names) == 2 else 'all'} be typed {form}",
+        )
+    if clash:
+        raise KremyDefinitionError(f"{label}: {clash}")
+    return
 
 
 def flag_form(name: str) -> str:

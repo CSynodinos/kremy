@@ -4,7 +4,9 @@ app, or a `Protocol` the app fits; its parent the group above), and every name t
 along its path.
 """
 from .._classes import declared_generic, is_plugin_command
-from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label, joined_with_and
+from .._spec import CommandSpec, Entry, KremyDefinitionError, clash_wording, forms_of, function_label, joined_with_and
+from collections.abc import Iterable, Iterator
+from itertools import chain
 from typing import Any, ForwardRef, Protocol
 import inspect
 import sys
@@ -187,34 +189,27 @@ def check_unique_along_path(spec: CommandSpec, *, plugin_labels: dict[type, str]
 
     Args:
         spec (CommandSpec): The command, its path's flags in it.
-        plugin_labels (dict[type, str]): How a plugin's class is named (`plugin "cache" (mycli_cache)`).
+        plugin_labels (dict[type, str]): How a plugin's class is named (`plugin "cache" (mycli_cache)`), when it isn't
+            by its name.
 
     Raises:
         KremyDefinitionError: The first clash, naming both owners, the outer first (`--verbose is declared by App and
             by Deploy`).
     """
-    def owner_of(flag: Flag) -> str:
-        if flag.layer_class is not None and flag.layer_class in plugin_labels:
-            return plugin_labels[flag.layer_class]
-        return flag.declared_by
+    def forms(entries: Iterable[Entry], owner: str) -> Iterator[tuple[str, str]]:
+        return ((form, owner) for entry in entries for form in forms_of(entry))
 
-    own_label = function_label(inspect.unwrap(spec.target))
-    entries: list[tuple[str, str]] = [
-        *((typed, owner_of(flag)) for layer in spec.layers for flag in layer.flags for typed in forms_of(flag)),
-        *((typed, flag.declared_by) for flag in spec.flags if flag.layer_class is None for typed in forms_of(flag)),
-        *((typed, own_label) for positional in spec.positionals for typed in forms_of(positional)),
-        ]
-
+    label = function_label(inspect.unwrap(spec.target))
     #* Each entry is one flag or positional, and a class's own two of one form are refused before: any form seen twice
     #* is a clash, whatever the owners are called (two classes may share a name).
-    declared: dict[str, list[str]] = {}
-    for form, owner in entries:
-        declared.setdefault(form, []).append(owner)
-    clashes = [(form, owners) for form, owners in declared.items() if len(owners) > 1]
-    if clashes:
-        said = [f"{form} is declared by {_joined_owners(owners)}" for form, owners in clashes]
-        pair = len(clashes) == 1 and len(clashes[0][1]) == 2
-        fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
-        raise KremyDefinitionError(f"{'; '.join(said)}. {fix}")
-
+    clash = clash_wording(
+        chain(
+            *(forms(layer.flags, plugin_labels.get(layer.cls, layer.cls.__name__)) for layer in spec.layers),
+            forms(spec.own_flags, label),
+            forms(spec.positionals, label),
+            ),
+        lambda form, owners: f"{form} is declared by {_joined_owners(owners)}",
+        )
+    if clash:
+        raise KremyDefinitionError(clash)
     return

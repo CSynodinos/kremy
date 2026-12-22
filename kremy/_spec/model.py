@@ -190,6 +190,11 @@ class CommandSpec:
     hidden: bool = False
     static: bool = False
 
+    @property
+    def own_flags(self) -> tuple[Flag, ...]:
+        """Its own flags (its keyword-only parameters, and plain switches), never a class's along its path."""
+        return tuple(flag for flag in self.flags if flag.layer_class is None)
+
 
 @dataclass(frozen = True, slots = True)
 class GroupSpec:

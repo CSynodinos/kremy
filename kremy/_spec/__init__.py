@@ -29,6 +29,7 @@ from .model import (
 from .names import (
     annotation_name,
     check_typed_once,
+    clash_wording,
     command_key,
     describe_object,
     flag_form,
@@ -116,6 +117,7 @@ __all__ = [
     "build_method_spec",
     "check_parameter",
     "check_typed_once",
+    "clash_wording",
     "classes_in",
     "command_key",
     "describe_object",

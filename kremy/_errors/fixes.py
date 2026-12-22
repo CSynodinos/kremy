@@ -5,7 +5,7 @@ to be shown only if it reads clean, and quoted for the shell (a placeholder, `<n
 from .run_context import RunContext
 from .hidden_secrets import Placeholder, words_with_secrets_hidden
 from .shell_quoting import shell_join
-from .._spec import AppSpec, CommandSpec, Entry, GroupSpec, Node, Positional, bracketed_parts, forms_of
+from .._spec import AppSpec, CommandSpec, GroupSpec, Node, Positional, bracketed_parts, forms_of
 from .._values.bind import ValueProblems, bind_parameters, brackets_are_read
 from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass, replace
@@ -157,20 +157,7 @@ def positional_in_place(
     if not equals:
         value = argv[index + 1] if takes_next else ""
     rest: list[str] = [*argv[:index], *argv[index + (2 if takes_next else 1):]]
-    #* The words typed by place, found as the scanner finds them: what isn't a flag or a flag's value.
-    table: dict[str, Entry] = flag_table(spec)
-    placed: list[int] = []
-    position, after_dashes = 0, False
-    while position < len(rest):
-        typed = rest[position]
-        if after_dashes or not looks_like_flag(typed):
-            after_dashes = after_dashes or typed == "--"
-            if typed != "--":
-                placed.append(position)
-            position += 1
-            continue
-        entry = table.get(split_flag_word(typed)[0])
-        position += 2 if entry is not None and not is_switch(entry) and "=" not in typed else 1
+    placed = _places_typed_by_place(spec, rest)
     typed_forms = {split_flag_word(typed)[0] for typed in rest if typed.startswith("-")}
     named = {p.name for p in spec.positionals if any(form in typed_forms for form in forms_of(p))}
     before = spec.positionals[:spec.positionals.index(positional)]
@@ -184,9 +171,8 @@ def positional_in_place(
 def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
     """
     The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
-    without brackets or with an empty item: each one's word written in brackets,
-    its empty items left out (`a,b` as `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as
-    typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
+    without brackets or with an empty item: each one's word written in brackets, its empty items left out (`a,b` as
+    `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
     and every value typed is then read without a problem: a `write:` line is never one that would fail again.
     Empty when a word can't be found where it was typed, or the line would fail.
 
@@ -203,7 +189,7 @@ def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing
     if scanned is None:
         return "", ""
     words = list(context.argv)
-    placed = _placed_words(context, spec)
+    placed = _places_typed_by_place(spec, words)[len(spec.path):]      # past the command's own words
     named, by_place = dict(scanned.positionals_by_name), dict(scanned.positionals_by_place)
     for name in names:
         found = _value_word(context, spec, name, placed)
@@ -242,27 +228,20 @@ def split_list_is_read(node: Node, problem: UsageProblem) -> bool:
     return brackets_are_read(node, problem.value, text)
 
 
-def _placed_words(context: RunContext, spec: CommandSpec) -> list[int]:
-    """
-    Where the words typed by place are in argv, found as the scanner finds them (what isn't a flag or a flag's value,
-    and what follows `--`), past the command's own words (its path).
-    """
-    table: dict[str, Entry] = flag_table(spec)
+def _places_typed_by_place(spec: CommandSpec, words: list[str]) -> list[int]:
+    """Where the words typed by place are, as the scanner reads them: what is no flag nor a flag's value, or is after `--`."""
+    table = flag_table(spec)
     placed: list[int] = []
-    position, after_dashes = 0, False
-    while position < len(context.argv):
-        typed = context.argv[position]
-        if typed == "--" and not after_dashes:
-            after_dashes = True
-            position += 1
-            continue
-        if after_dashes or not looks_like_flag(typed):
-            placed.append(position)
-            position += 1
-            continue
-        entry = table.get(split_flag_word(typed)[0])
-        position += 2 if entry is not None and not is_switch(entry) and "=" not in typed else 1
-    return placed[len(spec.path):]
+    end = words.index("--") if "--" in words else len(words)
+    position = 0
+    while position < end:
+        word = words[position]
+        position += 1
+        if not looks_like_flag(word):
+            placed.append(position - 1)
+        elif (entry := table.get(split_flag_word(word)[0])) is not None and not is_switch(entry) and "=" not in word:
+            position += 1                               # its value is the next word
+    return [*placed, *range(end + 1, len(words))]
 
 
 def _value_word(context: RunContext, spec: CommandSpec, name: str, placed: list[int]) -> tuple[int, str, str] | None:

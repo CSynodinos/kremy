@@ -113,19 +113,29 @@ def _app_has_a_broken_pipe() -> bool:
 def _broken_descriptors(descriptors: list[int]) -> list[int]:
     """Those of the descriptors that are written to with nobody to read; none where the system can't be asked (Windows)."""
     import select
-    import stat
 
     if not hasattr(select, "poll"):
         return []
     poll = select.poll()
     for descriptor in descriptors:
         poll.register(descriptor, select.POLLOUT)
-    #* A pipe says POLLERR to its writer (POLLHUP is a reader's end of file, no error), a socket POLLHUP to both.
+    #* A pipe says POLLERR to its writer (on macOS POLLHUP, which is no error for a reader's end), a socket POLLHUP to both.
     return [
         descriptor for descriptor, events in poll.poll(0)
         if events & select.POLLERR
-        or (events & select.POLLHUP and not events & select.POLLNVAL and stat.S_ISSOCK(os.fstat(descriptor).st_mode))
+        or (events & select.POLLHUP and not events & select.POLLNVAL and _is_written_to(descriptor))
         ]
+
+
+def _is_written_to(descriptor: int) -> bool:
+    """Whether a descriptor is a socket, or a pipe's end that is written to."""
+    import fcntl
+    import stat
+
+    mode = os.fstat(descriptor).st_mode
+    if stat.S_ISFIFO(mode):
+        return fcntl.fcntl(descriptor, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY
+    return stat.S_ISSOCK(mode)
 
 
 def _send_nowhere(stream: TextIO) -> None:

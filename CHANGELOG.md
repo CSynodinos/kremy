@@ -31,6 +31,10 @@ The codebase put in order: names, modules and tests. An app behaves as with 0.8.
   quotes: `<n>: "hunter2" is not an int`). In a command that takes a secret, a value typed by place that is refused is
   no longer quoted (`<n>: the value typed is not an int`), and a `write:` line has `<n>` for it.
   Nor is a word too many (`app hunter2`, its `--password` forgotten).
+- **On macOS, `mycli | head` ended in a traceback** (`BrokenPipeError`) when the output wasn't buffered or was long: it
+  ends quietly there too, with exit code 141.
+- **Completion in bash 3.2, macOS's own:** a value with a `:`, a `=` or an `@` in it was written twice
+  (`http:http://...`), and a folder had no `/` after it.
 
 ## [0.8.0] - Unreleased
 

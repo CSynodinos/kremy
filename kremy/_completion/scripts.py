@@ -15,7 +15,7 @@ __all__ = [
 
 
 _BASH: Final = r"""@FUNCTION@() {
-    local IFS=$'\n' line=${COMP_LINE:0:COMP_POINT} word kind value raw current listing= open= head= quote=1 i
+    local IFS=$'\n' line=${COMP_LINE:0:COMP_POINT} word kind value raw current listing= open= head= cut= quote=1 i
     local -a words=()
     COMPREPLY=()
     #* COMP_WORDS splits a word at `=` and `:`: a piece with no blank before it in the line belongs to the word before
@@ -42,7 +42,14 @@ _BASH: Final = r"""@FUNCTION@() {
         case $open${word:i:1} in
             \\ | \"\\) i=$(( i + 1 )) ;;
             \' | \") open=${word:i:1} head=${word:0:i} ;;
-            \'\' | \"\") open= head= ;;
+            \'\' | \"\") open= head=$cut ;;
+            #* bash 3.2, macOS's, leaves the word whole in COMP_WORDS; readline replaces the same part of it
+            [=:@])
+                if (( BASH_VERSINFO < 4 )) && [[ $COMP_WORDBREAKS == *"${word:i:1}"* ]]; then
+                    cut=${word:0:i+1}
+                    [[ $cut != *@ ]] || cut=${word:0:i}
+                    head=$cut
+                fi ;;
         esac
     done
     words+=("${raw%"$word"}$head")
@@ -68,7 +75,11 @@ _BASH: Final = r"""@FUNCTION@() {
     done < <(_KREMY_COMPLETE_WORDS="${words[*]}" KREMY_COMPLETE=bash_complete @COMMAND@ 2> /dev/null)
     if [[ $listing ]]; then
         compopt -o filenames 2> /dev/null && quote=0
-        while read -r value; do COMPREPLY+=("${value#"$head"}"); done < <(compgen $listing -- "$current")
+        while read -r value; do
+            #* What `filenames` does, where there is no compopt (bash 3.2): a folder ends in `/`
+            (( ! quote )) || [[ ! -d $value ]] || value+=/
+            COMPREPLY+=("${value#"$head"}")
+        done < <(compgen $listing -- "$current")
     fi
     if (( quote )); then
         for i in "${!COMPREPLY[@]}"; do

@@ -191,7 +191,7 @@ def _bash(fake: Fake, line: str, *comp_words: str) -> list[str]:
     ("line", "comp_words", "words", "candidates"),
     [
         ("kremy-demo dep", ["kremy-demo", "dep"], "dep", _BASH_PLAIN),
-        ("kremy-demo dep ", ["kremy-demo", "dep", ""], "dep\n", [*_BASH_PLAIN, "a\\ dir", "file\\ one"]),
+        ("kremy-demo dep ", ["kremy-demo", "dep", ""], "dep\n", [*_BASH_PLAIN, "a\\ dir/", "file\\ one"]),
         ("kremy-demo fi", ["kremy-demo", "fi"], "fi", [*_BASH_PLAIN, "file\\ one"]),
         #* readline replaces what follows the last `:`: the URL loses what is typed before it
         (
@@ -206,7 +206,7 @@ def _bash(fake: Fake, line: str, *comp_words: str) -> list[str]:
             "--url\nhttp:",
             ["deploy\\ now", "status", "//x:1/a\\ b"],
             ),
-        ("kremy-demo a=b ", ["kremy-demo", "a", "=", "b", ""], "a=b\n", [*_BASH_PLAIN, "a\\ dir", "file\\ one"]),
+        ("kremy-demo a=b ", ["kremy-demo", "a", "=", "b", ""], "a=b\n", [*_BASH_PLAIN, "a\\ dir/", "file\\ one"]),
         ("kremy-demo a= b", ["kremy-demo", "a", "=", "b"], "a=\nb", _BASH_PLAIN),
         #* a quoted word is read as bash reads it; in an open quote, a candidate goes in as it is
         ("kremy-demo \"a b\" 'c", ["kremy-demo", '"a b"', "'c"], "a b\nc", ["deploy now", "status", "http://x:1/a b"]),
@@ -230,7 +230,24 @@ def test_bash_asks_for_the_words_and_offers_the_candidates(
 @_POSIX_ONLY
 def test_bash_lists_directories_only_for_dir(fake: Fake) -> None:
     fake.answers("dir\t\t\n")
-    assert _bash(fake, "kremy-demo ", "kremy-demo", "") == ["a\\ dir"]
+    assert _bash(fake, "kremy-demo ", "kremy-demo", "") == ["a\\ dir/"]
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(("typed", "answer", "offered"), [
+    ("http:", "http://x:1", "//x:1"),
+    ("a:b@c:", "a:b@c:d", "d"),
+    ("a@b@c", "a@b@cd", "@cd"),
+    ("ana@", "ana@ex.org", "@ex.org"),
+    ('"a:b', "a:bc", "a:bc"),
+    ])
+def test_bash_3_2_leaves_a_word_whole_and_replaces_its_end(fake: Fake, typed: str, answer: str, offered: str) -> None:
+    #* macOS's bash: `:`, `=` and `@` don't split COMP_WORDS there. Its version is written in, whatever bash runs this.
+    fake.answers(f"plain\t{answer}\t\n")
+    script = fake.script("bash")
+    script.write_text(script.read_text(encoding = "utf-8").replace("BASH_VERSINFO < 4", "3 < 4"), encoding = "utf-8")
+    argv = [_needs("bash"), "--norc", "--noprofile", "-c", _BASH_DRIVER, "_", str(script), f"kremy-demo {typed}"]
+    assert fake.run([*argv, "kremy-demo", typed]).split("\0")[:-1] == [offered]
 
 
 @_POSIX_ONLY

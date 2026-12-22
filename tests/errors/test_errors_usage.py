@@ -53,10 +53,9 @@ def test_usage_problem_worded(fn: Callable[..., object], argv: list[str], kind: 
     assert usage_problem_line(problem, context) == WordedProblem(text, fix)
 
 
-def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
-    #* The scanner counts the words that move; a problem made without the count has only the whole line.
+def test_a_flag_too_early_made_by_hand_is_looked_for_in_the_line() -> None:
     spec = build_function_spec(greet)
-    problem = UsageProblem(kind = "flag_too_early", word = "--loud", node = spec, line = ("Ana", "--loud"))
+    problem = UsageProblem(kind = "flag_too_early", word = "--loud", node = spec)
     context = RunContext(argv = ("--loud", "Ana"), program = PROGRAM, target = greet)
     assert usage_problem_line(problem, context) == WordedProblem(
         "--loud must come after the command", "python3 app.py Ana --loud"

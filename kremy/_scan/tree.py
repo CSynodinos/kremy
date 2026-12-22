@@ -4,15 +4,16 @@ for help, and the plugin a line is about (a disabled one included).
 """
 from .problems import UsageProblem
 from .words import (
-    AppEntries,
     HELP,
     VERSION,
+    FlagTable,
     find_glued_int_flag,
     flag_table,
     is_switch,
     looks_like_flag,
+    next_is_value,
+    read_flag_word,
     split_flag_word,
-    switch_bundle,
     )
 from .unknown_flag import closest_name
 from .._spec import (
@@ -26,16 +27,17 @@ from .._spec import (
     forms_of,
     is_displayed,
     )
+from functools import cached_property
 
 
 __all__ = [
-    "app_entries",
-    "disabled_plugin_sentence",
+    "AppEntries",
     "entries_at",
     "find_commands_with_flag",
     "find_glued_int_flag_in_app",
     "path_reached",
     "plugin_on_path",
+    "unknown_command_problem",
     ]
 
 
@@ -44,6 +46,8 @@ def plugin_on_path(app: AppSpec, words: list[str]) -> str:
     The plugin a line is about: the first command or group on its path when it is a plugin, a disabled one included,
     else empty. Words that name nothing are no plugin's (the line is refused when it is scanned).
     """
+    if not app.plugins and not app.disabled_plugins:
+        return ""
     try:
         path = path_reached(app, words[: words.index("--") if "--" in words else len(words)])
     except UsageProblem as problem:
@@ -51,60 +55,89 @@ def plugin_on_path(app: AppSpec, words: list[str]) -> str:
     return path[0] if path and path[0] in app.plugins else ""
 
 
-def disabled_plugin_sentence(node: AppSpec | GroupSpec, word: str) -> str | None:
+def unknown_command_problem(node: AppSpec | GroupSpec, word: str, word_index: int) -> UsageProblem:
     """
-    The sentence for a word that names a disabled plugin (its label, and why), or `None` when it names none: only the
+    The problem with a word of the path that names no command or group there: `private_command`, `disabled_plugin` (its
+    reason the sentence that says why), or `unknown_command` (its fix the closest).
+    """
+    if word in node.private_methods:
+        return UsageProblem("private_command", word, node, word_index = word_index)
+    if sentence := _disabled_plugin_sentence(node, word):
+        return UsageProblem("disabled_plugin", word, node, word_index = word_index, reason = sentence)
+    close = closest_name(command_key(word), displayed_only(node.children))
+    return UsageProblem("unknown_command", word, node, fix = (close,) if close else (), word_index = word_index)
+
+
+def _disabled_plugin_sentence(node: AppSpec | GroupSpec, word: str) -> str:
+    """
+    The sentence for a word that names a disabled plugin (its label, and why), or empty when it names none: only the
     app has plugins, and a name is matched as a command's is (`my-cache` is `my_cache`): its command word, or its entry
     point's name.
     """
-    if not isinstance(node, AppSpec):
-        return None
     key = command_key(word)
-    found = next(
-        (
-            plugin for plugin in node.disabled_plugins
-            if key in (command_key(plugin.typed), command_key(plugin.name))
-            ),
-        None,
-        )
-    if found is None:
-        return None
+    plugins = node.disabled_plugins if isinstance(node, AppSpec) else ()
+    disabled = next((each for each in plugins if key in (command_key(each.typed), command_key(each.name))), None)
+    if disabled is None:
+        return ""
     #* The reason's fix is the plugin author's; the user of the app can update or remove the plugin.
-    user = f". If it is not yours, update or uninstall {found.distribution}" if found.distribution else ""
-    return f"{found.label} is disabled: {found.reason}" + ("" if "uninstall" in found.reason else user)
+    distribution = disabled.distribution
+    user = f". If it is not yours, update or uninstall {distribution}" if distribution else ""
+    return f"{disabled.label} is disabled: {disabled.reason}" + ("" if "uninstall" in disabled.reason else user)
 
 
-def app_entries(app: AppSpec) -> AppEntries:
+class AppEntries:
     """
-    Everything the app lets be typed by name anywhere: the app's, every group's and every command's. Among several
-    of one form and kind, one the app may name (not hidden).
+    Everything a class app lets be typed by name anywhere, by form: the app's, every group's and every command's. One form
+    may be a switch in one command and take a value in another, so there are two tables, which differ for such a form
+    only: what the app reads never depends on the order its commands are declared in. Among several of one form and
+    kind, one the app may name (not hidden).
+
+    Made when first asked for: a line that is right seldom needs the whole tree.
+
+    Attributes:
+        valued (FlagTable): Each form as the entry that takes a value, where one does.
+        switches (FlagTable): Each form as the switch, where one is.
     """
-    valued: dict[str, Entry] = {}
-    switches: dict[str, Entry] = {}
-    for node in _every_node(app):
-        for form, entry in flag_table(node).items():
-            if (known := valued.get(form)) is None:
-                valued[form] = switches[form] = entry
-            elif known is not entry:
-                valued[form] = min(known, entry, key = lambda one: (is_switch(one), not is_displayed(one)))
-                switches[form] = min(
-                    switches[form], entry, key = lambda one: (not is_switch(one), not is_displayed(one)),
-                    )
-    return AppEntries(valued, switches)
+    def __init__(self, app: AppSpec) -> None:
+        self._app = app
+        return
+
+    @property
+    def valued(self) -> FlagTable:
+        return self._tables[0]
+
+    @property
+    def switches(self) -> FlagTable:
+        return self._tables[1]
+
+    @cached_property
+    def _tables(self) -> tuple[FlagTable, FlagTable]:
+        valued: FlagTable = {}
+        switches: FlagTable = {}
+        for node in _every_node(self._app):
+            for form, entry in flag_table(node).items():
+                if (known := valued.get(form)) is None:
+                    valued[form] = switches[form] = entry
+                elif known is not entry:
+                    valued[form] = min(known, entry, key = lambda one: (is_switch(one), not is_displayed(one)))
+                    switches[form] = min(
+                        switches[form], entry, key = lambda one: (not is_switch(one), not is_displayed(one)),
+                        )
+        return valued, switches
 
 
-def entries_at(entries: AppEntries, node: Node, words: list[str], index: int) -> dict[str, Entry]:
+def entries_at(app_entries: AppEntries, node: Node, words: list[str], index: int) -> FlagTable:
     """
     What a flag word before the command is read by: when the next word names a command (or a group) where the line
     is, that word is the path, so a form that may be a switch is one; else it is the value of a form that may take one.
 
     Args:
-        entries (AppEntries): Every flag of the app (`app_entries`).
+        app_entries (AppEntries): Every flag of the app.
         node (Node): Where the path had got to.
         words (list[str]): The line.
         index (int): The place after the flag word.
     """
-    return entries.switches if _names_a_command(node, words, index) else entries.valued
+    return app_entries.switches if _names_a_command(node, words, index) else app_entries.valued
 
 
 def _names_a_command(node: Node, words: list[str], index: int) -> bool:
@@ -174,7 +207,7 @@ def _own_entries(node: CommandSpec | GroupSpec) -> list[Entry]:
 
 def _asks_kremy(
     app: AppSpec,
-    entries: AppEntries,
+    app_entries: AppEntries,
     node: Node,
     path: list[str],
     words: list[str],
@@ -186,13 +219,13 @@ def _asks_kremy(
 
     Args:
         app (AppSpec): The app.
-        entries (AppEntries): Every flag of the app (`app_entries`).
+        app_entries (AppEntries): Every flag of the app.
         node (Node): Where the path had got to.
         path (list[str]): The path read so far.
         words (list[str]): The line.
         index (int): The place after the word.
     """
-    if VERSION not in entries.valued:
+    if VERSION not in app_entries.valued:
         return True
     if path:
         return path[0] in app.plugin_versions
@@ -210,50 +243,34 @@ def path_reached(app: AppSpec, words: list[str]) -> tuple[str, ...]:
         words (list[str]): The words before `--`.
 
     Raises:
-        UsageProblem: `unknown_command` (its fix the closest), `private_command`, or `disabled_plugin` (its fix the
-            sentence that says why it is disabled).
+        UsageProblem: A word that names no command (`unknown_command_problem`).
     """
-    entries = app_entries(app)
+    app_entries = AppEntries(app)
     node: Node = app
     path: list[str] = []
     index = 0
-    while index < len(words):
+    while index < len(words) and not isinstance(node, CommandSpec):
         word = words[index]
         index += 1
-        if looks_like_flag(word):
-            form, value = split_flag_word(word)
-            if form in HELP or (form == VERSION and _asks_kremy(app, entries, node, path, words, index)):
-                continue                                    # the help or the version asked for: no flag to read past
-            table = entries_at(entries, node, words, index)
-            if find_glued_int_flag_in_app(app, word) is not None:
-                continue                                    # -d5: a flag and its value in one word
-            if value is None and switch_bundle(form, table) is not None:
-                continue                                    # -ql: switches, which take no word
-            displayed = displayed_only(table)
-            entry = table.get(form) or (table.get(close) if (close := closest_name(form, displayed)) else None)
-            follows = value is None and index < len(words) and not looks_like_flag(words[index])
-            if follows and (entry is None or (form not in table and is_switch(entry))):
+        if not looks_like_flag(word):
+            child = node.children.get(command_key(word))
+            if child is None:
+                raise unknown_command_problem(node, word, index - 1)
+            path.append(command_key(word))
+            node = child
+            continue
+        form, value = split_flag_word(word)
+        if form in HELP or (form == VERSION and _asks_kremy(app, app_entries, node, path, words, index)):
+            continue                                        # the help or the version asked for: no flag to read past
+        table = entries_at(app_entries, node, words, index)
+        read = read_flag_word(word, table)
+        if read is not None:
+            index += read.takes_next_word and next_is_value(words, index)
+        elif value is None and next_is_value(words, index) and find_glued_int_flag_in_app(app, word) is None:
+            close = closest_name(form, displayed_only(table))
+            if not close or is_switch(table[close]):
                 #* A flag that is nobody's, or misspelled near a switch, before a word: that word may be its value
                 #* or the path; which can't be known, so the help is of as far as the path is known (never a guess).
                 break
-            if follows and entry is not None and not is_switch(entry):
-                index += 1                                  # its value
-            continue
-        if isinstance(node, CommandSpec):
-            break
-        found = node.children.get(command_key(word))
-        if found is None:
-            if word in node.private_methods:
-                raise UsageProblem("private_command", word, node, at = index - 1)
-            if (sentence := disabled_plugin_sentence(node, word)) is not None:
-                raise UsageProblem("disabled_plugin", word, node, fix = sentence, at = index - 1)
-            raise UsageProblem(
-                kind = "unknown_command",
-                word = word,
-                node = node,
-                fix = closest_name(command_key(word), displayed_only(node.children)),
-                at = index - 1,
-                )
-        path.append(command_key(word))
-        node = found
+            index += 1                                      # its value
     return tuple(path)

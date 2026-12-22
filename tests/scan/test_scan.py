@@ -162,7 +162,7 @@ def test_only_typed_flags_are_in_scanned() -> None:
 def test_problem(argv: list[str], kind: str, word: str, fix: str) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(DEPLOY, argv)
-    assert (caught.value.kind, caught.value.word, caught.value.fix) == (kind, word, fix)
+    assert (caught.value.kind, caught.value.word, " ".join(caught.value.fix)) == (kind, word, fix)
     assert caught.value.node is DEPLOY
 
 
@@ -281,7 +281,7 @@ def test_dash_count_fix_is_accepted(argv: list[str]) -> None:
         scan_commandspec(DEPLOY, argv)
     problem = caught.value
     assert problem.kind == "dash_count"
-    for spelling in problem.fix.split(" or "):
+    for spelling in problem.fix:
         fixed = [spelling if word == problem.word else word for word in argv]
         scan_commandspec(DEPLOY, fixed)
 
@@ -318,7 +318,7 @@ def test_glued_value_fix_is_accepted_and_keeps_the_value(argv: list[str]) -> Non
         scan_commandspec(DEPLOY, argv)
     problem = caught.value
     assert problem.kind == "glued_value"
-    fixed = [part for word in argv for part in (problem.fix.split(" ") if word == problem.word else [word])]
+    fixed = [part for word in argv for part in (problem.fix if word == problem.word else [word])]
     assert scan_commandspec(DEPLOY, fixed).flags == {"n": problem.word[2:]}
 
 
@@ -365,7 +365,7 @@ def test_more_valid_lines(argv: list[str], expected: ScannedCommand) -> None:
 def test_help_takes_no_value(argv: list[str], kind: str, word: str, fix: str) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(DEPLOY, argv)
-    assert (caught.value.kind, caught.value.word, caught.value.fix) == (kind, word, fix)
+    assert (caught.value.kind, caught.value.word, " ".join(caught.value.fix)) == (kind, word, fix)
 
 
 @pytest.mark.parametrize("word", ["-inf", "-nan", "-Infinity"])
@@ -475,7 +475,7 @@ def test_a_positional_typed_by_name(fn: object, argv: list[str], expected: Scann
 def test_a_positional_typed_by_name_problems(fn: object, argv: list[str], kind: str, word: str, fix: str) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(build_function_spec(fn), argv)  # type: ignore[arg-type]
-    assert (caught.value.kind, caught.value.word, caught.value.fix) == (kind, word, fix)
+    assert (caught.value.kind, caught.value.word, " ".join(caught.value.fix)) == (kind, word, fix)
 
 
 def test_help_wins_over_a_positional_typed_by_name() -> None:

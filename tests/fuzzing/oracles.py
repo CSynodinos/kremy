@@ -277,7 +277,7 @@ def _check_fix_line(cli: Main, argv: list[str], fix: str, program: str, shown: s
     try:
         rescan(filled)
     except UsageProblem as problem:
-        still = {each.kind for each in (problem, *problem.also)}
+        still = {each.kind for each in (problem, *problem.later_problems)}
         placeholders = any(_PLACEHOLDER.search(word) for word in words)
         assert placeholders and still <= _STILL_TO_CHOOSE, f"the fix {fix!r} doesn't read clean ({still}): {shown}"
     return

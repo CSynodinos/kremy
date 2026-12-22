@@ -3,7 +3,7 @@ What the scanner returns: a command line as text (`ScannedCommand`), or what is 
 of the kinds of `ProblemKind`), the first problem carrying the rest.
 """
 from .._spec import Node
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 
@@ -44,7 +44,7 @@ type ProblemKind = Literal[
     "flag_too_early",           # path: a flag that isn't the app's, before or inside the path
     "foreign_flag",             # class app: a flag of another branch (--region is a flag of "deploy", not of "status")
     "unknown_command",          # path: a word that names no command or group
-    "disabled_plugin",            # path: the name of a plugin that is disabled (its reason is the fix)
+    "disabled_plugin",          # path: the name of a plugin that is disabled
     "missing_command",          # path: the line stops at a group, or at the app
     "private_command",          # path: "_notify" is a private method of "deploy"
     ]
@@ -83,64 +83,55 @@ class ScannedCommand:
     flag_forms: dict[str, list[str]] = field(default_factory = dict[str, list[str]], compare = False)
 
 
+@dataclass(eq = False)
 class UsageProblem(Exception):
     """
     Something is wrong in the command line: the user's mistake, found before any value is read.
 
-    It holds the parts of its message, not rendered text: `ErrorDisplay` words it and draws it.
+    It holds the parts of its message, not rendered text: `sentence_and_fix` words it.
 
     Args:
         kind (ProblemKind): Which rule the line broke.
         word (str): The word it broke it at, as typed (`--regoin`), or empty when nothing was typed (too few).
         node (Node): What it was read against: the command, or for a problem of the path the app or the group the
             line had reached.
-        fix (str): The word or words to write instead, or empty when there is none to offer.
-        at (int): Where the word is in argv, when the scanner knows it; else -1.
-        line (tuple[str, ...]): The whole line to write, as words, when the fix moves a word (`flag_too_early`).
+        fix (tuple[str, ...]): The words to write instead (`-q`, `-n`, `5` for `-qn5`), empty when there is none to
+            offer; for what is missing, its placeholders (`<name>`).
+        word_index (int): Where the word is in argv, when the scanner knows it; else -1.
+        command_start (int): Where the command's own words start in argv (after the path; 0 for a function app).
+        word_count (int): How many words of the line it is about: a flag typed too early and its value, or the pieces
+            of a list the shell split.
         owners (tuple[str, ...]): For `foreign_flag`, the commands or groups whose flag it is (`deploy run`).
-        start (int): Where the command's own words start in argv (after the path; 0 for a function app).
-        moved (int): For `flag_too_early`, how many words move (the flag, and its value); for `split_list`, how many
-            words the shell split the one into.
-        value (str): For a dict flag's problems, what was typed after the flag (`REGION`), or the key given twice; for
-            `split_list`, the positional's name; for `count_too_high`, the flag's letter (`v`).
-        also (tuple[UsageProblem, ...]): On a line's first problem, every problem found after it, in the order
-            typed: the line raises its first problem, which carries the rest.
+        typed_value (str): The value typed: after a dict flag (`REGION`), glued to its flag (`5` of `-n5`), or a
+            counted flag's letters (`vvvv`).
+        key (str): For `pair_key_twice`, the key.
+        positional (str): For `split_list`, the positional's name.
+        reason (str): For `disabled_plugin`, the sentence that says why.
+        later_problems (tuple[UsageProblem, ...]): On a line's first problem, every problem found after it, in the
+            order typed: the line raises its first problem, which carries the rest.
     """
-    def __init__(
-        self,
-        kind: ProblemKind,
-        word: str,
-        node: Node,
-        fix: str = "",
-        *,
-        at: int = -1,
-        line: tuple[str, ...] = (),
-        owners: tuple[str, ...] = (),
-        start: int = 0,
-        moved: int = 0,
-        value: str = "",
-        also: "tuple[UsageProblem, ...]" = (),
-        ) -> None:
-        super().__init__(f"{kind}: {word}" + (f" (write {fix})" if fix else ""))
-        self.kind: ProblemKind = kind
-        self.word: str = word
-        self.node: Node = node
-        self.fix: str = fix
-        self.at: int = at
-        self.line: tuple[str, ...] = line
-        self.owners: tuple[str, ...] = owners
-        self.start: int = start
-        self.moved: int = moved
-        self.value: str = value
-        self.also: tuple[UsageProblem, ...] = also
-        return
+    kind: ProblemKind
+    word: str
+    node: Node
+    fix: tuple[str, ...] = ()
+    word_index: int = -1
+    command_start: int = 0
+    word_count: int = 1
+    owners: tuple[str, ...] = ()
+    typed_value: str = ""
+    key: str = ""
+    positional: str = ""
+    reason: str = ""
+    later_problems: "tuple[UsageProblem, ...]" = ()
+
+    def __str__(self) -> str:
+        return f"{self.kind}: {self.word}" + (f" (write {' '.join(self.fix)})" if self.fix else "")
 
 
 def chain_problems(problems: list[UsageProblem]) -> UsageProblem:
     """
-    A line's first problem, carrying every one after it (`also`): the one to raise. They are put in the order typed
-    here, whatever the order they were found in; what the line lacks (`too_few`) has no place in it and comes last.
+    A line's first problem, carrying every one after it (`later_problems`): the one to raise. They are put in the order
+    typed here, whatever the order they were found in; what the line lacks (`too_few`) has no place in it and comes last.
     """
-    first, *rest = sorted(problems, key = lambda problem: (problem.at < 0, problem.at))
-    first.also = tuple(rest)
-    return first
+    first, *rest = sorted(problems, key = lambda problem: (problem.word_index < 0, problem.word_index))
+    return replace(first, later_problems = tuple(rest))

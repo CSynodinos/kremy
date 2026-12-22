@@ -2,14 +2,16 @@
 One word of a command line: whether it is a flag, its name and its value after `=`, a bundle of short switches,
 what can be typed by name, and how many words a flag takes.
 """
-from .._spec import Entry, Flag, Node, forms_of, reads_as_int, without_trailing_underscore
+from .._spec import Entry, Flag, Node, Positional, forms_of, reads_as_int, without_trailing_underscore
+from collections.abc import Container, Sequence
 from typing import Final, NamedTuple
 import re
 
 
 __all__ = [
-    "AppEntries",
     "find_glued_int_flag",
+    "FlagTable",
+    "FlagWord",
     "flag_table",
     "HELP",
     "HELP_ALL",
@@ -18,21 +20,17 @@ __all__ = [
     "is_switch",
     "looks_like_flag",
     "MOST_COUNTED",
+    "next_is_value",
+    "open_positionals",
+    "read_flag_word",
     "split_flag_word",
-    "switch_bundle",
-    "value_word_count",
     "VERSION",
     ]
 
 
-def value_word_count(entry: Entry, value: str | None, words: list[str], index: int) -> int:
-    """
-    How many words after a flag word are its value: none for a switch or a value after `=`, else the next word
-    unless there is none or it looks like a flag.
-    """
-    if is_switch(entry) or value is not None:
-        return 0
-    return 1 if index < len(words) and not looks_like_flag(words[index]) else 0
+def next_is_value(words: Sequence[str], index: int) -> bool:
+    """Whether the word at `index`, the one after a flag's, can be its value: there is one, and it is no flag, nor `--`."""
+    return index < len(words) and not looks_like_flag(words[index])
 
 
 #* -d5: one letter, then digits.
@@ -48,7 +46,11 @@ MOST_COUNTED: Final = 3
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
 
 
-def flag_table(node: Node) -> dict[str, Entry]:
+#* Everything that can be typed by name somewhere, by its form.
+type FlagTable = dict[str, Entry]
+
+
+def flag_table(node: Node) -> FlagTable:
     """
     Everything that can be typed by name, by its form (`--dry-run`, `--name`): every flag, and every positional that
     can be typed by name.
@@ -64,11 +66,11 @@ class AppEntries(NamedTuple):
     the order its commands are declared in.
 
     Args:
-        valued (dict[str, Entry]): Each form as the entry that takes a value, where one does.
-        switches (dict[str, Entry]): Each form as the switch, where one is.
+        valued (FlagTable): Each form as the entry that takes a value, where one does.
+        switches (FlagTable): Each form as the switch, where one is.
     """
-    valued: dict[str, Entry]
-    switches: dict[str, Entry]
+    valued: FlagTable
+    switches: FlagTable
 
 
 def split_flag_word(word: str) -> tuple[str, str | None]:
@@ -98,24 +100,57 @@ def looks_like_flag(word: str) -> bool:
     return word.startswith("-") and word != "-" and _NUMBER_LIKE.fullmatch(word) is None
 
 
-def switch_bundle(form: str, table: dict[str, Entry]) -> list[tuple[str, Entry]] | None:
+def _switch_bundle(form: str, table: FlagTable) -> tuple[Entry, ...] | None:
     """
-    The switches a bundled word names (`-lv` is `-l` and `-v`), each with its letter, in the order typed; `None` when
-    the word is no bundle of short switches: a letter that is no short switch of this command, a value after `=`, or
-    one letter (which names no flag, so is left to the other rules).
+    The switches a bundled word names (`-lv` is `-l` and `-v`), one for each letter; `None` when it is no bundle of
+    short switches: a letter that is none of the table's, or one letter alone (which names no flag).
     """
-    if not form.startswith("-") or form.startswith("--") or len(form) < 3:
+    if form.startswith("--") or len(form) < 3:
         return None
-    bundle: list[tuple[str, Entry]] = []
-    for letter in form[1:]:
-        entry = table.get(f"-{letter}")
-        if entry is None or not is_switch(entry):
-            return None
-        bundle.append((letter, entry))
-    return bundle
+    switches = [entry for letter in form[1:] if (entry := table.get(f"-{letter}")) is not None and is_switch(entry)]
+    return tuple(switches) if len(switches) == len(form) - 1 else None
 
 
-def find_glued_int_flag(word: str, table: dict[str, Entry]) -> tuple[Entry, str] | None:
+class FlagWord(NamedTuple):
+    """
+    A flag word that names something, read.
+
+    Args:
+        entries (tuple[Entry, ...]): What it names: one flag or positional, or a bundle's switches, a letter each.
+        form (str): The form typed (`--dry-run`, `-lq`; `-d` for `-d5`).
+        value (str | None): Its value, when the word holds one: after `=`, or the digits of `-d5`.
+    """
+    entries: tuple[Entry, ...]
+    form: str
+    value: str | None
+
+    @property
+    def is_bundle(self) -> bool:
+        """Whether it is short switches in one word, a letter each."""
+        return len(self.entries) > 1
+
+    @property
+    def takes_next_word(self) -> bool:
+        """Whether its value is the next word's."""
+        return self.value is None and not is_switch(self.entries[0])
+
+
+def read_flag_word(word: str, table: FlagTable) -> FlagWord | None:
+    """
+    What a flag word names, or `None` when it is nothing of the table's: a form as it is (`--region`, `--region=eu`), a
+    bundle of short switches (`-lq`), or a number glued to its flag's letter (`-d5`).
+    """
+    form, value = split_flag_word(word)
+    if (entry := table.get(form)) is not None:
+        return FlagWord((entry,), form, value)
+    if value is None and (bundle := _switch_bundle(form, table)) is not None:
+        return FlagWord(bundle, form, None)
+    if (glued := find_glued_int_flag(word, table)) is not None:
+        return FlagWord((glued[0],), form[:2], glued[1])
+    return None
+
+
+def find_glued_int_flag(word: str, table: FlagTable) -> tuple[Entry, str] | None:
     """
     The flag and the number a word glues together (`-d5` is `-d` and `5`), or `None` when it is no such word: one
     letter that names a flag taking one value read as an integer (or a positional typed by name), then only digits.
@@ -124,7 +159,7 @@ def find_glued_int_flag(word: str, table: dict[str, Entry]) -> tuple[Entry, str]
 
     Args:
         word (str): The word as typed (never its form: `-d5_` would read as `-d5`).
-        table (dict[str, Entry]): What can be typed by name, by form.
+        table (FlagTable): What can be typed by name, by form.
 
     Returns:
         tuple[Entry, str] | None: The flag and its digits.
@@ -175,18 +210,20 @@ def index_of_flag_word(entry: Flag, node: Node, words: list[str], start: int, en
         ValueError: No word of the range types it.
     """
     table = flag_table(node)
-    for position in range(start, end):
-        if not looks_like_flag(words[position]):
-            continue
-        form, value = split_flag_word(words[position])
-        if form in forms_of(entry):
-            return position
-        if (glued := find_glued_int_flag(words[position], table)) is not None and glued[0] is entry:
-            return position
-        bundle = switch_bundle(form, table) if value is None else None
-        if bundle is not None and any(switch is entry for _, switch in bundle):
-            return position
+    for index in range(start, end):
+        word = words[index]
+        read = read_flag_word(word, table) if looks_like_flag(word) else None
+        if read is not None and any(each.name == entry.name for each in read.entries):
+            return index
     raise ValueError(f"no word types {entry.name}")
+
+
+def open_positionals(node: Node, typed_by_name: Container[str]) -> list[Positional]:
+    """The positionals that words typed by place fill, in order: every one but `*args` and those typed by name."""
+    return [
+        positional for positional in node.positionals
+        if not positional.variadic and positional.name not in typed_by_name
+        ]
 
 
 def is_switch(entry: Entry) -> bool:

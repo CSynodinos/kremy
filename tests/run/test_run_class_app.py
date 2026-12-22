@@ -18,6 +18,8 @@ from enforced.data_types import Port
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import build_app_spec
 from kremy._errors import RunContext, WordedProblem, usage_problem_line
+from kremy._errors.fixes import apply_edits
+from kremy._errors.usage_problems import sentence_and_fix
 from kremy._help import build_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
 from kremy.testing import Runner
@@ -233,7 +235,9 @@ def test_help_is_for_the_path_typed_so_far(argv: list[str], path: tuple[str, ...
 def test_help_for_a_word_that_names_nothing_is_refused(argv: list[str], kind: str, word: str, at: int, fix: str) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_app(SPEC, argv)
-    assert (caught.value.kind, caught.value.word, caught.value.at, caught.value.fix) == (kind, word, at, fix)
+    assert (caught.value.kind, caught.value.word, caught.value.word_index, " ".join(caught.value.fix)) == (
+        kind, word, at, fix,
+        )
 
 
 def test_help_after_dashes_is_a_positional() -> None:
@@ -272,7 +276,19 @@ def test_a_problem_of_the_path(argv: list[str], expected: Problem) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_app(SPEC, argv)
     problem = caught.value
-    assert Problem(problem.kind, problem.word, problem.at, problem.fix, problem.line, problem.owners) == expected
+    line: list[str] | None = []
+    if problem.kind == "flag_too_early":                # the line with the flag moved
+        _, fix = sentence_and_fix(problem, RunContext(argv = tuple(argv), program = PROGRAM, target = App))
+        line = apply_edits(tuple(argv), list(fix.edits))
+    assert line is not None
+    assert Problem(
+        kind = problem.kind,
+        word = problem.word,
+        at = problem.word_index,
+        fix = " ".join(problem.fix),
+        line = tuple(line),
+        owners = problem.owners,
+        ) == expected
 
 
 @pytest.mark.parametrize(("argv", "kind", "word", "owners"), [

@@ -7,8 +7,8 @@ from .error_displays import RunContext
 from .._spec import AppSpec, Entry, Flag, GroupSpec, Node, Positional, command_key, flag_form
 from .._values.bind import is_secret
 from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
-from .._scan.unknown_flag import unknown_flag_problem
-from .._scan.words import HELP, VERSION, find_glued_int_flag, switch_bundle
+from .._scan.unknown_flag import read_unknown_flag
+from .._scan.words import HELP, VERSION, read_flag_word
 from collections.abc import Iterable
 from typing import NamedTuple
 import re
@@ -221,27 +221,24 @@ def _secrets_in_line(context: RunContext, node: Node, words: list[str], read_pos
             for_a_positional = for_a_positional or still_to_come or rest_of_one
         if at not in line.left_empty and not for_a_positional:
             continue
-        problem = unknown_flag_problem(node, word, split_flag_word(word)[0], table).problem
-        if problem.kind == "unknown_flag":
+        mistake = read_unknown_flag(node, word, table)
+        if mistake.kind == "unknown_flag":
             #* No flag of the app, nor near one: it is what the user typed for the secret. A flag, or a name a letter off
             #* one, is told as itself; so is any name with two dashes before a positional (`--colour red s3cret`).
             two_dashes = word.startswith("--") or len(word) == 2
-            if not (named and (problem.fix or (two_dashes and at not in line.left_empty))):
+            if not (named and (mistake.fix or (two_dashes and at not in line.left_empty))):
                 #* The whole word, whatever letter of it is a flag's (`-hunter`), but what it names first (`--token:x`).
                 if at not in secrets or _find_secret_after_flag_name(word, names) is None:
                     secrets[at] = word
-        elif (glued := _GLUED_FIX.fullmatch(problem.fix)) is not None and (at in line.left_empty or index >= len(placed)):
+        elif (value := mistake.typed_value) and (at in line.left_empty or index >= len(placed)):
             #* `--key -n5x`, with a flag -n: the secret may start with a flag's letter.
-            value = glued["value"]
-            if value and word.endswith(value) and not word.endswith(f"={value}"):
+            if not word.endswith(f"={value}"):
                 secrets.setdefault(at, value)
     return {at: value for at, value in secrets.items() if not isinstance(words[at], Placeholder)}
 
 
 #* A flag's name as one is written: letters, with dashes between them. A secret typed for one seldom is.
 _NAME = re.compile(r"-{1,2}[^\W\d_]+(?:[-_][^\W\d_]+)*[-_]?")
-#* The fix of a value glued to its flag (`-n 5`, `-n=-x`), or to a bundle's last (`-q -n 5`).
-_GLUED_FIX = re.compile(r"(?:-\w )*-\w[ =](?P<value>.*)", re.DOTALL)
 #* What a value is typed after, besides a space.
 _SEPARATORS = ("=", ":")
 
@@ -331,10 +328,7 @@ def _read_for_secrets(context: RunContext, node: Node, words: list[str]) -> _Sec
 
 def _is_read_as_a_flag(word: str, table: dict[str, Entry]) -> bool:
     """Whether a flag word is read as it is typed: a flag's form, the help, a bundle of switches, `-n5`."""
-    form, value = split_flag_word(word)
-    if form in table or form in (*HELP, VERSION) or find_glued_int_flag(word, table) is not None:
-        return True
-    return value is None and switch_bundle(form, table) is not None
+    return split_flag_word(word)[0] in (*HELP, VERSION) or read_flag_word(word, table) is not None
 
 
 def _is_a_command(node: Node, word: str) -> bool:

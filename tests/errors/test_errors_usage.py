@@ -38,8 +38,8 @@ def problem_of(fn: Callable[..., object], argv: list[str]) -> tuple[UsageProblem
 
 
 def worded(fn: Callable[..., object], argv: list[str]) -> WordedProblem:
-    problem, ctx = problem_of(fn, argv)
-    return usage_problem_line(problem, ctx)
+    problem, context = problem_of(fn, argv)
+    return usage_problem_line(problem, context)
 
 
 @pytest.mark.parametrize(
@@ -48,17 +48,17 @@ def worded(fn: Callable[..., object], argv: list[str]) -> WordedProblem:
     ids = [f"{case[2]}:{' '.join(case[1]) or '(nothing)'}" for case in USAGE_CASES],
     )
 def test_usage_problem_worded(fn: Callable[..., object], argv: list[str], kind: str, text: str, fix: str) -> None:
-    problem, ctx = problem_of(fn, argv)
+    problem, context = problem_of(fn, argv)
     assert problem.kind == kind
-    assert usage_problem_line(problem, ctx) == WordedProblem(text, fix)
+    assert usage_problem_line(problem, context) == WordedProblem(text, fix)
 
 
 def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
     #* The scanner counts the words that move; a problem made without the count has only the whole line.
     spec = build_function_spec(greet)
     problem = UsageProblem(kind = "flag_too_early", word = "--loud", node = spec, line = ("Ana", "--loud"))
-    ctx = RunContext(argv = ("--loud", "Ana"), program = PROGRAM, target = greet)
-    assert usage_problem_line(problem, ctx) == WordedProblem(
+    context = RunContext(argv = ("--loud", "Ana"), program = PROGRAM, target = greet)
+    assert usage_problem_line(problem, context) == WordedProblem(
         "--loud must come after the command", "python3 app.py Ana --loud"
         )
 

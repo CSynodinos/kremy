@@ -48,27 +48,27 @@ __all__ = [
     ]
 
 
-def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> WordedProblem:
+def usage_problem_line(problem: UsageProblem, context: RunContext) -> WordedProblem:
     """
     A usage problem worded (`--lod is not a flag of greet.py`), with its fix as a whole command line: the line typed,
     its word replaced (a value typed after `=` kept); a placeholder where the value is the user's to choose
     (`<name>`). None where which one was meant is the user's to say (`given_twice`), and none that would not read
     clean.
     """
-    text, fix = sentence_and_fix(problem, ctx, alone = True)
+    text, fix = sentence_and_fix(problem, context, alone = True)
     if fix.whole_line is not None:
         words: list[str] | None = list(fix.whole_line)
     else:
-        words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
-    node = node_reached(ctx, words, problem.node) if words is not None else None
-    shown = fix_with_secrets_hidden(ctx, problem.node, node, words) if words is not None and node is not None else None
+        words = apply_edits(context.argv, list(fix.edits)) if fix.edits else None
+    node = node_reached(context, words, problem.node) if words is not None else None
+    shown = (
+        fix_with_secrets_hidden(context, problem.node, node, words)
+        if words is not None and node is not None else None
+        )
     if shown is None:
         return WordedProblem(text)
-    return WordedProblem(
-        text,
-        shell_line(ctx, shown),
-        shell_line(ctx, words_with_secrets_hidden(ctx, problem.node, list(ctx.argv), read_positionals = False)),
-        )
+    typed = words_with_secrets_hidden(context, problem.node, list(context.argv), read_positionals = False)
+    return WordedProblem(text, shell_line(context, shown), shell_line(context, typed))
 
 
 def _bundle_words(fix: str) -> list[str]:
@@ -88,16 +88,16 @@ def _bundle_words(fix: str) -> list[str]:
     return written
 
 
-def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = False) -> tuple[str, Fix]:
+def sentence_and_fix(problem: UsageProblem, context: RunContext, *, alone: bool = False) -> tuple[str, Fix]:
     """
     A usage problem's sentence, by its kind, and its fix. `alone`: it is the line's only problem, so what is missing
     can be told whole, the required flags with the positionals.
     """
     spec, word, fix, start = problem.node, problem.word, problem.fix, problem.start
-    command = command_name(ctx, spec)
+    command = command_name(context, spec)
     form = split_flag_word(word)[0] if word.startswith("-") else word
     #* The word in a sentence, a secret in it hidden: a flag's as typed (`-dry_run`), a value after `=` left out.
-    whole = problem_word_with_secret_hidden(problem, ctx, word_index(problem, ctx))
+    whole = problem_word_with_secret_hidden(problem, context, word_index(problem, context))
     shown = whole.partition("=")[0] if whole.startswith("-") else whole
     match problem.kind:
         case "unknown_flag":
@@ -106,14 +106,14 @@ def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = Fa
                 return text, Fix()
             #* No "did you mean": the fix line names the flag, and it is the line that is copied.
             written = _keep_value(spec, word, fix)
-            return text, replace_word(problem, ctx, written, *_value_to_choose(problem, ctx, written))
+            return text, replace_word(problem, context, written, *_value_to_choose(problem, context, written))
         case "negated_switch":
             #* --no-verbose for the switch --verbose: the word is left out, never turned into its opposite.
-            return f"{fix} is a switch, off unless typed: leave it out", replace_word(problem, ctx)
+            return f"{fix} is a switch, off unless typed: leave it out", replace_word(problem, context)
         case "dash_count":
             one_letter = not fix.startswith("--")
             rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
-            return f"{shown} {rule}", replace_word(problem, ctx, fix)
+            return f"{shown} {rule}", replace_word(problem, context, fix)
         case "bundled_value":
             #* -qn 3, -qn5, -qn=5: the switches are words of their own, and the value flag keeps its value after it.
             written = _bundle_words(fix)
@@ -125,8 +125,8 @@ def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = Fa
             if glued and _holds_secrets(spec, value_flag[:2]) and _are_switches(glued, spec):
                 return text, Fix()                      # -qpv x: as for a glued value, x may be the secret
             if written[-1] == value_flag:                   # -qn with no value after it: the value's placeholder
-                written += _value_to_choose(problem, ctx, value_flag)
-            return text, replace_word(problem, ctx, *written)
+                written += _value_to_choose(problem, context, value_flag)
+            return text, replace_word(problem, context, *written)
         case "glued_value":
             #* The value as typed, one word, even with spaces in it: never split again.
             flag_word, _, value = fix.partition(" ")
@@ -137,22 +137,22 @@ def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = Fa
             if value and _holds_secrets(spec, flag_word[:2]) and _are_switches(value, spec):
                 #* -pq x: is q the secret, or a switch and x the secret? A fix line would show x in the second case.
                 return text, Fix()
-            return text, replace_word(problem, ctx, *replacement)
+            return text, replace_word(problem, context, *replacement)
         case "switch_value":
             return (
                 f"{shown} is a switch: typing it sets it, so it takes no value",
-                replace_word(problem, ctx, fix),
+                replace_word(problem, context, fix),
                 )
         case "help_value":
-            return f"{shown} takes no value", replace_word(problem, ctx, form)
+            return f"{shown} takes no value", replace_word(problem, context, form)
         case "missing_value":
             entry = flag_table(spec).get(form)
             aliases = named_aliases(spec)
             kind = type_wording(entry.annotation, short = True, aliases = aliases) if entry else "value"
-            return f"{shown} needs a value", replace_word(problem, ctx, word, Placeholder(f"<{kind}>"))
+            return f"{shown} needs a value", replace_word(problem, context, word, Placeholder(f"<{kind}>"))
         case "count_too_high":
             #* -lvvvv: the run of one letter is cut to three; the rest of the word stays.
-            return f"{word}: -{problem.value} counts to three at most", replace_word(problem, ctx, fix)
+            return f"{word}: -{problem.value} counts to three at most", replace_word(problem, context, fix)
         case "given_twice":
             entry = flag_table(spec).get(form)
             if isinstance(entry, Flag) and entry.kind == "count" and entry.short:
@@ -162,30 +162,30 @@ def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = Fa
             if _holds_secrets(spec, form):
                 #* What was typed may be the key or the value: neither is written back, the pair left to the user.
                 return f'{shown} needs KEY=VALUE: "{SECRET_PLACEHOLDER}" has no =', replace_value(
-                    problem, ctx, Placeholder("<KEY=secret>"),
+                    problem, context, Placeholder("<KEY=secret>"),
                     )
             return (
                 f'{shown} needs KEY=VALUE: "{problem.value}" has no =',
-                replace_value(problem, ctx, f"{problem.value}=VALUE"),
+                replace_value(problem, context, f"{problem.value}=VALUE"),
                 )
         case "pair_no_key":
             if _holds_secrets(spec, form):
                 return f'{shown} needs a key before the =: "={SECRET_PLACEHOLDER}"', replace_value(
-                    problem, ctx, Placeholder("<KEY=secret>"),
+                    problem, context, Placeholder("<KEY=secret>"),
                     )
             return (
                 f'{shown} needs a key before the =: "{problem.value}"',
-                replace_value(problem, ctx, f"KEY{problem.value}"),
+                replace_value(problem, context, f"KEY{problem.value}"),
                 )
         case "pair_key_twice":
             return f'"{problem.value}" is typed twice for {shown}: type it once', Fix()
         case "too_few":
             names = fix.split()
-            edits = [Edit(len(ctx.argv), 0, tuple(map(Placeholder, names)))]
+            edits = [Edit(len(context.argv), 0, tuple(map(Placeholder, names)))]
             if alone:
-                missing = missing_flags_words(spec, _required_flags_not_typed(spec, ctx.argv))
+                missing = missing_flags_words(spec, _required_flags_not_typed(spec, context.argv))
                 names = [*names, *(" ".join(words) for words in missing)]
-                end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
+                end = context.argv.index("--") if "--" in context.argv else len(context.argv)
                 edits.append(Edit(end, 0, tuple(word for words in missing for word in words), last = True))
             return f"{command} needs {joined_with_and(names)}", Fix(tuple(edits))
         case "too_many":
@@ -212,7 +212,7 @@ def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = Fa
             return (
                 f"<{without_trailing_underscore(positional.name)}> is typed by place, never by name",
                 Fix(whole_line = tuple(positional_in_place(
-                    ctx = ctx,
+                    context = context,
                     spec = spec,
                     word = word,
                     positional = positional,
@@ -225,8 +225,8 @@ def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = Fa
             if problem.moved <= 0:
                 return f"{shown} must come after the command", Fix(whole_line = problem.line)
             at = problem.at
-            end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
-            moved = tuple(ctx.argv[at:at + problem.moved])
+            end = context.argv.index("--") if "--" in context.argv else len(context.argv)
+            moved = tuple(context.argv[at:at + problem.moved])
             if problem.fix:
                 #* A bundle (`-qn5`) moves as its flags, a word each (`-q -n 5`).
                 moved = (*_bundle_words(problem.fix), *moved[1:])
@@ -234,7 +234,7 @@ def sentence_and_fix(problem: UsageProblem, ctx: RunContext, *, alone: bool = Fa
             return f"{shown} must come after the command", Fix(edits)
         case "foreign_flag":
             #* Which command was meant is the user's to say: no fix line.
-            owners = joined_with_and([command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
+            owners = joined_with_and([command_name(context, path = tuple(owner.split())) for owner in problem.owners])
             return f"{shown} is a flag of {owners}, not of {command}", Fix()
         case "unknown_command":
             text = f'"{whole}" is not a command of {command}'
@@ -269,17 +269,17 @@ def _required_flags_not_typed(node: Node, argv: tuple[str, ...]) -> list[Flag]:
     return [flag for flag in node.flags if flag.default is REQUIRED and typed.isdisjoint(forms_of(flag))]
 
 
-def command_name(ctx: RunContext, node: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
+def command_name(context: RunContext, node: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
     """
     The command as a sentence names it: the program's file name alone (`greet.py` for `python3 examples/greet.py`);
     for a group or a command of a class app, with its path, quoted (`"mycli deploy run"`).
 
     Args:
-        ctx (RunContext): The run.
+        context (RunContext): The run.
         node (Node | None): What the line reached (its path).
         path (tuple[str, ...] | None): A path given instead of `node`.
     """
-    name = program_word(ctx.program)
+    name = program_word(context.program)
     words = path if path is not None else (node.path if node is not None else ())
     return f'"{name} {" ".join(words)}"' if words else name
 
@@ -305,7 +305,7 @@ def _is_secret_positional(spec: CommandSpec, name: str) -> bool:
     return any(positional.name == name and is_secret(positional.annotation) for positional in spec.positionals)
 
 
-def _value_to_choose(problem: UsageProblem, ctx: RunContext, written: str) -> tuple[str, ...]:
+def _value_to_choose(problem: UsageProblem, context: RunContext, written: str) -> tuple[str, ...]:
     """
     The placeholder for the value of a flag a fix writes (in place of an unknown one, or out of a bundle: `-qn`), when
     none was typed with it: the line ended there, or the next word is no value (`--tims --name x`). Without it, whatever
@@ -317,8 +317,8 @@ def _value_to_choose(problem: UsageProblem, ctx: RunContext, written: str) -> tu
     if problem.at >= 0:
         at = problem.at
     else:
-        at = ctx.argv.index(problem.word) if problem.word in ctx.argv else -1
-    following = ctx.argv[at + 1] if 0 <= at < len(ctx.argv) - 1 else None
+        at = context.argv.index(problem.word) if problem.word in context.argv else -1
+    following = context.argv[at + 1] if 0 <= at < len(context.argv) - 1 else None
     if following is not None and not looks_like_flag(following):
         return ()
     kind = type_wording(entry.annotation, short = True, aliases = named_aliases(problem.node))

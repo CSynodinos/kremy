@@ -71,18 +71,18 @@ def apply_edits(argv: tuple[str, ...], edits: list[Edit]) -> list[str] | None:
     return words
 
 
-def node_reached(ctx: RunContext, words: list[str], fallback: Node) -> Node | None:
+def node_reached(context: RunContext, words: list[str], fallback: Node) -> Node | None:
     """
     What a fix line reaches when it is read again as the run read its own, a placeholder as a value the user chooses
     (`<eu|us>` read as `eu`): the command whose flags say which of its values are secret, which may be another than the
     problem's once the fix names the command. `None` when the line doesn't read clean, so it is no fix; `fallback` when
     the run gave no way to read it.
     """
-    if ctx.rescan is None:
+    if context.rescan is None:
         return fallback
     filled = [word[1:-1].split("|")[0] if isinstance(word, Placeholder) else word for word in words]
     try:
-        reached = ctx.rescan(filled)
+        reached = context.rescan(filled)
     except UsageProblem as problem:
         #* A line with a placeholder is a step, not the end: once the command is chosen, its own arguments are still
         #* to come. It may still need what the user supplies (a command, a positional), never anything else.
@@ -92,48 +92,48 @@ def node_reached(ctx: RunContext, words: list[str], fallback: Node) -> Node | No
     return reached if isinstance(reached, (CommandSpec, GroupSpec, AppSpec)) else fallback
 
 
-def word_index(problem: UsageProblem, ctx: RunContext) -> int:
+def word_index(problem: UsageProblem, context: RunContext) -> int:
     """The place of a problem's word in argv: as the scanner found it, else looked for (a problem made by hand)."""
-    return problem.at if problem.at >= 0 else _index_of(ctx, problem.word, problem.start)
+    return problem.at if problem.at >= 0 else _index_of(context, problem.word, problem.start)
 
 
-def replace_word(problem: UsageProblem, ctx: RunContext, *words: str) -> Fix:
+def replace_word(problem: UsageProblem, context: RunContext, *words: str) -> Fix:
     """The fix that replaces a problem's word with `words` (none: the word left out)."""
-    return Fix((Edit(word_index(problem, ctx), 1, words),))
+    return Fix((Edit(word_index(problem, context), 1, words),))
 
 
-def replace_value(problem: UsageProblem, ctx: RunContext, value: str) -> Fix:
+def replace_value(problem: UsageProblem, context: RunContext, value: str) -> Fix:
     """The fix that replaces the value typed after a flag: in its own word, or after the `=` of the flag's."""
     word = problem.word
     if split_flag_word(word)[1] is not None:
         head = word.partition("=")[0]
         #* A placeholder is a word of its own (`--keys <KEY=secret>`): read again, it stands for the value it names.
-        return replace_word(problem, ctx, head, value) if isinstance(value, Placeholder) else replace_word(
-            problem, ctx, f"{head}={value}",
+        return replace_word(problem, context, head, value) if isinstance(value, Placeholder) else replace_word(
+            problem, context, f"{head}={value}",
             )
-    return Fix((Edit(word_index(problem, ctx) + 1, 1, (value,)),))
+    return Fix((Edit(word_index(problem, context) + 1, 1, (value,)),))
 
 
-def _index_of(ctx: RunContext, word: str, start: int = 0) -> int:
+def _index_of(context: RunContext, word: str, start: int = 0) -> int:
     """
     Where a word is in argv: its first place before `--` (a flag word never comes after it), from `start` (where the
     command's own words start); the end of argv when it isn't there (an empty word: `too_few`).
     """
-    end = ctx.argv.index("--", start) if "--" in ctx.argv[start:] else len(ctx.argv)
+    end = context.argv.index("--", start) if "--" in context.argv[start:] else len(context.argv)
     for index in range(start, end):
-        if ctx.argv[index] == word:
+        if context.argv[index] == word:
             return index
-    return len(ctx.argv)
+    return len(context.argv)
 
 
-def shell_line(ctx: RunContext, words: list[str]) -> str:
+def shell_line(context: RunContext, words: list[str]) -> str:
     """The program, then the words quoted for the shell (`_shell_join`)."""
     joined = _shell_join(words)
-    return f"{ctx.program} {joined}".rstrip() if joined else ctx.program
+    return f"{context.program} {joined}".rstrip() if joined else context.program
 
 
 def positional_in_place(
-    ctx: RunContext,
+    context: RunContext,
     spec: CommandSpec,
     word: str,
     positional: Positional,
@@ -146,14 +146,14 @@ def positional_in_place(
     `greet Ana 2`); a `*args` word after them.
 
     Args:
-        ctx (RunContext): The run.
+        context (RunContext): The run.
         spec (CommandSpec): The command.
         word (str): The flag word typed (`--times`, `--times=2`).
         positional (Positional): The positional it named.
         start (int): Where the command's own words start in argv (after a class app's path, kept as it is).
     """
-    head, argv = list(ctx.argv[:start]), ctx.argv[start:]
-    index = _index_of(ctx, word, start) - start
+    head, argv = list(context.argv[:start]), context.argv[start:]
+    index = _index_of(context, word, start) - start
     _, equals, value = word.partition("=")
     takes_next = not equals and index + 1 < len(argv)
     if not equals:
@@ -183,7 +183,7 @@ def positional_in_place(
     return [*head, *rest[:at], value, *rest[at:]]
 
 
-def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
+def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
     """
     The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
     without brackets or with an empty item: each one's word written in brackets,
@@ -193,7 +193,7 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
     Empty when a word can't be found where it was typed, or the line would fail.
 
     Args:
-        ctx (RunContext): The run, its scanner's record (`ctx.scanned`) included.
+        context (RunContext): The run, its scanner's record (`context.scanned`) included.
         spec (CommandSpec): The command.
         names (list[str]): The positionals' names, each typed once by place or by name.
         missing (list[str]): What to type for the flags not typed: each one's form and its value's placeholder.
@@ -201,14 +201,14 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
     Returns:
         tuple[str, str]: The fix line and the line typed, or two empty texts.
     """
-    scanned = ctx.scanned
+    scanned = context.scanned
     if scanned is None:
         return "", ""
-    words = list(ctx.argv)
-    placed = _placed_words(ctx, spec)
+    words = list(context.argv)
+    placed = _placed_words(context, spec)
     named, by_place = dict(scanned.positionals_by_name), dict(scanned.positionals_by_place)
     for name in names:
-        found = _value_word(ctx, spec, name, placed)
+        found = _value_word(context, spec, name, placed)
         if found is None:
             return "", ""
         at, head, value = found
@@ -220,17 +220,17 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
             by_place[name] = written
     end = words.index("--") if "--" in words else len(words)
     words[end:end] = missing
-    if node_reached(ctx, words, spec) is None:
+    if node_reached(context, words, spec) is None:
         return "", ""
     try:
         bind_parameters(spec, replace(scanned, positionals_by_name = named, positionals_by_place = by_place))
     except ValueProblems as still:
         if any(problem.kind != "missing" for problem in still.problems):
             return "", ""
-    typed = list(ctx.argv)
+    typed = list(context.argv)
     return (
-        shell_line(ctx, words_with_secrets_hidden(ctx, spec, words)),
-        shell_line(ctx, words_with_secrets_hidden(ctx, spec, typed)),
+        shell_line(context, words_with_secrets_hidden(context, spec, words)),
+        shell_line(context, words_with_secrets_hidden(context, spec, typed)),
         )
 
 
@@ -244,7 +244,7 @@ def split_list_is_read(node: Node, problem: UsageProblem) -> bool:
     return brackets_are_read(node, problem.value, text)
 
 
-def _placed_words(ctx: RunContext, spec: CommandSpec) -> list[int]:
+def _placed_words(context: RunContext, spec: CommandSpec) -> list[int]:
     """
     Where the words typed by place are in argv, found as the scanner finds them (what isn't a flag or a flag's value,
     and what follows `--`), past the command's own words (its path).
@@ -252,8 +252,8 @@ def _placed_words(ctx: RunContext, spec: CommandSpec) -> list[int]:
     table: dict[str, Flag | Positional] = flag_table(spec)
     placed: list[int] = []
     position, after_dashes = 0, False
-    while position < len(ctx.argv):
-        typed = ctx.argv[position]
+    while position < len(context.argv):
+        typed = context.argv[position]
         if typed == "--" and not after_dashes:
             after_dashes = True
             position += 1
@@ -267,12 +267,12 @@ def _placed_words(ctx: RunContext, spec: CommandSpec) -> list[int]:
     return placed[len(spec.path):]
 
 
-def _value_word(ctx: RunContext, spec: CommandSpec, name: str, placed: list[int]) -> tuple[int, str, str] | None:
+def _value_word(context: RunContext, spec: CommandSpec, name: str, placed: list[int]) -> tuple[int, str, str] | None:
     """
     Where a positional's value was typed: (the word's place in argv, what comes before the value in it: `--load=`, or
     nothing, the value). By name after its form, or by place in its slot; `None` when it isn't found there.
     """
-    scanned = ctx.scanned
+    scanned = context.scanned
     assert scanned is not None, "a value problem comes with the scanner's record"
     if name in scanned.positionals_by_name:
         text = scanned.positionals_by_name[name]
@@ -280,8 +280,8 @@ def _value_word(ctx: RunContext, spec: CommandSpec, name: str, placed: list[int]
         if not forms:
             return None
         form = forms[0]
-        for index, typed in enumerate(ctx.argv):
-            if typed == form and index + 1 < len(ctx.argv) and ctx.argv[index + 1] == text:
+        for index, typed in enumerate(context.argv):
+            if typed == form and index + 1 < len(context.argv) and context.argv[index + 1] == text:
                 return index + 1, "", text
             if typed == f"{form}={text}":
                 return index, f"{form}=", text
@@ -291,7 +291,7 @@ def _value_word(ctx: RunContext, spec: CommandSpec, name: str, placed: list[int]
         return None
     at = placed[slots.index(name)]
     text = scanned.positionals_by_place[name]
-    return (at, "", text) if ctx.argv[at] == text else None
+    return (at, "", text) if context.argv[at] == text else None
 
 
 def _shell_join(words: list[str]) -> str:

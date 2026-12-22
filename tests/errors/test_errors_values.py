@@ -31,8 +31,8 @@ def value_lines(fn: Callable[..., object], argv: list[str]) -> list[str]:
     scanned = scan_commandspec(spec, argv)
     with pytest.raises(ValueProblems) as caught:
         bind_parameters(spec, scanned)
-    ctx = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
-    return [value_problem_line(problem, ctx).text for problem in caught.value.problems]
+    context = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
+    return [value_problem_line(problem, context).text for problem in caught.value.problems]
 
 
 def test_value_problems_worded_in_the_help_s_words() -> None:
@@ -276,16 +276,16 @@ def _check_arrangement(
     except UsageProblem:
         return False
     expected = _expected([(p.name, p.variadic, bool(p.form)) for p in spec.positionals], typed_named, words)
-    ctx = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
+    context = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
     if not expected:
         bind_parameters(spec, scanned)
         return True
     with pytest.raises(ValueProblems) as caught:
         bind_parameters(spec, scanned)
-    got = [value_problem_line(problem, ctx).text for problem in caught.value.problems]
+    got = [value_problem_line(problem, context).text for problem in caught.value.problems]
     assert got == expected, f"def f({spec.target.__code__.co_varnames}): {argv}"
     #* deterministic: the same line, the same hint, every time
-    again = [value_problem_line(problem, ctx).text for problem in caught.value.problems]
+    again = [value_problem_line(problem, context).text for problem in caught.value.problems]
     assert again == got
     return True
 

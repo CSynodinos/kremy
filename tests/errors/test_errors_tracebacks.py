@@ -136,8 +136,8 @@ def test_a_refusal_with_debug_has_its_traceback() -> None:
 
     with pytest.raises(KremyDefinitionError) as caught:
         Main(wait)
-    ctx = RunContext(argv = (), program = PROGRAM, target = wait, debug = True)
-    display = display_for(caught.value, ctx)
+    context = RunContext(argv = (), program = PROGRAM, target = wait, debug = True)
+    display = display_for(caught.value, context)
     assert isinstance(display, RefusalDisplay)
     assert display.traceback.startswith("Traceback (most recent call last):")
     assert display.traceback.rstrip().endswith(str(caught.value))

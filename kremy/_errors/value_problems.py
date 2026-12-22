@@ -38,7 +38,7 @@ __all__ = [
     ]
 
 
-def value_problem_line(problem: ValueProblem, ctx: RunContext) -> WordedProblem:
+def value_problem_line(problem: ValueProblem, context: RunContext) -> WordedProblem:
     """
     A value problem worded, by enforced's `type`, the type in the help's words: `--times: "two" is not an int`, an
     invalid value with enforced's reason, `mycli needs --token <text>`, an item by its place (`--tag (the second)`), any
@@ -46,12 +46,12 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> WordedProblem:
     item, a fixed-length tuple's items too few or too many. A secret's text is never shown. No fix line: the value is
     the user's to choose (a word not in brackets has one, made for every such word at once, and so has a missing flag: `values_fix`).
     """
-    spec = ctx.spec
+    spec = context.spec
     assert spec is not None, "a value problem comes from a command that was built"
     parameter = next(p for p in (*spec.positionals, *spec.flags) if p.name == problem.name)
     #* A word typed for a secret flag may have filled this positional: hidden, its reason and what is close to it left out.
     hidden = (
-        typed_value_with_secret_hidden(ctx, spec, problem.name, problem.item)
+        typed_value_with_secret_hidden(context, spec, problem.name, problem.item)
         if isinstance(parameter, Positional) else None
         )
     if hidden is not None:
@@ -88,7 +88,7 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> WordedProblem:
             sentence = f"{beginning}{_reason_after_verdict(problem.reason)}"
             marks = _marks_of(annotation, problem.text, len(beginning))
         case "missing":
-            return missing_flags_line([problem], ctx)
+            return missing_flags_line([problem], context)
         case "brackets":
             sentence = f"{head}: {typed} is not a list: write it in brackets, items split by commas"
         case "empty":
@@ -103,15 +103,16 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> WordedProblem:
         case _:
             #* Any other kind enforced gives: its own words, so that nothing is lost.
             sentence = f"{head}: {problem.reason}"
-    hint = _filled_hint(problem, ctx)
+    hint = _filled_hint(problem, context)
     return WordedProblem(f"{sentence} {hint}" if hint else sentence, marks = marks)
 
 
-def missing_flags_line(problems: list[ValueProblem], ctx: RunContext) -> WordedProblem:
+def missing_flags_line(problems: list[ValueProblem], context: RunContext) -> WordedProblem:
     """The required flags not typed, in one sentence, as positionals are (`mycli needs --token <text>`)."""
-    assert ctx.spec is not None, "a value problem comes from a command that was built"
-    words = missing_flags_words(ctx.spec, missing_flags(problems, ctx.spec))
-    return WordedProblem(f"{command_name(ctx, ctx.spec)} needs {joined_with_and([' '.join(pair) for pair in words])}")
+    assert context.spec is not None, "a value problem comes from a command that was built"
+    words = missing_flags_words(context.spec, missing_flags(problems, context.spec))
+    flags = joined_with_and([" ".join(pair) for pair in words])
+    return WordedProblem(f"{command_name(context, context.spec)} needs {flags}")
 
 
 def missing_flags(problems: list[ValueProblem], spec: CommandSpec) -> list[Flag]:

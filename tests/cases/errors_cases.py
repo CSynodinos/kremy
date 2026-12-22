@@ -140,8 +140,8 @@ def display_of(fn: Callable[..., object], argv: list[str]) -> ErrorDisplay:
         scanned = scan_commandspec(spec, argv)
         bind_parameters(spec, scanned)
     except (UsageProblem, ValueProblems) as problem:
-        ctx = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
-        display = display_for(problem, ctx)
+        context = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
+        display = display_for(problem, context)
         assert isinstance(display, ErrorDisplay)
         return display
     raise AssertionError(f"{argv} went through")

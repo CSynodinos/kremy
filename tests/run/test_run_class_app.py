@@ -588,13 +588,13 @@ def test_random_lines_are_read_one_way_or_refused(seed: int) -> None:
         try:
             first = scan_app(SPEC, argv)
         except UsageProblem as problem:
-            ctx = RunContext(
+            context = RunContext(
                 argv = tuple(argv),
                 program = PROGRAM,
                 target = App,
                 rescan = lambda words: SPEC.node(scan_app(SPEC, words).path),
                 )
-            line = usage_problem_line(problem, ctx)
+            line = usage_problem_line(problem, context)
             assert line.text and problem.kind not in line.text, (argv, line)
             if line.fix and "<" not in line.fix:        # with nothing left to fill in, it is read without a problem
                 scan_app(SPEC, shlex.split(line.fix)[2:])

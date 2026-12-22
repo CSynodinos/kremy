@@ -311,8 +311,8 @@ def _counted_problem(*argv: str) -> WordedProblem:
     spec = _counting()
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(spec, list(argv))
-    ctx = RunContext(argv = argv, program = "app", target = level, spec = spec)
-    return usage_problem_line(caught.value, ctx)
+    context = RunContext(argv = argv, program = "app", target = level, spec = spec)
+    return usage_problem_line(caught.value, context)
 
 
 @pytest.mark.parametrize(("argv", "flags"), [

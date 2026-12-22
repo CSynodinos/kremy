@@ -99,6 +99,12 @@ def test_a_distribution_that_isn_t_installed(capsys: pytest.CaptureFixture[str])
         )
 
 
+def test_kremy_debug_shows_the_traceback_of_a_version_that_can_t_be_read() -> None:
+    cli = Main(greet, version = from_distribution("no-such-dist-xyz"))
+    result = Runner(cli, program = "mycli").invoke("--version", env = {"KREMY_DEBUG": "1"})
+    assert result.exit_code == 1 and "Traceback (most recent call last):" in result.stderr
+
+
 # ── from_distribution(): the distribution that holds the app ──────────────────────────────────
 
 def _in_module(module: str) -> Any:

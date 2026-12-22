@@ -508,7 +508,13 @@ class Main:
                         ) from None
             except KremyDefinitionError as refusal:
                 from .._errors import RunContext, error_renderer
-                display = error_renderer(refusal, RunContext(argv = tuple(argv), program = program, target = self._target()))
+                from .._kremy_env import KremyEnv, env_flag
+                display = error_renderer(refusal, RunContext(
+                    argv = tuple(argv),
+                    program = program,
+                    target = self._target(),
+                    debug = env_flag(KremyEnv.DEBUG),
+                    ))
                 _show_on_stderr(display.render())
                 return display.exit_code
         else:

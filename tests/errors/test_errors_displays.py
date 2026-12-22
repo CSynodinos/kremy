@@ -145,12 +145,12 @@ def test_no_value_error_shows_anything_python() -> None:
     [("1", True), ("true", True), ("True", True), ("yes", True), ("0", False), ("false", False), ("no", False),
      ("", False), ("  ", False)],
     )
-def test_env_flag_reads_enforced_s_spellings(value: str, on: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_is_env_on_reads_enforced_s_spellings(value: str, on: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KREMY_DEBUG", value)
     assert is_env_on(KremyEnv.DEBUG) is on
 
 
-def test_env_flag_unset_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_is_env_on_is_off_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KREMY_DEBUG", raising = False)
     assert is_env_on(KremyEnv.DEBUG) is False
 

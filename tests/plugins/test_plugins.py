@@ -434,7 +434,7 @@ def test_a_broken_plugin_is_found_by_its_name_as_a_command_is(monkeypatch: pytes
         )
 
 
-def test_the_help_lists_a_broken_plugin_with_broken_in_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_help_lists_a_broken_plugin_as_disabled_in_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
     cli = _app(monkeypatch, plugin(Cache), plugin(Loud, "loud", "mycli_loud"))
     plugins_box = cli.invoke("--help").stdout.split("Plugins\n", 1)[1].split("\n\n", 1)[0]
     assert " ".join(plugins_box.split()) == (

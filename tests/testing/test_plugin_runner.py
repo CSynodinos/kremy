@@ -109,7 +109,7 @@ def test_the_depth_is_passed_on() -> None:
 
 # ── a plugin disabled, seen by the test ───────────────────────────────────────────────────────
 
-def test_a_broken_plugin_is_in_broken_with_its_reason() -> None:
+def test_a_broken_plugin_is_disabled_with_its_reason() -> None:
     class Odd(PluginCommand[Verbose], name = "odd-one"):
         pass
 

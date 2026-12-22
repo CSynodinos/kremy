@@ -482,7 +482,7 @@ def test_help_wins_over_a_positional_typed_by_name() -> None:
     assert scan_commandspec(GREET, ["--name", "--help"]).help
 
 
-def test_typed_at_finds_a_bundled_switch_and_a_glued_int() -> None:
+def test_index_of_flag_word_finds_a_bundled_switch_and_a_glued_int() -> None:
     from kremy._scan.words import index_of_flag_word
 
     def ping(host: str = "x", /, *, q: bool = False, l: bool = False, d: int = 1) -> None: ...

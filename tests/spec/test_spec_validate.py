@@ -17,7 +17,7 @@ from enforced.data_types import Port, SecretStr
 
 import pytest
 
-from kremy._spec import KremyDefinitionError, Positional, build_function_spec, build_method_spec
+from kremy._spec import Positional, build_function_spec, build_method_spec
 from helpers import refusal
 
 

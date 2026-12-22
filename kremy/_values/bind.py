@@ -331,12 +331,11 @@ def _refuse_wrong_default(problems: list[EnforcedProblem], label: str, about: ty
     """
     for problem in problems:
         if problem.get("type") == "default":
-            refusal = KremyDefinitionError(
+            raise KremyDefinitionError(
                 f"{label}: the default of {_problem_name(problem)} doesn't fit its annotation: {problem['msg']}. Fix "
-                "the default"
-                )
-            refusal.about = about
-            raise refusal from None
+                "the default",
+                about = about,
+                ) from None
     return
 
 

@@ -177,9 +177,7 @@ def _refusal(message: str, about: type | None = None) -> KremyDefinitionError:
     """A refusal met while the app's module is imported, shown as `run` shows one when nothing catches it."""
     from ._errors.at_import import import_time_refusal      # only once something is refused: a run never pays for it
 
-    refusal = KremyDefinitionError(message)
-    refusal.about = about
-    return import_time_refusal(refusal)
+    return import_time_refusal(KremyDefinitionError(message, about = about))
 
 
 def _is_class(value: object) -> bool:
@@ -193,30 +191,28 @@ def _refuse_flags_class(cls: type[object]) -> None:
 
     name = cls.__name__
 
-    def refuse(message: str) -> KremyDefinitionError:
-        refusal = KremyDefinitionError(message)
-        refusal.about = cls
-        return refusal
-
     if issubclass(cls, KremyBase):
-        raise refuse(
-            f"{name} is a kremy class, and @flags is for the plain class whose flags it mixes in: remove @flags"
+        raise KremyDefinitionError(
+            f"{name} is a kremy class, and @flags is for the plain class whose flags it mixes in: remove @flags",
+            about = cls,
             )
     for base in cls.__mro__[1:]:
         if vars(base).get(_FLAGS):
-            raise refuse(
+            raise KremyDefinitionError(
                 f"{name} inherits from the @flags class {base.__name__}: write {name}'s own flags only, and mix both "
-                f"into the group (class Deploy({base.__name__}, {name}, CommandGroup[App]))"
+                f"into the group (class Deploy({base.__name__}, {name}, CommandGroup[App]))",
+                about = cls,
                 )
     for member, value in vars(cls).items():
         if member.startswith("_"):
             continue
         if isinstance(value, (FunctionType, staticmethod, classmethod, property)):
-            shown = "" if isinstance(value, property) else "()"
-            raise refuse(
-                f"{name} has a method, {member}{shown}: a @flags class holds flags only. Put the method in a plain "
-                "class and mix both in"
-            )
+            call = "" if isinstance(value, property) else "()"
+            raise KremyDefinitionError(
+                f"{name} has a method, {member}{call}: a @flags class holds flags only. Put the method in a plain "
+                "class and mix both in",
+                about = cls,
+                )
 
 
 class KremyContext(Generic[RootT, ParentT]):
@@ -325,13 +321,12 @@ class KremyContext(Generic[RootT, ParentT]):
         else:
             names = ", then ".join(type(node).__name__ for node in above)
             found = f"what is above it is {names} (the app last): ask for one of those, or put {asking} under a {wanted}"
-        refusal = KremyDefinitionError(f"{asking} asked for a {wanted} above it, and {found}")
         here = inspect.currentframe()
         caller = None if here is None else here.f_back          # the app's line that asked
-        if caller is not None:
-            refusal.at = (caller.f_code.co_filename, caller.f_lineno, caller.f_code.co_name)
-
-        raise refusal
+        raise KremyDefinitionError(
+            f"{asking} asked for a {wanted} above it, and {found}",
+            at = None if caller is None else (caller.f_code.co_filename, caller.f_lineno, caller.f_code.co_name),
+            )
 
 
 @dataclass_transform(kw_only_default = True, field_specifiers = (flag,))

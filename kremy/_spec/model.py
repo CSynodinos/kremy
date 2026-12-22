@@ -63,14 +63,23 @@ class KremyDefinitionError(Exception):
     Its message names what is refused and how to write it instead. Exported from `kremy`, and named so in a traceback
     (`kremy.KremyDefinitionError`), so an app may catch it.
 
-    Attributes:
+    Args:
+        *message (object): The message, as any exception's.
         about (type | None): For a class app, the class the refusal is about, whose line the display points at;
             `None` for the app's function or class.
         at (tuple[str, int, str] | None): The app's line to point at instead, as (file, line, function): for a
             refusal met while a command runs (a `JsonOut` JSON can't write), or while the app's module is imported.
     """
-    about: type | None = None
-    at: tuple[str, int, str] | None = None
+    def __init__(
+        self,
+        *message: object,
+        about: type | None = None,
+        at: tuple[str, int, str] | None = None,
+        ) -> None:
+        super().__init__(*message)
+        self.about = about
+        self.at = at
+        return
 
 
 KremyDefinitionError.__module__ = "kremy"

@@ -146,12 +146,11 @@ def _refuse_hidden_flag_set(cls: type) -> None:
         KremyDefinitionError: About the set, with the fix.
     """
     if is_hidden(cls):
-        refusal = KremyDefinitionError(
+        raise KremyDefinitionError(
             f"{cls.__name__} is a set of flags, and a set of flags can't be hidden whole: remove @hide. @hide_flags "
-            "hides flags (on the class that takes them, or on this one)"
+            "hides flags (on the class that takes them, or on this one)",
+            about = cls,
             )
-        refusal.about = cls
-        raise refusal
     return
 
 

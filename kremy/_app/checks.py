@@ -4,7 +4,7 @@ app, or a `Protocol` the app fits; its parent the group above), and every name t
 along its path.
 """
 from .._classes import declared_generic, is_plugin_command
-from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label
+from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label, joined_with_and
 from typing import Any, ForwardRef, Protocol
 import inspect
 import sys
@@ -13,6 +13,7 @@ import sys
 __all__ = [
     "check_command_placement",
     "check_unique_along_path",
+    "is_protocol",
     ]
 
 
@@ -56,7 +57,7 @@ def check_command_placement(cls: type, app: type, parent: type | None, *, plugin
     if not isinstance(named_parent, type):
         raise KremyDefinitionError(f"{name}'s generic names {named_parent!r} as its parent, which is no class: {fix}")
     named = named_parent.__name__
-    if not _is_protocol(named_parent) and issubclass(app, named_parent):
+    if not is_protocol(named_parent) and issubclass(app, named_parent):
         raise KremyDefinitionError(
             f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
             f"none: {fix}"
@@ -65,15 +66,13 @@ def check_command_placement(cls: type, app: type, parent: type | None, *, plugin
         raise KremyDefinitionError(
             f"{name}'s generic puts it under {named}, and a plugin goes directly under the app: {fix}"
             )
-    if parent is not None and _is_protocol(named_parent):
-        missing = _missing_members(named_parent, parent)
-        needs = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
-        them = "it" if len(missing) == 1 else "them"
+    if parent is not None and is_protocol(named_parent):
+        needs, them = _wording_of_missing(_missing_members(named_parent, parent))
         raise KremyDefinitionError(
             f"{name}'s generic names {named} as its parent, which needs {needs}: {parent.__name__}, the group it is "
             f"in, doesn't have {them}"
             )
-    if parent is None and _is_protocol(named_parent):
+    if parent is None and is_protocol(named_parent):
         raise KremyDefinitionError(
             f"{name}'s generic puts it under a group that fits {named}, and it is in {app.__name__}'s groups, directly "
             f"under the app: list it in that group's groups = [...], or write {fix}"
@@ -113,7 +112,7 @@ def _fits(placed: type, named: object) -> bool:
     """Whether a class is what a generic names: that class or a subclass, or a `Protocol` whose members it has."""
     if not isinstance(named, type):
         return False
-    if _is_protocol(named):
+    if is_protocol(named):
         return not _missing_members(named, placed)
     return issubclass(placed, named)
 
@@ -124,6 +123,11 @@ def _missing_members(protocol: type, cls: type) -> list[str]:
     return sorted(member for member in _protocol_members(protocol) if member not in have)
 
 
+def _wording_of_missing(members: list[str]) -> tuple[str, str]:
+    """The members a class lacks as a message lists them, and the pronoun for them."""
+    return joined_with_and(members), "it" if len(members) == 1 else "them"
+
+
 def _check_root(cls: type, root: object, app: type, fix: str) -> None:
     """
     The root a generic names, against the app.
@@ -131,11 +135,9 @@ def _check_root(cls: type, root: object, app: type, fix: str) -> None:
     Raises:
         KremyDefinitionError: Not a class; a class the app isn't; a `Protocol` whose members the app lacks.
     """
-    if isinstance(root, type) and _is_protocol(root):
-        missing = _missing_members(root, app)
-        if missing:
-            needs = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
-            them = "it" if len(missing) == 1 else "them"
+    if isinstance(root, type) and is_protocol(root):
+        if missing := _missing_members(root, app):
+            needs, them = _wording_of_missing(missing)
             raise KremyDefinitionError(
                 f"{cls.__name__}'s generic names {root.__name__} as its app, which needs {needs}: {app.__name__} "
                 f"doesn't have {them}"
@@ -150,7 +152,7 @@ def _check_root(cls: type, root: object, app: type, fix: str) -> None:
     return
 
 
-def _is_protocol(cls: type) -> bool:
+def is_protocol(cls: type) -> bool:
     """
     Whether a class is a `Protocol` (`typing.Protocol` itself is not one: it names no member): `typing.is_protocol`
     (3.13), else what it reads (`_is_protocol`, 3.12).

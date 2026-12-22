@@ -27,6 +27,9 @@ The codebase put in order: names, modules and tests. An app behaves as with 0.8.
 - The `write:` line for a positional typed by name that is typed by place only gave the value to another one when a
   positional before it was left out (`app eu --count 3`, for `<tag> [<region>] [<count>]`, wrote `app eu 3`): there is
   no such line now, nor for `--` as the value.
+- **A secret typed in another argument's place was shown** (`--password correct hunter2`, a password with a space and no
+  quotes: `<n>: "hunter2" is not an int`). In a command that takes a secret, a value typed by place that is refused is
+  no longer quoted (`<n>: the value typed is not an int`), and a `write:` line has `<n>` for it.
 
 ## [0.8.0] - Unreleased
 

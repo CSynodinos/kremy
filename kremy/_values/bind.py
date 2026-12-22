@@ -39,7 +39,7 @@ __all__ = [
     "ValueProblem",
     "ValueProblems",
     "bind_parameters",
-    "brackets_are_read",
+    "is_value_taken",
     "check_command_defaults",
     "check_layer_defaults",
     ]
@@ -209,15 +209,15 @@ def _split_brackets(spec: CommandSpec, scanned: ScannedCommand) -> _BracketedWor
         )
 
 
-def brackets_are_read(spec: CommandSpec, name: str, text: str) -> bool:
+def is_value_taken(spec: CommandSpec, name: str, text: str) -> bool:
     """
-    Whether a bracketed word holds values its positional takes (`[1,2]` for a `list[int]`; never `[1 2]`), on its own:
-    before the rest of the line can be read.
+    Whether a positional takes a word as its value (`5` for an `int`; `[1,2]` for a `list[int]`, never `[1 2]`), on its
+    own: before the rest of the line can be read.
 
     Args:
         spec (CommandSpec): The command.
         name (str): The positional's name.
-        text (str): The word (`[1,2]`).
+        text (str): The word (`5`, `[1,2]`).
     """
     brackets = _split_brackets(spec, ScannedCommand(path = (), positionals_by_name = {name: text}))
     if brackets.problems:
@@ -231,7 +231,7 @@ def brackets_are_read(spec: CommandSpec, name: str, text: str) -> bool:
         _DeepLaxValidator.validate_record({
             "object_name": stand_in,
             "record": {"value": readable_annotation(annotation)},
-            "kwargs": {"value": brackets.items[name]},
+            "kwargs": {"value": brackets.items.get(name, text)},
             })
     except (InvalidDataError, KremyDefinitionError):
         return False

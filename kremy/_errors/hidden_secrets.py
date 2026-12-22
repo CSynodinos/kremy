@@ -1,13 +1,27 @@
 """
 A secret's value is never shown: where one was typed in a line, by its place, and that word written with `<secret>`
 for it, in a sentence and in a fix line. A line is read here as leniently as it was typed: a value that may be a secret
-(the word after a secret flag left empty, `--token:s3cret`, a passphrase not in quotes) is hidden rather than risked.
+(the word after a secret flag left empty, `--token:s3cret`, a passphrase not in quotes) is hidden rather than risked. So
+is a word typed by place that its positional refuses, in a command that takes a secret.
 """
 from .run_context import RunContext
-from .._spec import AppSpec, Entry, Flag, GroupSpec, Node, Positional, command_key, flag_form, is_secret
+from .._spec import (
+    AppSpec,
+    CommandSpec,
+    Entry,
+    Flag,
+    GroupSpec,
+    Node,
+    Positional,
+    command_key,
+    flag_form,
+    is_secret,
+    without_trailing_underscore,
+    )
 from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
 from .._scan.unknown_flag import read_unknown_flag
 from .._scan.words import HELP, VERSION, read_flag_word
+from .._values.bind import is_value_taken
 from collections.abc import Iterable
 from typing import NamedTuple
 import re
@@ -17,6 +31,7 @@ __all__ = [
     "Placeholder",
     "problem_word_with_secret_hidden",
     "SECRET_PLACEHOLDER",
+    "takes_a_secret",
     "typed_value_with_secret_hidden",
     "fix_with_secrets_hidden",
     "words_with_secrets_hidden",
@@ -57,7 +72,29 @@ def words_with_secrets_hidden(
     shown = list(words)
     for at, value in _secrets_in_line(context, node, words, read_positionals).items():
         shown[at] = _with_placeholder(words[at], value)
+    if read_positionals and isinstance(node, CommandSpec) and takes_a_secret(node):
+        placed = _read_for_secrets(context, node, words)
+        for index, at in enumerate(placed.by_place[len(node.path):]):
+            positional = _positional_in_place(node, placed, index)
+            if positional is None or isinstance(shown[at], Placeholder):
+                continue
+            #* A word its positional refuses may be the secret, typed in the wrong place.
+            if not is_value_taken(node, positional.name, words[at]):
+                shown[at] = Placeholder(f"<{without_trailing_underscore(positional.name)}>")
     return shown
+
+
+def takes_a_secret(node: Node) -> bool:
+    """Whether a secret can be typed to a command, by place or by name, its app's and groups' flags included."""
+    return any(is_secret(entry.annotation) for entry in (*node.positionals, *node.flags))
+
+
+def _positional_in_place(node: Node, line: "_SecretsRead", index: int) -> Positional | None:
+    """The positional the word typed by place at `index` fills (`*args` the rest); `None` past the last."""
+    left = [positional for positional in node.positionals if positional.name not in line.named]
+    if index < len(left):
+        return left[index]
+    return left[-1] if left and left[-1].variadic else None
 
 
 def fix_with_secrets_hidden(context: RunContext, typed_node: Node, node: Node, words: list[str]) -> list[str] | None:
@@ -183,18 +220,11 @@ def _secrets_in_line(context: RunContext, node: Node, words: list[str], read_pos
     path = len(node.path)
     placed = line.by_place[path:]
     left = [positional for positional in node.positionals if positional.name not in line.named]
-
-    def in_place(index: int) -> Positional | None:
-        #* The positional the word typed by place at `index` fills (`*args` the rest); None past the last.
-        if index < len(left):
-            return left[index]
-        return left[-1] if left and left[-1].variadic else None
-
     after_secret = set(line.after_secret)
     names = _long_names({**context.secret_flags, **table}, node.positionals)
     if read_positionals:
         for index, at in enumerate(placed):
-            positional = in_place(index)
+            positional = _positional_in_place(node, line, index)
             if positional is not None and is_secret(positional.annotation) and words[at]:
                 secrets.setdefault(at, words[at])
                 after_secret.add(at)
@@ -209,7 +239,7 @@ def _secrets_in_line(context: RunContext, node: Node, words: list[str], read_pos
     for at, before in line.flag_words:
         word = words[at]
         index = before - path
-        positional = in_place(index) if index >= 0 else None
+        positional = _positional_in_place(node, line, index) if index >= 0 else None
         named = _NAME.fullmatch(word.partition("=")[0]) is not None
         #* Typed where a secret goes: after a secret flag left empty, in a secret positional's place; and a word that is no
         #* name (`-s3cret`) anywhere before that place, or right after a secret (the rest of it).

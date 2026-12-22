@@ -761,3 +761,27 @@ def test_a_secret_never_goes_to_the_flag_a_fix_guesses(argv: list[str], problems
     result = Runner(Main(SafeKeeper), program = "app").invoke(argv, width = 200)
     assert (result.exit_code, result.stderr.partition("usage: ")[0]) == (2, problems)
     assert "s3cret" not in result.output
+
+
+def numbered(n: int = 1, *, password: SecretStr = SecretStr("unset")) -> None:
+    """A number, and a secret by name."""
+
+
+def number_and_key(n: int, key: SecretStr) -> None:
+    """A number, then a secret."""
+
+
+@pytest.mark.parametrize(("app", "argv", "problem"), [
+    (numbered, ["--password", "correct", "hunter2"], "error: <n>: the value typed is not an int\n"),
+    (number_and_key, ["hunter2", "5"], "error: <n>: the value typed is not an int\n"),
+    (number_and_key, ["hunter2"], "error: app needs <key>\nwrite: app <n> <key>\n"),
+    #* A value that is taken stays in the line, and one typed by name is quoted.
+    (number_and_key, ["5"], "error: app needs <key>\nwrite: app 5 <key>\n"),
+    (numbered, ["-n", "abc"], 'error: -n: "abc" is not an int\n'),
+    ])
+def test_a_value_refused_by_place_is_not_shown_where_a_secret_is_taken(
+    app: Callable[..., object],
+    argv: list[str],
+    problem: str,
+    ) -> None:
+    assert _stderr(app, argv).partition("usage:")[0] == problem

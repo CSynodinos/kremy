@@ -6,7 +6,7 @@ from .run_context import RunContext
 from .hidden_secrets import Placeholder, words_with_secrets_hidden
 from .shell_quoting import shell_join
 from .._spec import AppSpec, CommandSpec, GroupSpec, Node, Positional, bracketed_parts, forms_of
-from .._values.bind import ValueProblems, bind_parameters, brackets_are_read
+from .._values.bind import ValueProblems, bind_parameters, is_value_taken
 from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass, replace
 
@@ -232,7 +232,7 @@ def split_list_is_read(node: Node, problem: UsageProblem) -> bool:
     assert isinstance(node, CommandSpec), "a word is split after the command"
     fix = problem.fix[0]
     text = fix[fix.index("["):]                             # after the form, when typed by name (`--counts=[1,2]`)
-    return brackets_are_read(node, problem.positional, text)
+    return is_value_taken(node, problem.positional, text)
 
 
 def _places_typed_by_place(spec: CommandSpec, words: list[str]) -> list[int]:

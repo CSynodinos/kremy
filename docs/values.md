@@ -132,7 +132,9 @@ $ backup /data --password s3cret --every 90m --level 9 --exclude tmp --exclude c
 backing up /data every 1:30:00, level BEST, without tmp, cache
 ```
 
-A secret's value is never shown, not even its default. A default of a refined type is written as that type,
+A secret's value is never shown, not even its default. In a command that takes a secret, a value typed by place that
+is refused isn't shown either, as it may be the secret in the wrong place: `<n>: the value typed is not an int`. One
+limit: a secret typed where any text is accepted (`<name>`) is a valid value, and a `write:` line may repeat it. A default of a refined type is written as that type,
 `Port(5432)`, so type checkers agree with the annotation.
 
 ### Pairs: a `dict` flag

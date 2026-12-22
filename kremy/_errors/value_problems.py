@@ -5,7 +5,7 @@ long choice closest to what was typed; a positional typed in brackets (`[a,b]`) 
 item, or too few or too many.
 """
 from .error_displays import WordedProblem
-from .hidden_secrets import typed_value_with_secret_hidden
+from .hidden_secrets import takes_a_secret, typed_value_with_secret_hidden
 from .run_context import RunContext
 from .usage_problems import command_name, missing_flags_words
 from .._values.bind import ValueProblem
@@ -55,7 +55,11 @@ def value_problem_line(problem: ValueProblem, context: RunContext) -> WordedProb
         typed_value_with_secret_hidden(context, spec, problem.name, problem.item)
         if isinstance(parameter, Positional) else None
         )
-    if hidden is not None:
+    #* Any word typed by place may be the secret of a command that takes one, in the wrong place: never quoted. A secret
+    #* positional's own (its text is None) keeps its reason.
+    by_place = context.scanned is not None and problem.name not in context.scanned.positionals_by_name
+    may_be_secret = isinstance(parameter, Positional) and by_place and problem.text is not None and takes_a_secret(spec)
+    if hidden is not None or may_be_secret:
         problem = replace(problem, kind = "type" if problem.kind == "invalid" else problem.kind, text = None)
     head = problem.typed_as if problem.item is None else f"{problem.typed_as} ({_ordinal(problem.item)})"
     #* A secret's text is never shown (ValueProblem.text is None for one): "the value typed" stands for it.

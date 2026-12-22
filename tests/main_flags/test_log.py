@@ -321,7 +321,8 @@ def test_a_secret_typed_by_place_beside_the_log_is_hidden_and_the_path_is_not(
     result = Runner(Main(Vault, log = True), program = "app").invoke(argv, width = 100)
     assert result.exit_code == 2
     assert result.stderr == (
-        f'error: {form}: "1,,2" is not a list: write it in brackets, items split by commas\n'
+        f"error: {form}: {'the value typed' if form == '<items>' else '\"1,,2\"'} is not a list: "
+        "write it in brackets, items split by commas\n"
         f"error: {form} (the second) is empty: write a value there, or remove its comma\n"
         f"write: app {written}\n"
         "usage: app put <token: secret> <items: [int,...]> [--log <file>]\n"

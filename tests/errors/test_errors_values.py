@@ -42,7 +42,8 @@ def test_value_problems_worded_in_the_help_s_words() -> None:
         "--when", "17/10", "--wait", "5", "--tags", "1", "--tags", "x", "--style", "c",
         ]
     assert value_lines(deploy, argv) == [
-        '<times>: "two" is not an int',
+        #* typed by place where a --token is taken: it may be the secret
+        "<times>: the value typed is not an int",
         #* never __main__.Region, Literal[...] or datetime.date: the help's wording
         '--region: "mars" is not one of eu | us',
         '--port: "99999" is not a port (1-65535): must be between 1 and 65535',

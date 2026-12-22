@@ -8,6 +8,7 @@ something was written are checked here; what is written is `test_errors.py`'s an
 import functools
 from typing import Any
 import os
+import shlex
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -308,6 +309,38 @@ def test_a_path_s_parts_are_pathlib_s(path: str) -> None:
     assert path_parts(path, windows = True) == [part for part in windows.parts if part != windows.anchor]
 
 
+@pytest.mark.parametrize(("platform", "argv0", "name", "word"), [
+    ("linux", "my dir/app.py", "python3 'my dir/app.py'", "app.py"),
+    ("linux", "dir/my app.py", "python3 'dir/my app.py'", "my app.py"),
+    ("linux", "it's/it's.py", "python3 'it'\"'\"'s/it'\"'\"'s.py'", "it's.py"),
+    ("linux", "/bin/my cli", "'my cli'", "my cli"),
+    ("win32", "C:\\my dir\\app.py", 'python "C:\\my dir\\app.py"', "app.py"),
+    ("win32", "C:\\dir\\my app.py", 'python "C:\\dir\\my app.py"', "my app.py"),
+    ])
+def test_a_program_a_shell_would_split_is_quoted(
+    platform: str,
+    argv0: str,
+    name: str,
+    word: str,
+    monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+    monkeypatch.setattr(sys, "argv", [argv0])
+    monkeypatch.setattr(sys, "platform", platform)
+    assert (program_name(), program_word(name)) == (name, word)
+
+
+def test_a_fix_line_quotes_the_program(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["my dir/my app.py"])
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert Main(greet)(["Ana", "--lod"]) == 2
+    assert capsys.readouterr().err == (
+        "error: --lod is not a flag of my app.py\n"
+        "write: python3 'my dir/my app.py' Ana --loud\n"
+        "usage: python3 'my dir/my app.py' <name: text> [<times: int>] [--loud]\n"
+        "see: python3 'my dir/my app.py' --help\n"
+        )
+
+
 @pytest.mark.parametrize("platform", ["win32", "linux"])
 @pytest.mark.parametrize("path", _PATHS)
 def test_the_program_s_name_is_pathlib_s(platform: str, path: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -316,9 +349,9 @@ def test_the_program_s_name_is_pathlib_s(platform: str, path: str, monkeypatch: 
     if pure.name == "__main__.py":
         expected = f"{interpreter} -m {pure.parent.name}"
     elif pure.suffix == ".py":
-        expected = f"{interpreter} {path}"
+        expected = f"{interpreter} {path if platform == 'win32' else shlex.quote(path)}"
     else:
-        expected = pure.name
+        expected = pure.name if platform == "win32" or not pure.name else shlex.quote(pure.name)
     monkeypatch.setattr(sys, "argv", [path])
     monkeypatch.setattr(sys, "platform", platform)
     assert program_name() == expected

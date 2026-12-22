@@ -17,6 +17,7 @@ from ._values.text_transform import TextTransform, Worded, Words
 from decimal import Decimal, localcontext
 from enforced import TypeModel, data_types as _enforced
 from pathlib import Path, PurePath, PureWindowsPath
+from enum import StrEnum
 from types import TracebackType
 from typing import IO, Annotated, Any, BinaryIO, ClassVar, Final, Literal, Self, TextIO, cast, overload
 import fnmatch
@@ -102,21 +103,36 @@ def _path_checked_before[PathT: _CheckedPath](cls: type[PathT], text: str) -> Pa
     return path
 
 
-def _kind(path: Path) -> str | None:
-    """What is at a path, in words (`a folder`), or `None` when nothing is."""
+class _At(StrEnum):
+    """What is at a path, in words."""
+    FOLDER = "a folder"
+    FILE = "a file"
+    PIPE = "a named pipe"
+    SOCKET = "a socket"
+    DEVICE = "a device"
+
+
+def _what_is_at(path: Path) -> _At | None:
+    """What is at a path, or `None` when nothing is."""
     try:
         mode = path.stat().st_mode
     except OSError:
         return None
     if stat.S_ISDIR(mode):
-        return "a folder"
+        return _At.FOLDER
     if stat.S_ISREG(mode):
-        return "a file"
+        return _At.FILE
     if stat.S_ISFIFO(mode):
-        return "a named pipe"
-    if stat.S_ISSOCK(mode):
-        return "a socket"
-    return "a device"
+        return _At.PIPE
+    return _At.SOCKET if stat.S_ISSOCK(mode) else _At.DEVICE
+
+
+def _why_not_a_file_to_read(path: Path) -> str | None:
+    """Why a path can't be read as a file, or `None` when it can (a named pipe or a device can)."""
+    found = _what_is_at(path)
+    if found is None:
+        return "there is no such file"
+    return "it is a folder" if found is _At.FOLDER else None
 
 
 class File(_CheckedPath):
@@ -127,7 +143,7 @@ class File(_CheckedPath):
     words = ("file", "a file")
 
     def problem(self) -> str | None:
-        return "it is a folder" if _kind(self) == "a folder" else None
+        return "it is a folder" if _what_is_at(self) is _At.FOLDER else None
 
 
 class ExistingFile(_CheckedPath):
@@ -138,10 +154,7 @@ class ExistingFile(_CheckedPath):
     words = ("file", "an existing file")
 
     def problem(self) -> str | None:
-        found = _kind(self)
-        if found is None:
-            return "there is no such file"
-        return "it is a folder" if found == "a folder" else None
+        return _why_not_a_file_to_read(self)
 
 
 class NewFile(_CheckedPath):
@@ -149,12 +162,12 @@ class NewFile(_CheckedPath):
     words = ("file", "a new file")
 
     def problem(self) -> str | None:
-        if (found := _kind(self)) is not None:
+        if (found := _what_is_at(self)) is not None:
             return f"it exists already ({found})"
         if self.is_symlink():
             return "it exists already (a link to nothing, which writing would follow)"
         parent = Path(self).absolute().parent
-        if _kind(parent) != "a folder":
+        if _what_is_at(parent) is not _At.FOLDER:
             return f"its folder, {parent}, doesn't exist"
         return None
 
@@ -206,12 +219,7 @@ class FileOrStdin(_CheckedPath):
     words = ("file|-", "an existing file, or - for the standard input")
 
     def problem(self) -> str | None:
-        if self.is_stdin:
-            return None
-        found = _kind(self)
-        if found is None:
-            return "there is no such file"
-        return "it is a folder" if found == "a folder" else None
+        return None if self.is_stdin else _why_not_a_file_to_read(self)
 
     @property
     def is_stdin(self) -> bool:
@@ -277,10 +285,10 @@ class FileOrStdout(_CheckedPath):
     def problem(self) -> str | None:
         if self.is_stdout:
             return None
-        if _kind(self) == "a folder":
+        if _what_is_at(self) is _At.FOLDER:
             return "it is a folder"
         parent = Path(self).absolute().parent
-        if _kind(parent) != "a folder":
+        if _what_is_at(parent) is not _At.FOLDER:
             return f"its folder, {parent}, doesn't exist"
         return None
 
@@ -364,10 +372,10 @@ class Executable(_CheckedPath):
         return
 
     def problem(self) -> str | None:
-        found = _kind(self)
+        found = _what_is_at(self)
         if found is None:
             return "there is no such file, nor a program of that name on PATH"
-        if found != "a file":
+        if found is not _At.FILE:
             return f"it is {found}"
         if sys.platform == "win32":
             #* Windows runs a file by its extension: every file passes os.access(X_OK) there.
@@ -404,8 +412,8 @@ class Dir(_CheckedPath):
         return "it is empty. Write a path (. is this folder)"
 
     def problem(self) -> str | None:
-        found = _kind(self)
-        return None if found in (None, "a folder") else f"it is {found}"
+        found = _what_is_at(self)
+        return None if found in (None, _At.FOLDER) else f"it is {found}"
 
 
 class ExistingDir(_CheckedPath):
@@ -416,10 +424,10 @@ class ExistingDir(_CheckedPath):
         return "it is empty. Write a path (. is this folder)"
 
     def problem(self) -> str | None:
-        found = _kind(self)
+        found = _what_is_at(self)
         if found is None:
             return "there is no such folder"
-        return None if found == "a folder" else f"it is {found}"
+        return None if found is _At.FOLDER else f"it is {found}"
 
 
 class Pipe(_CheckedPath):
@@ -434,17 +442,17 @@ class Pipe(_CheckedPath):
         """Why an app can't take one where it runs: kremy refuses the app when it is built."""
         if sys.platform == "win32":
             return (
-                "and Windows has no named pipes in its file system. Take a File, which reads and writes what is there"
+                "Windows has no named pipes in its file system. Take a File, which reads and writes what is there"
                 )
         return None
 
     def problem(self) -> str | None:
         if (unsupported := self.__kremy_unsupported__()) is not None:
-            return unsupported.removeprefix("and ")
-        found = _kind(self)
+            return unsupported
+        found = _what_is_at(self)
         if found is None:
             return f"there is no such pipe. Make one: mkfifo {self}"
-        return None if found == "a named pipe" else f"it is {found}"
+        return None if found is _At.PIPE else f"it is {found}"
 
 
 class Socket(_CheckedPath):
@@ -458,16 +466,16 @@ class Socket(_CheckedPath):
     def __kremy_unsupported__(cls) -> str | None:
         """Why an app can't take one where it runs: kremy refuses the app when it is built."""
         if sys.platform == "win32":
-            return "and Windows can't tell a socket file from another. Take a File, and connect to it in the command"
+            return "Windows can't tell a socket file from another. Take a File, and connect to it in the command"
         return None
 
     def problem(self) -> str | None:
         if (unsupported := self.__kremy_unsupported__()) is not None:
-            return unsupported.removeprefix("and ")
-        found = _kind(self)
+            return unsupported
+        found = _what_is_at(self)
         if found is None:
             return "there is no such socket"
-        return None if found == "a socket" else f"it is {found}"
+        return None if found is _At.SOCKET else f"it is {found}"
 
 
 # ── values read from text ────────────────────────────────────────────────────

@@ -3,7 +3,7 @@ Types for what a command line types, each worded by the help and refused with it
 
 Paths, checked when the word is read and held as a `pathlib.Path` (what is made from one, `path.parent`, is a plain
 `Path`): `File`, `ExistingFile`, `NewFile`, `FileOrStdin`, `FileOrStdout`, `Executable`, `Dir` (existing or not; the command
-makes it), `ExistingDir`, `Pipe` and `Sock` (not on Windows: an app taking one is refused there). Values read from
+makes it), `ExistingDir`, `Pipe` and `Socket` (not on Windows: an app taking one is refused there). Values read from
 text, the command reading `.value`: `DataSize` (`10MB`, held as bytes), `Regex` (held compiled). Text kept as typed:
 `Glob`.
 
@@ -29,7 +29,7 @@ import sys
 
 __all__ = [
     # paths
-    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "FileOrStdout", "NewFile", "Pipe", "Sock",
+    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "FileOrStdout", "NewFile", "Pipe", "Socket",
     # values read from text
     "DataSize", "Glob", "Regex",
     # enforced's, worded by kremy
@@ -447,7 +447,7 @@ class Pipe(_CheckedPath):
         return None if found == "a named pipe" else f"it is {found}"
 
 
-class Sock(_CheckedPath):
+class Socket(_CheckedPath):
     """
     A socket file (a Unix domain socket) that exists. Not on Windows, where a socket file can't be told from another:
     an app taking one is refused there.

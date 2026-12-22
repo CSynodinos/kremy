@@ -29,7 +29,7 @@ from kremy.models import (
     NonNegativeInt, NonNegativeNumber, Number,
     NumericalStr, Percentage, PhoneNumber, Pipe, Port, PositiveFloat, PositiveInt, PositiveNumber, Probability, Regex,
     SecretStr, Slug,
-    Sock, Url, Words,
+    Socket, Url, Words,
     )
 from kremy.testing import Runner
 import kremy.models
@@ -84,8 +84,8 @@ def _taken(annotation: object, word: str) -> Any:
         Pipe, "nope", 'error: --value: "nope" is not a named pipe: there is no such pipe. Make one: mkfifo nope',
         marks = _POSIX,
         ),
-    pytest.param(Sock, "a.txt", 'error: --value: "a.txt" is not a socket: it is a file', marks = _POSIX),
-    pytest.param(Sock, "nope", 'error: --value: "nope" is not a socket: there is no such socket', marks = _POSIX),
+    pytest.param(Socket, "a.txt", 'error: --value: "a.txt" is not a socket: it is a file', marks = _POSIX),
+    pytest.param(Socket, "nope", 'error: --value: "nope" is not a socket: there is no such socket', marks = _POSIX),
     (FileOrStdin, "nope", 'error: --value: "nope" is not an existing file, or - for the standard input: there is no '
                           'such file'),
     (FileOrStdin, "d", 'error: --value: "d" is not an existing file, or - for the standard input: it is a folder'),
@@ -167,7 +167,7 @@ _EMPTY = "it is empty. Write a path"
     (Dir, f"a folder: {_EMPTY} (. is this folder)"),
     (ExistingDir, f"an existing folder: {_EMPTY} (. is this folder)"),
     pytest.param(Pipe, f"a named pipe: {_EMPTY}", marks = _POSIX),
-    pytest.param(Sock, f"a socket: {_EMPTY}", marks = _POSIX),
+    pytest.param(Socket, f"a socket: {_EMPTY}", marks = _POSIX),
     ])
 def test_an_empty_path_is_refused_and_never_the_current_folder(annotation: object, message: str) -> None:
     assert _refusal(annotation, "") == f'error: --value: "" is not {message}'
@@ -286,7 +286,7 @@ def test_a_named_pipe() -> None:
 def test_a_socket() -> None:
     with socket.socket(socket.AF_UNIX) as server:
         server.bind("s.sock")
-        assert type(_taken(Sock, "s.sock")) is Sock
+        assert type(_taken(Socket, "s.sock")) is Socket
         assert _refusal(Pipe, "s.sock") == 'error: --value: "s.sock" is not a named pipe: it is a socket'
 
 
@@ -295,13 +295,13 @@ def test_a_socket() -> None:
              "writes what is there"),
     ("list[Pipe]", "listen: fifo is a Pipe, and Windows has no named pipes in its file system. Take a File, which "
                    "reads and writes what is there"),
-    ("Sock | None", "listen: fifo is a Sock, and Windows can't tell a socket file from another. Take a File, and "
+    ("Socket | None", "listen: fifo is a Socket, and Windows can't tell a socket file from another. Take a File, and "
                     "connect to it in the command"),
     ])
 def test_an_app_taking_a_pipe_or_a_socket_is_refused_on_windows(
     annotation: str, message: str, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-    namespace: dict[str, Any] = {"Pipe": Pipe, "Sock": Sock}
+    namespace: dict[str, Any] = {"Pipe": Pipe, "Socket": Socket}
     exec(f"def listen(*, fifo: {annotation}) -> None: ...", namespace)
     if sys.platform != "win32":
         Main(namespace["listen"])                       # elsewhere: built
@@ -316,7 +316,7 @@ def test_a_pipe_or_a_socket_made_in_code_on_windows_says_why(monkeypatch: pytest
     with pytest.raises(ValueError, match = "^Windows has no named pipes in its file system. Take a File"):
         Pipe("fifo")
     with pytest.raises(ValueError, match = "^Windows can't tell a socket file from another. Take a File"):
-        Sock("s.sock")
+        Socket("s.sock")
 
 
 # ── FileOrStdin ──────────────────────────────────────────────────────────────

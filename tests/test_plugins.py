@@ -426,7 +426,7 @@ def test_the_help_lists_a_broken_plugin_with_broken_in_plain_text(monkeypatch: p
     cli = _app(monkeypatch, plugin(Cache), plugin(Loud, "loud", "mycli_loud"))
     plugins_box = cli.invoke("--help").stdout.split("Plugins\n", 1)[1].split("\n\n", 1)[0]
     assert " ".join(plugins_box.split()) == (
-        'cache Manage the cache. loud (mycli_loud) broken: --verbose is declared by Named and by plugin "loud" '
+        'cache Manage the cache. loud (mycli_loud) disabled: --verbose is declared by Named and by plugin "loud" '
         "(mycli_loud). Rename one of them"
         )
 
@@ -435,7 +435,7 @@ def test_a_broken_plugin_is_red_on_a_terminal() -> None:
     spec = build_app_spec(Named, plugins = [plugin(Cache), plugin(Loud, "loud", "mycli_loud")])
     rendered = get_help_display(spec, program = "app").render(width = 200, colour = True)
     red = "\x1b[1;31m"
-    assert f"{red}loud" in rendered and f"{red}broken: --verbose is declared" in rendered
+    assert f"{red}loud" in rendered and f"{red}disabled: --verbose is declared" in rendered
     assert f"{red}cache" not in rendered
 
 
@@ -495,8 +495,9 @@ def test_an_app_of_plugins_all_disabled_still_runs_its_help(monkeypatch: pytest.
     cli = Runner(Main(OnlyPlugins), program = "app")
     assert cli.invoke("--help").stdout == (
         "usage: app <command>\n\nEverything is a plugin.\n\nPlugins\n"
-        "  cache (mycli_cache)    broken: it is an object of type int: give a PluginGroup\n"
-        "                         or PluginCommand class, or a function that returns one\n"
+        "  cache (mycli_cache)    disabled: it is an object of type int: give a\n"
+        "                         PluginGroup or PluginCommand class, or a function that\n"
+        "                         returns one\n"
         )
     assert _said(cli.invoke("")) == (
         "error: app has no command to run: every plugin is broken and disabled. See app --help"

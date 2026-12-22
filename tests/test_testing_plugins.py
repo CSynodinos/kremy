@@ -1,6 +1,6 @@
 """
 `kremy.testing.plugin_runner`: a plugin tested under an app with nothing installed, checked as `Main` checks an
-installed one; and `Runner.broken_plugs`, the plugins the app disabled, with their reasons.
+installed one; and `Runner.disabled_plugins`, the plugins the app disabled, with their reasons.
 """
 from typing import Any, Protocol
 
@@ -9,7 +9,7 @@ from enforced import InvalidDataError
 
 from kremy import BaseApp, KremyDefinitionError, Main, flag
 from kremy.plugins import PluginCommand, PluginGroup
-from kremy.testing import Broken, Runner, plugin_runner
+from kremy.testing import DisabledPlugin, Runner, plugin_runner
 
 
 class Shop(BaseApp):
@@ -82,7 +82,7 @@ def test_the_help_lists_them_under_plugins() -> None:
 
 
 def test_none_is_broken_when_every_plugin_loads() -> None:
-    assert plugin_runner(Shop, [Ping, Cache]).broken_plugs == ()
+    assert plugin_runner(Shop, [Ping, Cache]).disabled_plugins == ()
 
 
 def test_main_s_options_are_passed_on() -> None:
@@ -100,7 +100,7 @@ def test_main_s_options_are_passed_on() -> None:
 
 
 def test_the_depth_is_passed_on() -> None:
-    assert plugin_runner(Shop, [Cache], depth = 1).broken_plugs == (Broken(
+    assert plugin_runner(Shop, [Cache], depth = 1).disabled_plugins == (DisabledPlugin(
         name = "cache",
         distribution = "",
         reason = "Cache.clear is 2 levels below Shop (cache clear); the limit is 1: flatten it, or set Main(Shop, depth = 2)",
@@ -114,7 +114,7 @@ def test_a_broken_plugin_is_in_broken_with_its_reason() -> None:
         pass
 
     runner = plugin_runner(Shop, [Ping, ("weird", Odd)])
-    assert runner.broken_plugs == (Broken(
+    assert runner.disabled_plugins == (DisabledPlugin(
         name = "odd-one",
         distribution = "",
         reason = "Odd has no __call__, and a PluginCommand is run by it: def __call__(self, ...)",
@@ -134,7 +134,7 @@ def test_the_entry_point_name_is_the_class_s_without_one() -> None:
     class Plain:
         pass
 
-    assert plugin_runner(Shop, [Plain]).broken_plugs == (Broken(
+    assert plugin_runner(Shop, [Plain]).disabled_plugins == (DisabledPlugin(
         name = "plain",
         distribution = "",
         reason = "the class Plain is no PluginGroup or PluginCommand: derive it from one (class Plain(PluginGroup)), or "
@@ -148,19 +148,19 @@ def test_a_plugin_the_app_s_names_clash_with_is_broken() -> None:
             return "mine"
 
     runner = plugin_runner(Shop, [Status])
-    assert [plugin.name for plugin in runner.broken_plugs] == ["status"]
+    assert [plugin.name for plugin in runner.disabled_plugins] == ["status"]
     assert runner.invoke("status").stdout == "up\n"     # the app's command keeps its name
 
 
 def test_an_app_with_no_plugins_has_none_broken() -> None:
-    assert Runner(Main(Shop)).broken_plugs == ()
+    assert Runner(Main(Shop)).disabled_plugins == ()
 
 
 def test_a_function_app_has_none_broken() -> None:
     def greet(name: str) -> str:
         return f"Hello {name}"
 
-    assert Runner(Main(greet)).broken_plugs == ()
+    assert Runner(Main(greet)).disabled_plugins == ()
 
 
 # ── refused ───────────────────────────────────────────────────────────────────────────────────

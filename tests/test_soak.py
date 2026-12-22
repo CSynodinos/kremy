@@ -124,7 +124,7 @@ def test_many_runs_leave_nothing_behind(tmp_path: Path, monkeypatch: pytest.Monk
     assert logging.getLogger().handlers == root_handlers
     assert kremy.log.logger.handlers == kremy_handlers
     assert not log_module.any_run_has_a_log()
-    assert kremy.log.file() == ""
+    assert kremy.log.current_path() == ""
     log_lines = Path("soak.log").read_text(encoding = "utf-8").splitlines()
     assert len(log_lines) > soak_rounds // len(LINES)               # every run with a log wrote to it
     assert not [line for line in log_lines if "Traceback" in line]

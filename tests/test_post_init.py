@@ -148,7 +148,7 @@ class Cache(PluginGroup[Shop]):
     ])
 def test_a_plugin_s_runs_too(argv: str, printed: str) -> None:
     runner = plugin_runner(Shop, [Ping, Cache])
-    assert runner.broken_plugs == ()
+    assert runner.disabled_plugins == ()
     result = runner.invoke(argv)
     assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
 

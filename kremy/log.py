@@ -14,27 +14,27 @@ from enforced import validate
 import logging
 
 
-__all__ = ["file", "logger", "set_format", "set_level", "set_stderr_level"]
+__all__ = ["current_path", "logger", "set_file_level", "set_format", "set_stderr_level"]
 
 
 #: kremy's logger: a record sent to it is written to the log of the run, and never printed. Every level is let through
-#: (`set_level` decides what the file keeps); it doesn't pass records up to the root logger.
+#: (`set_file_level` decides what the file keeps); it doesn't pass records up to the root logger.
 logger: logging.Logger = get_kremy_logger()
 
 
-def file() -> str:
+def current_path() -> str:
     """
     The path of the log the run in progress writes to (`--log PATH`, made absolute), or `""` when it has none: no
     `--log` typed, or no run. A thread the app started itself gets the log when only one is open.
 
-        >>> if kremy.log.file():
-        ...     echo(f"logging to {kremy.log.file()}", err = True)
+        >>> if kremy.log.current_path():
+        ...     echo(f"logging to {kremy.log.current_path()}", err = True)
     """
     return _log.current_log_file()
 
 
 @validate
-def set_level(level: Level | None) -> None:
+def set_file_level(level: Level | None) -> None:
     """
     The least level a record must have to be written to the log (`"WARNING"`: what `echo` prints on stdout, at `INFO`,
     is left out); `None`, the default, writes every record that reaches it.

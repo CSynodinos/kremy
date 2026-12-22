@@ -30,7 +30,7 @@ from kremy.models import (
     NewFile,
     Pipe,
     PositiveInt,
-    Sock,
+    Socket,
     )
 from kremy.plugins import PluginCommand, PluginGroup
 
@@ -616,7 +616,7 @@ class Seconds(DataSize):
     (FileOrStdout, Values(paths = "file")),
     (Executable, Values(paths = "file")),
     (Pipe, Values(paths = "file")),
-    (Sock, Values(paths = "file")),
+    (Socket, Values(paths = "file")),
     (Dir, Values(paths = "dir")),
     (ExistingDir, Values(paths = "dir")),
     (ExistingDir | None, Values(paths = "dir")),

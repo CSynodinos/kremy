@@ -131,9 +131,9 @@ INFO kremy.log.stdout: deployed web
   output. A wrong command line is shown and not logged: the log opens once the line is read.
 - **`echo(..., log_only = True)`** logs a message without printing it, at its level as any `echo`;
   `kremy.log.logger.info(...)` does the same anywhere. What isn't printed (a level not reached) isn't logged.
-  `kremy.log.file()` is the run's log path, `""` when `--log` wasn't typed.
+  `kremy.log.current_path()` is the run's log path, `""` when `--log` wasn't typed.
 - **Levels are yours:** kremy changes no logger's level. The root lets `WARNING` and above through, as Python does,
-  until the app sets a level (`logging.getLogger("deploy").setLevel(logging.INFO)`). `kremy.log.set_level("WARNING")`
+  until the app sets a level (`logging.getLogger("deploy").setLevel(logging.INFO)`). `kremy.log.set_file_level("WARNING")`
   keeps only records of that level or above in the file; `kremy.log.set_format(...)` writes them another way (the
   default has the time: `2026-12-12 10:00:00,123 INFO kremy.log.stdout: deployed web`; `"%(message)s"` writes the
   message alone, the fastest). The app's own logging (`basicConfig`, `dictConfig`, its handlers) works as without

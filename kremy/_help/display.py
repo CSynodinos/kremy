@@ -43,7 +43,7 @@ class HelpRow:
         doc (str): Its doc, or empty.
         plugin (str): For a command or group that is a plugin, its distribution (such a row is in `Plugins`); empty
             otherwise.
-        broken (str): For a plugin that is disabled, why (its row says `broken:`, in red on a terminal); empty
+        broken (str): For a plugin that is disabled, why (its row says `disabled:`, in red on a terminal); empty
             otherwise.
         hidden (bool): The row is of something hidden, listed because the help was asked for with `--help-all`: it is
             drawn dim and in italics when colour is on, else marked `(hidden)`.
@@ -206,7 +206,7 @@ def _about(row: HelpRow, *, coloured: bool) -> "Text":
     """A row's last column: its doc (or why a plugin is broken), then `(required)` or its default, and `(hidden)`."""
     from rich.text import Text
 
-    about = Text(f"broken: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
+    about = Text(f"disabled: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
     if row.required:
         about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
     elif row.default:

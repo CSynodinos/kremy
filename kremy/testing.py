@@ -46,9 +46,9 @@ class Result:
 
 
 @dataclass(frozen = True)
-class Broken:
+class DisabledPlugin:
     """
-    A plugin the app disabled, and why: the app runs without it, and its help lists it as broken.
+    A plugin the app disabled, and why: the app runs without it, and its help lists it as disabled.
 
     Attributes:
         name (str): The word it would be typed as: its class's command word (`name = ...`, else its class name), or
@@ -104,10 +104,10 @@ class Runner:
         return
 
     @property
-    def broken_plugs(self) -> tuple[Broken, ...]:
+    def disabled_plugins(self) -> tuple[DisabledPlugin, ...]:
         """The plugins the app disabled, each with its reason; empty when every plugin loaded (or the app has none)."""
         return tuple(
-            Broken(name = plugin.typed, distribution = plugin.distribution, reason = plugin.reason)
+            DisabledPlugin(name = plugin.typed, distribution = plugin.distribution, reason = plugin.reason)
             for plugin in disabled_plugins(self.__cli)
             )
 
@@ -190,7 +190,7 @@ def plugin_runner(
     r"""
     A `Runner` for an app with the given plugins added, as their entry points would add them, with nothing installed:
     a plugin's own tests need no packaging. Each plugin is checked exactly as `Main` checks an installed one, so a test
-    sees what a user would; one it disables is in the runner's `broken_plugs`, with its reason.
+    sees what a user would; one it disables is in the runner's `disabled_plugins`, with its reason.
 
         >>> from kremy import BaseApp
         >>> from kremy.plugins import PluginCommand
@@ -203,7 +203,7 @@ def plugin_runner(
         ...     def __call__(self) -> str:
         ...         return "pong"
         >>> runner = plugin_runner(Shop, [Ping])
-        >>> runner.broken_plugs
+        >>> runner.disabled_plugins
         ()
         >>> runner.invoke("ping").stdout
         'pong\n'

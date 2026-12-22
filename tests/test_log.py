@@ -32,7 +32,7 @@ def _records_without_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     kremy.log.set_format("%(levelname)s %(name)s: %(message)s")
     yield
     kremy.log.set_format(None)
-    kremy.log.set_level(None)
+    kremy.log.set_file_level(None)
     kremy.log.set_stderr_level("ERROR")
 
 
@@ -149,23 +149,23 @@ def test_a_message_of_several_lines_is_a_record_a_line_and_a_line_left_open_is_i
 
 def test_the_level_of_the_file_and_of_the_standard_error_and_the_format() -> None:
     kremy.log.set_stderr_level("WARNING")
-    kremy.log.set_level("WARNING")
+    kremy.log.set_file_level("WARNING")
     app.invoke("Ana --log app.log")
     kremy.log.set_format("%(message)s")
-    kremy.log.set_level(None)
+    kremy.log.set_file_level(None)
     app.invoke("Bo --log app.log")
     assert _log_text() == "WARNING kremy.log.stderr: a note on stderr\ngreeting Bo\na note on stderr\n"
 
 
 def test_the_message_alone_is_written_as_it_is_and_the_level_of_the_file_still_holds() -> None:
     kremy.log.set_format("%(message)s")
-    kremy.log.set_level("ERROR")
+    kremy.log.set_file_level("ERROR")
     app.invoke("Ana --log app.log")
     assert _log_text() == "a note on stderr\n"
 
 
 @pytest.mark.parametrize(("setting", "value"), [
-    (kremy.log.set_level, "LOUD"), (kremy.log.set_stderr_level, None), (kremy.log.set_format, 3),
+    (kremy.log.set_file_level, "LOUD"), (kremy.log.set_stderr_level, None), (kremy.log.set_format, 3),
     ])
 def test_a_setting_that_is_no_level_or_format_is_enforced_s_to_refuse(setting: object, value: object) -> None:
     with pytest.raises(InvalidDataError, match = "level|format"):
@@ -476,8 +476,8 @@ def test_a_plugin_with_a_flag_named_log_is_disabled_never_the_app() -> None:
 
     runner = plugin_runner(Shop, [Export, Reports], log = True)
     assert runner.invoke("reports weekly").stdout == "weekly\n"
-    assert [broken.name for broken in runner.broken_plugs] == ["export"]
-    assert runner.broken_plugs[0].reason == (
+    assert [broken.name for broken in runner.disabled_plugins] == ["export"]
+    assert runner.disabled_plugins[0].reason == (
         "Export.__call__: log would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, "
         "or leave the log off"
         )
@@ -690,12 +690,12 @@ def test_a_table_is_a_result_and_never_logged() -> None:
 
 def test_the_file_of_the_run_s_log_and_none_without_one() -> None:
     def work() -> None:
-        echo(f"[{kremy.log.file()}]")
+        echo(f"[{kremy.log.current_path()}]")
 
     runner = Runner(Main(work, log = True), program = "app")
     assert runner.invoke("--log logs/app.log").stdout == f"[{Path('logs/app.log').resolve()}]\n"
     assert runner.invoke("").stdout == "[]\n"
-    assert kremy.log.file() == ""
+    assert kremy.log.current_path() == ""
 
 
 def test_a_hook_another_library_put_on_logging_during_the_run_is_kept() -> None:
@@ -843,7 +843,7 @@ def test_a_root_record_below_the_file_s_level_is_left_out() -> None:
         logging.getLogger("shop").warning("left out")
         logging.getLogger("shop").error("kept")
 
-    kremy.log.set_level("ERROR")
+    kremy.log.set_file_level("ERROR")
     Runner(Main(work, log = True), program = "app").invoke("--log app.log")
     assert _log_text() == "ERROR shop: kept\n"
 

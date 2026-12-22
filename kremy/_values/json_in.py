@@ -140,7 +140,13 @@ def _read(raw: str) -> object:
     allows the first and has none of the others, and Python would keep the last key or write a number JSON can't.
     """
     try:
-        return json.loads(raw, object_pairs_hook = _no_duplicates, parse_constant = _no_constant, parse_float = _float)
+        return json.loads(
+            raw,
+            object_pairs_hook = _no_duplicates,
+            parse_constant = _no_constant,
+            parse_float = _float,
+            parse_int = _int,
+            )
     except json.JSONDecodeError as error:
         raise ValueError(
             f"{error.msg} at line {error.lineno}, column {error.colno}: write JSON, with double quotes around every key "
@@ -163,6 +169,14 @@ def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _no_constant(name: str) -> object:
     """`NaN`, `Infinity` and `-Infinity` are no JSON: refused."""
     raise ValueError(f"{name} is no JSON: write a number, or null")
+
+
+def _int(text: str) -> int:
+    """A whole number; one of more digits than Python reads (4300) is refused in the same words as `_float`'s."""
+    try:
+        return int(text)
+    except ValueError:
+        raise ValueError(too_large(text)) from None
 
 
 def _float(text: str) -> float:

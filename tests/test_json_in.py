@@ -253,6 +253,7 @@ def test_a_whole_number_is_a_float_where_one_is_asked_for(kind: Any, text: str, 
     (float, "1e999", "1e999 is too large: write a smaller number"),
     (object, "-1e999", "-1e999 is too large: write a smaller number"),
     (list[float], f"[{10 ** 400}]", f"{10 ** 400} is too large: write a smaller number"),
+    (int, "9" * 5000, f"{'9' * 5000} is too large: write a smaller number"),
     (Tree, "[" * 900 + "1" + "]" * 900, "it is nested too deeply: flatten it"),
     ])
 def test_what_is_wrong_is_said_without_contradiction(kind: Any, text: str, reason: str) -> None:
@@ -380,7 +381,7 @@ def test_deep_and_huge_texts_are_refused_not_crashed() -> None:
     code, out, err = run(take, "[" * 100_000)
     assert (code, out) == (2, "") and "is not a JSON text:" in err
     code, out, err = run(take, "[" + "9" * 5_000 + "]")
-    assert (code, out) == (2, "") and "is not a JSON text: Exceeds the limit" in err.replace("\n", " ")
+    assert (code, out) == (2, "") and f"is not a JSON text: {'9' * 5_000} is too large: write a smaller number\n" in err
     assert run(take, "[1" + ", 1" * 50_000 + "]") == (0, "ok\n", "")
 
 

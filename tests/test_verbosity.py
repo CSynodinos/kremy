@@ -110,7 +110,7 @@ def test_a_command_is_never_given_the_flag() -> None:
 def test_a_counted_flag_typed_twice_is_refused() -> None:
     result = function_app.invoke("-v -v")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[0] == "error: -v is given twice: type it once, as -vv to count two"
+    assert result.stderr.splitlines()[0] == "error: -v is typed twice: type it once, as -vv to count two"
 
 
 # ── what clashes ──────────────────────────────────────────────────────────────────────────────
@@ -203,7 +203,7 @@ def test_with_verbosity_off_nothing_is_reserved() -> None:
 def test_a_flag_typed_again_and_again_is_one_mistake() -> None:
     result = function_app.invoke("-v -v -v -v")
     errors = [line for line in result.stderr.splitlines() if line.startswith("error:")]
-    assert (result.exit_code, errors) == (2, ["error: -v is given twice: type it once, as -vv to count two"])
+    assert (result.exit_code, errors) == (2, ["error: -v is typed twice: type it once, as -vv to count two"])
 
 
 def test_runs_in_threads_each_have_their_own_level() -> None:

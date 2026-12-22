@@ -369,7 +369,7 @@ def signin(name: str = "anon", *, password: SecretStr = SecretStr("unset"), time
     (["--password", "--tims", "2"], "error: --tims is not a flag of app\nwrite: app --password <secret> --times 2\n"),
     (["--password", "--qiet"], "error: --qiet is not a flag of app\nwrite: app --password <secret> --quiet\n"),
     (["--password", "-vvvv"], "error: -vvvv: -v counts to three at most\nwrite: app --password <secret> -vvv\n"),
-    (["-v", "--password", "-v"], "error: -v is given twice: type it once, as -vv to count two\n"),
+    (["-v", "--password", "-v"], "error: -v is typed twice: type it once, as -vv to count two\n"),
     #* ... and one that is no flag of the app, nor near one, is what was typed for the secret.
     (["--password", "-hunter2"], "error: <secret> is not a flag of app\n"),
     ])
@@ -391,14 +391,14 @@ def test_a_secret_positional_s_name_misspelled_hides_its_word_typed_by_place() -
     #* `--ky` is read as `--key` with no value: the word typed in its place is still the secret, and never shown.
     assert _stderr(plain_key, ["hunter2", "--ky"]) == (
         "error: --ky is not a flag of app\n"
-        'error: app takes at most 1 positional argument (<key>): <secret> is one too many\n'
+        'error: app takes at most 1 argument (<key>): "<secret>" is one too many\n'
         "usage: app <key: secret> [--times <int>]\n"
         "see: app --help\n"
         )
     #* With a value: which of the two was meant as the secret is the user's to say; both are hidden.
     assert _stderr(plain_key, ["hunter2", "--ky", "other"]) == (
         "error: --ky is not a flag of app\n"
-        'error: app takes at most 1 positional argument (<key>): <secret> is one too many\n'
+        'error: app takes at most 1 argument (<key>): "<secret>" is one too many\n'
         "usage: app <key: secret> [--times <int>]\n"
         "see: app --help\n"
         )
@@ -434,16 +434,16 @@ class Two(BaseApp, groups = [Second]):
         """Go."""
 
 
-_TOO_MANY = "app takes at most 2 positional arguments (<user>, <password>)"
+_TOO_MANY = "app takes at most 2 arguments (<user>, <password>)"
 
 
 @pytest.mark.parametrize(("app", "argv", "problems"), [
     #* A passphrase not in quotes: the word one too many right after a secret is the rest of it.
-    (place_only, ["bob", "correct", "s3cret"], f"error: {_TOO_MANY}: <secret> is one too many\n"),
-    (place_only, ["bob", "bob", "s3cret"], f"error: {_TOO_MANY}: <secret> is one too many\n"),
-    (login, ["--password", "correct", "s3cret"], "error: app takes no positional arguments: <secret> is one too many\n"),
+    (place_only, ["bob", "correct", "s3cret"], f'error: {_TOO_MANY}: "<secret>" is one too many\n'),
+    (place_only, ["bob", "bob", "s3cret"], f'error: {_TOO_MANY}: "<secret>" is one too many\n'),
+    (login, ["--password", "correct", "s3cret"], 'error: app takes no arguments: "<secret>" is one too many\n'),
     (count, ["--token", "correct", "5", "s3cret"],
-     "error: app takes at most 1 positional argument (<times>): <secret> is one too many\n"),
+     'error: app takes at most 1 argument (<times>): "<secret>" is one too many\n'),
     (Two, ["--token", "correct", "s3cret", "go"], 'error: "<secret>" is not a command of app\n'),
     #* A dash first, in the secret's place: read as a flag, and no flag's name.
     (place_only, ["bob", "-s3cret"], "error: <secret> is not a flag of app\n"),
@@ -460,9 +460,9 @@ _TOO_MANY = "app takes at most 2 positional arguments (<user>, <password>)"
     (login, ["-password:my_s3cret"], "error: -password:<secret> is not a flag of app\nwrite: app --password <secret>\n"),
     (login, ["--pasword:s3cret"], "error: --pasword:<secret> is not a flag of app\nwrite: app --password <secret>\n"),
     (login, ["--PASSWORD:s3cret=x"], "error: --PASSWORD:<secret> is not a flag of app\nwrite: app --password=<secret>\n"),
-    (login, ["password=s3cret"], "error: app takes no positional arguments: password=<secret> is one too many\n"),
+    (login, ["password=s3cret"], 'error: app takes no arguments: "password=<secret>" is one too many\n'),
     (login, ["\u2014password=s3cret"],
-     "error: app takes no positional arguments: \u2014password=<secret> is one too many\n"),
+     'error: app takes no arguments: "\u2014password=<secret>" is one too many\n'),
     (place_only, ["bob", "--password:s3cret"], "error: --password:<secret> is not a flag of app\n"),
     (short, ["--ps3cret"], "error: --p<secret> is not a flag of app\n"),
     (short, ["--p1234"], "error: --p<secret>: a flag's value is a word of its own\nwrite: app -p <secret>\n"),
@@ -472,7 +472,7 @@ _TOO_MANY = "app takes at most 2 positional arguments (<user>, <password>)"
     (count, ["token=s3cret"], 'error: <times>: "token=<secret>" is not an int\n'),
     (count, ["--token", "--", "s3cret", "s3cret"],
      "error: --token needs a value\n"
-     "error: app takes at most 1 positional argument (<times>): <secret> is one too many\n"),
+     'error: app takes at most 1 argument (<times>): "<secret>" is one too many\n'),
     (count, ["--keys", "db", "s3cret"],
      'error: --keys needs KEY=VALUE: "<secret>" has no =\nwrite: app --keys <KEY=secret> <secret>\n'),
     #* Glued to the short flag of another command than the line's, the second of its group.

@@ -16,12 +16,14 @@ from .fixes import (
     )
 from .hidden_secrets import SECRET_PLACEHOLDER, Placeholder, problem_word_shown, words_with_secrets_hidden
 from .._spec import (
+    REQUIRED,
     AppSpec,
     CommandSpec,
     Flag,
     GroupSpec,
     Node,
     flag_form,
+    forms_of,
     get_displayed_entries,
     listed,
     without_trailing_underscore,
@@ -32,6 +34,8 @@ from .._run.program import program_word
 
 
 __all__ = [
+    "command_name",
+    "missing_flags_words",
     "usage_problem_line",
     "word_problem",
     ]
@@ -44,7 +48,7 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
     (`<name>`). None where which one was meant is the user's to say (`given_twice`), and none that would not read
     clean.
     """
-    text, fix = word_problem(problem, ctx)
+    text, fix = word_problem(problem, ctx, alone = True)
     if fix.whole_line is not None:
         words: list[str] | None = list(fix.whole_line)
     else:
@@ -76,14 +80,17 @@ def _bundle_words(fix: str) -> list[str]:
     return written
 
 
-def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
-    """A usage problem's sentence, by its kind, and its fix."""
+def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False) -> tuple[str, Fix]:
+    """
+    A usage problem's sentence, by its kind, and its fix. `alone`: it is the line's only problem, so what is missing
+    can be told whole, the required flags with the positionals.
+    """
     spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
-    command = _command_name(ctx, spec)
+    command = command_name(ctx, spec)
     form = split_flag_word(word)[0] if word.startswith("-") else word
-    #* The word in a sentence: a secret in it hidden, then as its form (`--_version`, never `---version`).
+    #* The word in a sentence, a secret in it hidden: a flag's as typed (`-dry_run`), a value after `=` left out.
     whole = problem_word_shown(problem, ctx, word_index(problem, ctx))
-    shown = _typed_form(whole) if whole.startswith("-") else whole
+    shown = whole.partition("=")[0] if whole.startswith("-") else whole
     match problem.kind:
         case "unknown_flag":
             text = f"{shown} is not a flag of {command}"
@@ -135,8 +142,8 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
         case "given_twice":
             entry = flag_table(spec).get(form)
             if isinstance(entry, Flag) and entry.kind == "count" and entry.short:
-                return f"{shown} is given twice: type it once, as -{entry.short * 2} to count two", Fix()
-            return f"{shown} is given twice: type it once", Fix()
+                return f"{shown} is typed twice: type it once, as -{entry.short * 2} to count two", Fix()
+            return f"{shown} is typed twice: type it once", Fix()
         case "pair_no_equals":
             if _holds_secrets(spec, form):
                 #* What was typed may be the key or the value: neither is written back, the pair left to the user.
@@ -157,22 +164,28 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
                 replace_value(problem, ctx, f"KEY{problem.value}"),
                 )
         case "pair_key_twice":
-            return f"{shown} gives {problem.value} twice: type it once", Fix()
+            return f'"{problem.value}" is typed twice for {shown}: type it once', Fix()
         case "too_few":
-            missing = fix.split()
-            return f"{command} needs {listed(missing)}", Fix((Edit(len(ctx.argv), 0, tuple(map(Placeholder, missing))),))
+            names = fix.split()
+            edits = [Edit(len(ctx.argv), 0, tuple(map(Placeholder, names)))]
+            if alone:
+                missing = missing_flags_words(spec, _required_flags_not_typed(spec, ctx.argv))
+                names = [*names, *(" ".join(words) for words in missing)]
+                end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
+                edits.append(Edit(end, 0, tuple(word for words in missing for word in words), last = True))
+            return f"{command} needs {listed(names)}", Fix(tuple(edits))
         case "too_many":
             fixed_positionals = [p for p in spec.positionals if not p.variadic]
             if not fixed_positionals:
-                return f"{command} takes no positional arguments: {whole} is one too many", Fix()
+                return f'{command} takes no arguments: "{whole}" is one too many', Fix()
             names = ", ".join(f"<{without_trailing_underscore(p.name)}>" for p in fixed_positionals)
             plural = "argument" if len(fixed_positionals) == 1 else "arguments"
-            takes = f"takes at most {len(fixed_positionals)} positional {plural} ({names})"
-            return f"{command} {takes}: {whole} is one too many", Fix()
+            takes = f"takes at most {len(fixed_positionals)} {plural} ({names})"
+            return f'{command} {takes}: "{whole}" is one too many', Fix()
         case "split_list":
             #* Its pieces made one word again; a secret's never shown (the fix line hides its place).
             secret = isinstance(spec, CommandSpec) and _is_secret_positional(spec, problem.value)
-            shown_list = "the value typed" if secret else word
+            shown_list = "the value typed" if secret else f'"{word}"'
             return (
                 f"the shell split {shown_list} at its spaces: write it without them, or in quotes",
                 Fix((Edit(problem.at, problem.moved, (fix,)),)),
@@ -183,7 +196,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             typed_name = form.lstrip("-")
             positional = next(p for p in spec.positionals if flag_form(p.name).lstrip("-") == typed_name)
             return (
-                f"{without_trailing_underscore(positional.name)} is typed by place, never by name",
+                f"<{without_trailing_underscore(positional.name)}> is typed by place, never by name",
                 Fix(whole_line = tuple(positional_in_place(
                     ctx = ctx,
                     spec = spec,
@@ -207,7 +220,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             return f"{shown} must come after the command", Fix(edits)
         case "foreign_flag":
             #* Which command was meant is the user's to say: no fix line.
-            owners = listed([_command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
+            owners = listed([command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
             return f"{shown} is a flag of {owners}, not of {command}", Fix()
         case "unknown_command":
             text = f'"{whole}" is not a command of {command}'
@@ -226,18 +239,23 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             return f'"{word}" is a private method of {command}: it can\'t be run from the command line', Fix()
 
 
-def _typed_form(word: str) -> str:
-    """
-    A flag word as a sentence shows it: its form (`--dry_rnu` is `--dry-rnu`, a value after `=` left out); a name
-    that starts with `_` as typed (`--_version`), since its form would add a dash (`---version`).
-    """
-    dashes = "--" if word.startswith("--") else "-"
-    if word[len(dashes):].startswith("_"):
-        return word.partition("=")[0]
-    return split_flag_word(word)[0]
+def missing_flags_words(spec: Node, missing: list[Flag]) -> list[tuple[str, Placeholder]]:
+    """What to type for flags that must be typed and weren't: each its form and its value's placeholder."""
+    aliases = named_aliases(spec)
+    return [
+        (flag.form, Placeholder(f"<{type_wording(flag.annotation, short = True, aliases = aliases)}>"))
+        for flag in missing
+        ]
 
 
-def _command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
+def _required_flags_not_typed(spec: Node, argv: tuple[str, ...]) -> list[Flag]:
+    """The required flags no word of a line types, alone, with a value after `=`, or glued to one (`-n5`)."""
+    words = [word for word in argv[:argv.index("--") if "--" in argv else len(argv)] if looks_like_flag(word)]
+    typed = {split_flag_word(word)[0] for word in words} | {word[:2] for word in words}
+    return [flag for flag in spec.flags if flag.default is REQUIRED and typed.isdisjoint(forms_of(flag))]
+
+
+def command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
     """
     The command as a sentence names it: the program's file name alone (`greet.py` for `python3 examples/greet.py`);
     for a group or a command of a class app, with its path, quoted (`"mycli deploy run"`).

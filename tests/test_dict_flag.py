@@ -205,7 +205,7 @@ def test_a_short_name() -> None:
 
     cli = Runner(Main(tagged), program = "app")
     assert cli.invoke("-e A=1 --env B=2").stdout == "{'A': '1', 'B': '2'}\n"
-    assert cli.invoke("-e A=1 -e A=2").stderr.splitlines()[0] == "error: -e gives A twice: type it once"
+    assert cli.invoke("-e A=1 -e A=2").stderr.splitlines()[0] == 'error: "A" is typed twice for -e: type it once'
 
 
 # ── usage problems ───────────────────────────────────────────────────────────
@@ -230,7 +230,7 @@ def test_a_word_without_a_key() -> None:
 def test_a_key_typed_twice_has_no_fix_line() -> None:
     result = runner.invoke("--env A=1 --limit cpu=1 --env A=2")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[:2] == ["error: --env gives A twice: type it once", result.stderr.splitlines()[1]]
+    assert result.stderr.splitlines()[:2] == ['error: "A" is typed twice for --env: type it once', result.stderr.splitlines()[1]]
     assert not result.stderr.splitlines()[1].startswith("write:")
 
 
@@ -253,7 +253,7 @@ def test_every_problem_of_a_line_at_once() -> None:
     assert result.stderr.splitlines()[:4] == [
         'error: --env needs KEY=VALUE: "REGION" has no =',
         'error: --env needs a key before the =: "=x"',
-        "error: --env gives A twice: type it once",
+        'error: "A" is typed twice for --env: type it once',
         "error: --lod is not a flag of app",
         ]
 
@@ -305,7 +305,7 @@ def test_a_dict_flag_that_is_required() -> None:
         return str(env)
 
     result = Runner(Main(tagged)).invoke([])
-    assert result.stderr.splitlines()[0] == "error: --env is required"
+    assert result.stderr.splitlines()[0] == "error: app needs --env <KEY=VALUE>"
     assert Runner(Main(tagged)).invoke("--env A=1").stdout == "{'A': '1'}\n"
 
 
@@ -374,7 +374,7 @@ def test_a_dict_flag_of_the_app_before_the_path_and_after() -> None:
 def test_a_key_typed_before_and_after_the_path_is_twice() -> None:
     result = shop.invoke("--labels a=1 stock show --labels a=2")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[0] == "error: --labels gives a twice: type it once"
+    assert result.stderr.splitlines()[0] == 'error: "a" is typed twice for --labels: type it once'
 
 
 def test_a_value_problem_of_a_group_s_flag() -> None:

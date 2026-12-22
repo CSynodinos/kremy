@@ -15,7 +15,6 @@ import sys
 
 __all__ = [
     "apply_edits",
-    "bracketed_fix",
     "Edit",
     "Fix",
     "node_reached",
@@ -23,6 +22,7 @@ __all__ = [
     "replace_value",
     "replace_word",
     "shell_line",
+    "values_fix",
     "word_index",
     ]
 
@@ -182,9 +182,10 @@ def positional_in_place(
     return [*head, *rest[:at], value, *rest[at:]]
 
 
-def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple[str, str]:
+def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
     """
-    The fix line for positionals typed without brackets or with an empty item: each one's word written in brackets,
+    The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
+    without brackets or with an empty item: each one's word written in brackets,
     its empty items left out (`a,b` as `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as
     typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
     and those positionals' values are then read without a problem: a `write:` line is never one that would fail again.
@@ -194,6 +195,7 @@ def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple
         ctx (RunContext): The run, its scanner's record (`ctx.scanned`) included.
         spec (CommandSpec): The command.
         names (list[str]): The positionals' names, each typed once by place or by name.
+        missing (list[str]): What to type for the flags not typed: each one's form and its value's placeholder.
 
     Returns:
         tuple[str, str]: The fix line and the line typed, or two empty texts.
@@ -215,6 +217,8 @@ def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple
             named[name] = written
         else:
             by_place[name] = written
+    end = words.index("--") if "--" in words else len(words)
+    words[end:end] = missing
     if node_reached(ctx, words, spec) is None:
         return "", ""
     try:

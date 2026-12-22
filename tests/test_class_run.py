@@ -159,7 +159,7 @@ def test_every_problem_at_once_across_the_layers(capsys: pytest.CaptureFixture[s
     assert (code, out) == (2, "")
     assert err == (
         'error: --steps: "two" is not an int\n'
-        "error: --token is required\n"
+        'error: "app.py deploy rollback" needs --token <text>\n'
         'error: --retries: "x" is not an int\n'
         "usage: python3 app.py deploy rollback --token <text> [flags]\n"
         "see: python3 app.py deploy rollback --help\n"
@@ -316,13 +316,14 @@ def worded(argv: list[str]) -> ErrorLine:
      "python3 app.py deploy run v1 --region eu"),
     (["make", "--_version", "x"], '--_version is not a flag of "app.py make"', "python3 app.py make --version x"[:0] or
      "python3 app.py make --verbose x"),
-    (["deploy", "run", "--tag", "v1"], "tag is typed by place, never by name", "python3 app.py deploy run v1"),
-    (["deploy", "run"], '"app.py deploy run" needs <tag>', "python3 app.py deploy run <tag>"),
-    (["--verbose", "make", "--verbose"], "--verbose is given twice: type it once", ""),
+    (["deploy", "run", "--tag", "v1"], "<tag> is typed by place, never by name", "python3 app.py deploy run v1"),
+    (["deploy", "run"], '"app.py deploy run" needs <tag> and --token <text>',
+     "python3 app.py deploy run <tag> --token <text>"),
+    (["--verbose", "make", "--verbose"], "--verbose is typed twice: type it once", ""),
     (["--retries", "1", "make", "a", "b"],
-     '"app.py make" takes at most 1 positional argument (<target>): b is one too many', ""),
+     '"app.py make" takes at most 1 argument (<target>): "b" is one too many', ""),
     (["deploy", "run", "v1", "--region"], "--region needs a value", "python3 app.py deploy run v1 --region <text>"),
-    (["make", "--retries", "1", "--retries", "2"], "--retries is given twice: type it once", ""),
+    (["make", "--retries", "1", "--retries", "2"], "--retries is typed twice: type it once", ""),
     ])
 def test_the_path_problems_worded(argv: list[str], text: str, fix: str) -> None:
     assert worded(argv) == ErrorLine(text, fix)

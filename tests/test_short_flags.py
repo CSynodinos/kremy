@@ -223,9 +223,9 @@ def test_a_letter_that_is_no_switch_refuses_the_word() -> None:
 
 
 def test_a_switch_typed_twice_is_refused_in_a_bundle_too() -> None:
-    assert _first_lines(function_app, "-qq", 1) == ["error: -q is given twice: type it once"]
-    assert _first_lines(function_app, "-q -lq", 1) == ["error: -q is given twice: type it once"]
-    assert _first_lines(function_app, "-lq --long", 1) == ["error: --long is given twice: type it once"]
+    assert _first_lines(function_app, "-qq", 1) == ["error: -q is typed twice: type it once"]
+    assert _first_lines(function_app, "-q -lq", 1) == ["error: -q is typed twice: type it once"]
+    assert _first_lines(function_app, "-lq --long", 1) == ["error: --long is typed twice: type it once"]
 
 
 @pytest.mark.parametrize(("argv", "flags"), [
@@ -241,7 +241,7 @@ def test_an_app_switch_typed_before_the_path_and_bundled_after_the_command_is_gi
     ) -> None:
     result = class_app.invoke(argv)
     assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
-        *(f"error: {name} is given twice: type it once" for name in flags),
+        *(f"error: {name} is typed twice: type it once" for name in flags),
         "usage: app ping [--loud] [--quiet]",
         "see: app ping --help",
         ])
@@ -251,7 +251,7 @@ def test_a_counted_flag_typed_before_the_path_and_bundled_after_the_command_is_g
     app = Runner(Main(App, verbosity = True), program = "app")
     result = app.invoke("-v ping -lv")
     assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
-        "error: -v is given twice: type it once, as -vv to count two",
+        "error: -v is typed twice: type it once, as -vv to count two",
         "usage: app ping [--loud] [--quiet] [--verbose]",
         "see: app ping --help",
         ])
@@ -329,11 +329,11 @@ def test_a_counted_flag_counts_its_letters(argv: list[str], flags: dict[str, obj
 
 
 @pytest.mark.parametrize(("argv", "text"), [
-    (["-v", "-v"], "-v is given twice: type it once, as -vv to count two"),
-    (["-v", "--verbose"], "--verbose is given twice: type it once, as -vv to count two"),
-    (["--verbose", "--verbose"], "--verbose is given twice: type it once, as -vv to count two"),
-    (["-vv", "-v"], "-v is given twice: type it once, as -vv to count two"),
-    (["-vlv"], "-v is given twice: type it once, as -vv to count two"),    # apart: not a count
+    (["-v", "-v"], "-v is typed twice: type it once, as -vv to count two"),
+    (["-v", "--verbose"], "--verbose is typed twice: type it once, as -vv to count two"),
+    (["--verbose", "--verbose"], "--verbose is typed twice: type it once, as -vv to count two"),
+    (["-vv", "-v"], "-v is typed twice: type it once, as -vv to count two"),
+    (["-vlv"], "-v is typed twice: type it once, as -vv to count two"),    # apart: not a count
     ])
 def test_a_counted_flag_is_never_typed_twice(argv: list[str], text: str) -> None:
     assert _counted_problem(*argv).text == text

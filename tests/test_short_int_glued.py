@@ -120,7 +120,7 @@ def test_the_number_goes_through_enforced_as_any_other() -> None:
     ("show -d5 --depth 6", "--depth"),                  # named by the second spelling typed, as any flag is
     ])
 def test_a_flag_typed_twice_is_given_twice_however_it_is_spelled(argv: str, typed: str) -> None:
-    assert _errors(class_app, argv) == [f"error: {typed} is given twice: type it once", *_show_tail()]
+    assert _errors(class_app, argv) == [f"error: {typed} is typed twice: type it once", *_show_tail()]
 
 
 def test_a_group_s_flag_before_the_path_is_moved_whole_as_typed() -> None:

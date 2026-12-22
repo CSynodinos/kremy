@@ -13,9 +13,10 @@ import random
 
 import pytest
 from enforced import Check
-from enforced.data_types import SecretStr
+from enforced.data_types import Port, SecretStr
 
-from kremy import Main, TextTransform
+from kremy import Main, TextTransform, flag
+from kremy.testing import Runner
 from kremy._values.bind import ValueProblems, bind_parameters
 from kremy._errors import ErrorLine, RunContext, value_problem_line
 from kremy._errors.values import _as_a, _ordinal
@@ -53,9 +54,66 @@ def test_value_problems_worded_in_the_help_s_words() -> None:
         ]
 
 
-def test_a_required_flag_is_said_to_be_required() -> None:
-    assert value_lines(deploy, ["v1"]) == ["--token is required"]
+def test_a_required_flag_is_said_as_a_positional_is() -> None:
+    assert value_lines(deploy, ["v1"]) == ["app.py needs --token <text>"]
 
+
+
+def _send(
+    name: str,
+    /,
+    *files: str,
+    token: SecretStr,
+    retries: Annotated[int, flag(short = "r")],
+    port: Port = Port(80),
+    ) -> None: ...
+
+
+def _sizes(sizes: list[int], *, token: str) -> None: ...
+
+
+@pytest.mark.parametrize("command, argv, expected", [
+    #* only flags are missing: all in one sentence, and one line writes them all
+    (_send, ["Ana"], [
+        "error: app needs --token <secret> and --retries <int>",
+        "write: app Ana --token <secret> --retries <int>",
+        ]),
+    (_send, ["Ana", "--token", "x"], ["error: app needs --retries <int>", "write: app Ana --token <secret> --retries <int>"]),
+    (_send, ["Ana", "--token=x", "--", "-a"], [
+        "error: app needs --retries <int>",
+        "write: app Ana --token=<secret> --retries <int> -- -a",                # a flag: before the --
+        ]),
+    #* a positional too: named together, unless the flag was typed, in any of its forms
+    (_send, [], [
+        "error: app needs <name>, --token <secret> and --retries <int>",
+        "write: app <name> --token <secret> --retries <int>",
+        ]),
+    (_send, ["--token=x"], [
+        "error: app needs <name> and --retries <int>",
+        "write: app --token=<secret> <name> --retries <int>",
+        ]),
+    (_send, ["-r", "3"], ["error: app needs <name> and --token <secret>", "write: app -r 3 <name> --token <secret>"]),
+    #* another value is wrong: the line would be refused again, so it isn't written
+    (_send, ["Ana", "--token", "x", "--port", "y"], [
+        "error: app needs --retries <int>",
+        'error: --port: "y" is not a port (1-65535)',
+        "usage: app <name: text> [<files: text>...] --token <secret> --retries <int> [--port <port>]",
+        ]),
+    #* ... unless one line fixes both
+    (_sizes, ["1,2"], [
+        'error: <sizes>: "1,2" is not a list: write it in brackets, items split by commas',
+        "error: app needs --token <text>",
+        "write: app '[1,2]' --token <text>",
+        ]),
+    ])
+def test_a_missing_flag_is_named_and_written(
+    command: Callable[..., None],
+    argv: list[str],
+    expected: list[str],
+    ) -> None:
+    result = Runner(Main(command)).invoke(argv, width = 200)
+    assert result.exit_code == 2
+    assert result.stderr.splitlines()[:len(expected)] == expected
 
 def test_a_secret_is_never_shown() -> None:
     def login(*, token: Annotated[SecretStr, Check(lambda value: len(value) > 8)]) -> None: ...
@@ -118,7 +176,7 @@ def test_the_trap_s_hint() -> None:
     def greet(name: str, times: int = 1) -> None: ...
 
     assert value_lines(greet, ["Ana", "--name", "Bo"]) == [
-        '<times>: "Ana" is not an int (Ana was typed by place, and filled <times> because --name was given by name)'
+        '<times>: "Ana" is not an int ("Ana" was typed by place, and filled <times> because --name was typed by name)'
         ]
     #* named itself, or nothing named before it: no hint
     assert value_lines(greet, ["--times", "x", "Ana"]) == ['--times: "x" is not an int']
@@ -129,8 +187,8 @@ def test_the_hint_names_every_positional_named_before_in_the_order_typed() -> No
     def three(a: int, b: int, c: int, d: int) -> None: ...
 
     assert value_lines(three, ["-b", "1", "-a", "2", "w", "z"]) == [
-        '<c>: "w" is not an int (w was typed by place, and filled <c> because -b and -a were given by name)',
-        '<d>: "z" is not an int (z was typed by place, and filled <d> because -b and -a were given by name)',
+        '<c>: "w" is not an int ("w" was typed by place, and filled <c> because -b and -a were typed by name)',
+        '<d>: "z" is not an int ("z" was typed by place, and filled <d> because -b and -a were typed by name)',
         ]
 
 
@@ -139,7 +197,7 @@ def test_the_hint_of_a_secret_never_shows_it() -> None:
 
     assert value_lines(login, ["--user", "ana", "hunter2"]) == [
         "<token>: the value typed is not secret text: failed check len(value) > 8 (it was typed by place, and filled "
-        "<token> because --user was given by name)"
+        "<token> because --user was typed by name)"
         ]
 
 
@@ -191,7 +249,7 @@ def _expected(spec_positionals: list[tuple[str, bool, bool]], named_order: list[
         if hint_names:
             names = hint_names[0] if len(hint_names) == 1 else f"{', '.join(hint_names[:-1])} and {hint_names[-1]}"
             verb = "was" if len(hint_names) == 1 else "were"
-            line += f" ({word} was typed by place, and filled <{name}> because {names} {verb} given by name)"
+            line += f' ("{word}" was typed by place, and filled <{name}> because {names} {verb} typed by name)'
         lines.append(line)
     for index, word in enumerate(words[len(open_slots):]):
         lines.append(f'<rest> ({_ordinal(index)}): "{word}" is not an int')

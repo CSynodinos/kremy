@@ -6,9 +6,10 @@ item, or too few or too many.
 """
 from .displays import ErrorLine, RunContext
 from .hidden_secrets import value_typed_shown
+from .usage import command_name, missing_flags_words
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
-from .._spec import Positional, bracketed, dict_types, listed, without_trailing_underscore
+from .._spec import CommandSpec, Flag, Positional, bracketed, dict_types, listed, without_trailing_underscore
 from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, cut_choices, named_aliases, type_wording
 from .._scan import closest_values
 from dataclasses import replace
@@ -19,6 +20,8 @@ import re
 
 
 __all__ = [
+    "missing_flags",
+    "missing_flags_line",
     "value_problem_line",
     ]
 
@@ -26,10 +29,10 @@ __all__ = [
 def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     """
     A value problem worded, by enforced's `type`, the type in the help's words: `--times: "two" is not an int`, an
-    invalid value with enforced's reason, `--token is required`, an item by its place (`--tag (the second)`), any
+    invalid value with enforced's reason, `mycli needs --token <text>`, an item by its place (`--tag (the second)`), any
     other kind enforced's message; a positional typed in brackets: a word not in them (`"a" is not a list`), an empty
     item, a fixed-length tuple's items too few or too many. A secret's text is never shown. No fix line: the value is
-    the user's to choose (a word not in brackets has one, made for every such word at once: `bracketed_fix`).
+    the user's to choose (a word not in brackets has one, made for every such word at once, and so has a missing flag: `values_fix`).
     """
     spec = ctx.spec
     assert spec is not None, "a value problem comes from a command that was built"
@@ -70,7 +73,7 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             sentence = f"{beginning}{_reason_after_verdict(problem.reason)}"
             marks = _marks_of(annotation, problem.text, len(beginning))
         case "missing":
-            sentence = f"{head} is required"
+            return missing_flags_line([problem], ctx)
         case "brackets":
             sentence = f"{head}: {typed} is not a list: write it in brackets, items split by commas"
         case "empty":
@@ -80,13 +83,26 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             wanted = len(shape.items) if shape is not None else 0
             shown = bracketed_wording(annotation, aliases = aliases)
             sentence = (
-                f"{head}: {typed} has {_items(typed_items)}, and it takes {_items(wanted)}: write it as {shown}"
+                f"{head}: {typed} has {_items(typed_items)}, not {wanted}: write it as {shown}"
                 )
         case _:
             #* Any other kind enforced gives: its own words, so that nothing is lost.
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
     return ErrorLine(f"{sentence} {hint}" if hint else sentence, marks = marks)
+
+
+def missing_flags_line(problems: list[ValueProblem], ctx: RunContext) -> ErrorLine:
+    """The required flags not typed, in one sentence, as positionals are (`mycli needs --token <text>`)."""
+    assert ctx.spec is not None, "a value problem comes from a command that was built"
+    words = missing_flags_words(ctx.spec, missing_flags(problems, ctx.spec))
+    return ErrorLine(f"{command_name(ctx, ctx.spec)} needs {listed([' '.join(pair) for pair in words])}")
+
+
+def missing_flags(problems: list[ValueProblem], spec: CommandSpec) -> list[Flag]:
+    """The flags whose problem is that nothing was typed for them."""
+    names = {problem.name for problem in problems if problem.kind == "missing"}
+    return [flag for flag in spec.flags if flag.name in names]
 
 
 def _meant_values(annotation: object, text: str | None) -> str:
@@ -226,8 +242,8 @@ _ORDINALS: Final = (
 
 def _filled_hint(problem: ValueProblem, context: RunContext) -> str:
     """
-    How a word typed by place came to fill a positional, when a positional before it was typed by name: `(Ana was
-    typed by place, and filled <times> because --name was given by name)`. Made from the scanner's record alone,
+    How a word typed by place came to fill a positional, when a positional before it was typed by name: `("Ana" was
+    typed by place, and filled <times> because --name was typed by name)`. Made from the scanner's record alone,
     never worked out again. Empty when no positional before it was named, or it was itself named.
     """
     spec, scanned = context.spec, context.scanned
@@ -240,8 +256,8 @@ def _filled_hint(problem: ValueProblem, context: RunContext) -> str:
     if not named:
         return ""
     word = scanned.placed_positionals[problem.name]
-    typed = "it" if problem.text is None else word
+    typed = "it" if problem.text is None else f'"{word}"'
     names = listed(named)
     verb = "was" if len(named) == 1 else "were"
     shown = without_trailing_underscore(problem.name)
-    return f"({typed} was typed by place, and filled <{shown}> because {names} {verb} given by name)"
+    return f"({typed} was typed by place, and filled <{shown}> because {names} {verb} typed by name)"

@@ -11,15 +11,15 @@ from .displays import (
     RunContext,
     TracebackDisplay,
     )
-from .usage import usage_problem_line, word_problem
+from .usage import missing_flags_words, usage_problem_line, word_problem
 from .fixes import (
     apply_edits,
-    bracketed_fix,
     node_reached,
     shell_line,
+    values_fix,
     )
 from .hidden_secrets import words_with_secrets_hidden
-from .values import value_problem_line
+from .values import missing_flags, missing_flags_line, value_problem_line
 from .tracebacks import app_traceback, code_place, definition_place
 from .failures import Fail, UsageError
 from .._spec import KremyDefinitionError, Node
@@ -90,17 +90,27 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
 @error_renderer.register
 def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
     """
-    Every value enforced refused, a line each (`value_problem_line`), in their order. The positionals typed without
-    brackets or with an empty item share one `write:` line, under the last of their lines, that writes each in brackets
-    without its empty items (`bracketed_fix`: only if they are then read without a problem); never for a secret.
+    Every value enforced refused, a line each (`value_problem_line`), in their order, the required flags not typed in
+    one. The positionals typed without brackets or with an empty item share one `write:` line, under the last of their
+    lines, that writes each in brackets without its empty items (`values_fix`: only if they are then read without a
+    problem); never for a secret. The flags not typed are in it too, or in one of their own when nothing else is wrong.
     """
-    lines = [value_problem_line(problem, ctx) for problem in e.problems]
-    fixed = [place for place, problem in enumerate(e.problems) if problem.kind in ("brackets", "empty")]
-    if fixed and all(e.problems[place].text is not None for place in fixed):
-        names = list(dict.fromkeys(e.problems[place].name for place in fixed))
-        fix, typed = bracketed_fix(ctx, e.spec, names)
+    missing = [problem for problem in e.problems if problem.kind == "missing"]
+    problems = [problem for problem in e.problems if problem.kind != "missing" or problem is missing[0]]
+    lines = [
+        missing_flags_line(missing, ctx) if problem.kind == "missing" else value_problem_line(problem, ctx)
+        for problem in problems
+        ]
+    fixed = [problem for problem in problems if problem.kind in ("brackets", "empty")]
+    names = list(dict.fromkeys(problem.name for problem in fixed))
+    only_missing = all(problem.kind == "missing" or problem.name in names for problem in problems)
+    if (fixed or only_missing) and all(problem.text is not None for problem in fixed):
+        flags = [word for words in missing_flags_words(e.spec, missing_flags(missing, e.spec)) for word in words]
+        fix, typed = values_fix(ctx, e.spec, names, flags)
         if fix:
-            under = max(place for place, problem in enumerate(e.problems) if problem.name in names)
+            under = max(
+                place for place, problem in enumerate(problems) if problem.name in names or problem.kind == "missing"
+                )
             last = lines[under]
             lines[under] = ErrorLine(last.text, fix, typed, marks = last.marks)
     return _error_display(problems = tuple(lines), spec = e.spec, ctx = ctx)
@@ -115,7 +125,8 @@ def _(e: Fail, ctx: RunContext) -> KremyIssueDisplay:
 def _(e: UsageError, ctx: RunContext) -> KremyIssueDisplay:
     """A command line only the app could see is wrong: its message, the usage line of the command that ran."""
     assert ctx.spec is not None, "a UsageError comes from a command that ran"
-    return _error_display(problems = (ErrorLine(e.message.replace("\r\n", "\n"), from_the_app = True),), spec = ctx.spec, ctx = ctx)
+    line = ErrorLine(e.message.replace("\r\n", "\n"), from_the_app = True)
+    return _error_display(problems = (line,), spec = ctx.spec, ctx = ctx)
 
 @error_renderer.register
 def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:

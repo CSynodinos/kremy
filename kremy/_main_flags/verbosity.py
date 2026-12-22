@@ -3,31 +3,15 @@ Verbosity: the level of a run (`-v`, `-vv`, `-vvv`), and the flag `Main(..., ver
 
 The level is a context variable, set when a run has read its command line and put back when the run ends, so anything
 printing a verbose message (`echo`) reads it without knowing the app. A thread the command starts has no context of the
-run: it is given the level of the only run in progress, as its lines are given to the only log open. The flag is kremy's: added to the specs
-the scanner and the help read, never to those a command is bound with, so no command takes it as a parameter.
+run: it is given the level of the only run in progress, as its lines are given to the only log open. The flag is kremy's
+(`kept`): no command takes it as a parameter.
 """
-from .._spec import (
-    AppSpec,
-    CommandSpec,
-    Flag,
-    GroupSpec,
-    KremyDefinitionError,
-    Positional,
-    every_command,
-    function_label,
-    )
+from .._spec import Flag, Positional
+from .kept import KeptFlag
 from contextvars import ContextVar
-from typing import Final
-
-__all__ = ["MOST_VERBOSE", "verbosity_level", "change_level", "restore", "set_level", "with_verbosity_flag",
-    "check_verbosity_free", "check_node_verbosity_free",
-    "check_flags_verbosity_free"]
 
 
-#* How far verbosity goes: -vvv.
-MOST_VERBOSE: Final = 3
-
-_FLAG_DOC: Final = "Print more: -v, -vv, -vvv or --verbose, each one more."
+__all__ = ["change_verbosity", "kept_verbosity", "restore_verbosity", "set_verbosity", "verbosity_level"]
 
 
 class _RunLevel:
@@ -65,8 +49,8 @@ def verbosity_level() -> int:
     return running[0].level if len(running) == 1 else 0
 
 
-def set_level(new: int) -> _RunLevel | None:
-    """Start a run's level, and give the run's it replaces, for `restore`."""
+def set_verbosity(new: int) -> _RunLevel | None:
+    """Start a run's level, and give the run's it replaces, for `restore_verbosity`."""
     previous = _run_level.get()
     started = _RunLevel(new)
     _in_progress.append(started)
@@ -74,7 +58,7 @@ def set_level(new: int) -> _RunLevel | None:
     return previous
 
 
-def change_level(new: int) -> None:
+def change_verbosity(new: int) -> None:
     """Change the level of the run in progress, once its command line is read."""
     current = _run_level.get()
     assert current is not None, "a run has started its level"
@@ -82,7 +66,7 @@ def change_level(new: int) -> None:
     return
 
 
-def restore(previous: _RunLevel | None) -> None:
+def restore_verbosity(previous: _RunLevel | None) -> None:
     """End a run's level and put back what it replaced: a run that ends never leaves its own for the next."""
     ended = _run_level.get()
     if ended is not None:
@@ -91,110 +75,30 @@ def restore(previous: _RunLevel | None) -> None:
     return
 
 
-def _verbose_flag(of_class: type | None) -> Flag:
-    return Flag(
-        name = "verbose",
-        form = "--verbose",
-        annotation = int,
-        kind = "count",
-        default = 0,
-        owner = "kremy",
-        doc = _FLAG_DOC,
-        of_class = of_class,
-        short = "v",
-        )
+def kept_verbosity() -> KeptFlag:
+    """What an app with `Main(..., verbosity = True)` keeps for kremy: `-v` to `-vvv`, `--verbose`, and a command's name."""
+    kept_for = "which kremy keeps for verbosity (Main(..., verbosity = True))"
 
-
-def with_verbosity_flag(spec: CommandSpec | AppSpec) -> CommandSpec | AppSpec:
-    """
-    The spec with kremy's verbosity flag among its flags: a function app's own, a class app's global (so the app's
-    help lists it with the global flags, and every command's line reads it).
-    """
-    from .added import with_kremy_flag                  # only for an app with verbosity
-
-    return with_kremy_flag(spec, _verbose_flag)
-
-
-def check_verbosity_free(spec: CommandSpec | AppSpec) -> None:
-    """
-    Refuse what would clash with kremy's verbosity flag: a command or a group named `verbose`, and a flag or a
-    positional that would be typed `--verbose` or `-v` (or is named `v` or `verbose`), at any level of the app.
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    if isinstance(spec, CommandSpec):
-        _check_entries(spec.flags, spec.positionals, function_label(spec.target))
-        return
-    check_flags_verbosity_free(spec.flags, spec.target.__name__)
-    for name, node in spec.commands.items():
-        if name not in spec.plugins:                    # a plugin's were checked when it was added
-            check_node_verbosity_free(name, node)
-    return
-
-
-def check_flags_verbosity_free(flags: tuple[Flag, ...], owner: str) -> None:
-    """
-    `check_verbosity_free` for one class's flags (the app's, checked before any plugin is added).
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    _check_entries(flags, (), owner)
-    return
-
-
-def check_node_verbosity_free(name: str, node: CommandSpec | GroupSpec) -> None:
-    """
-    `check_verbosity_free` for one command or group of a class app, by its name: what a plugin must pass on its own.
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    _check_group_names(name, node)
-    for command in (every_command(node.commands) if isinstance(node, GroupSpec) else (node,)):
-        #* Named by the class that declares it: a group's command by the group.
-        owner = command.layers[-1].cls.__name__
-        if command.command_sequence[-1:] == ("verbose",):
-            raise KremyDefinitionError(
-                f"{owner}: a command named verbose clashes with --verbose, which kremy keeps for verbosity "
-                "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
-                )
-        _check_entries(command.flags, command.positionals, f"{owner}.{command.target.__name__}")
-    return
-
-
-def _check_group_names(name: str, node: CommandSpec | GroupSpec) -> None:
-    """
-    Refuse a group named `verbose`, at any depth.
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    if not isinstance(node, GroupSpec):
-        return
-    if name == "verbose":
-        raise KremyDefinitionError(
-            f"{node.layers[-1].cls.__name__}: a group named verbose clashes with --verbose, which kremy keeps for "
-            "verbosity (Main(..., verbosity = True)). Rename it, or leave verbosity off"
-            )
-    for key, inner in node.commands.items():
-        _check_group_names(key, inner)
-    return
-
-
-def _check_entries(flags: tuple[Flag, ...], positionals: tuple[Positional, ...], owner: str) -> None:
-    for entry in (*flags, *positionals):
-        shown = entry.owner if isinstance(entry, Flag) and entry.owner else owner
-        short = entry.short
+    def clash(entry: Flag | Positional) -> str | None:
         if entry.form == "--verbose" or entry.name in ("v", "verbose"):
-            raise KremyDefinitionError(
-                f"{shown}: {entry.name} would be typed --verbose or -v, which kremy keeps for verbosity "
-                "(Main(..., verbosity = True)). Rename it, or leave verbosity off"
+            return f"{entry.name} would be typed --verbose or -v, {kept_for}. Rename it, or leave verbosity off"
+        if entry.short == "v" or entry.form == "-v":
+            return (
+                f"{entry.name} takes the short name -v, {kept_for}. Give it another short name, or leave verbosity off"
                 )
-        if short == "v" or entry.form == "-v":
-            raise KremyDefinitionError(
-                f"{shown}: {entry.name} takes the short name -v, which kremy keeps for verbosity "
-                "(Main(..., verbosity = True)). Give it another short name, or leave verbosity off"
-                )
-    return
+        return None
+
+    return KeptFlag(
+        clash = clash,
+        flag = Flag(
+            name = "verbose",
+            form = "--verbose",
+            annotation = int,
+            kind = "count",
+            default = 0,
+            owner = "kremy",
+            doc = "Print more: -v, -vv, -vvv or --verbose, each one more.",
+            short = "v",
+            ),
+        command_clash = f"named verbose clashes with --verbose, {kept_for}. Rename it, or leave verbosity off",
+        )

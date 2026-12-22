@@ -4,10 +4,10 @@
 before `--`; no flag of the app may be typed so.
 """
 from .._scan import UsageProblem
-from .._scan.words import help_asked
-from .._spec import AppSpec, CommandSpec, Flag, KremyDefinitionError, Positional, describe_object, function_label
+from .._scan.words import VERSION, help_asked
+from .._spec import AppSpec, CommandSpec, Flag, KremyDefinitionError, Positional, describe_object
+from .kept import KeptFlag
 from dataclasses import dataclass
-from typing import Final
 from enforced import validate
 from enforced.data_types import NonEmptyStr
 
@@ -15,12 +15,12 @@ from enforced.data_types import NonEmptyStr
 __all__ = [
     "FromDistribution",
     "asks_for_version",
-    "check_version_free",
-    "checked_version",
+    "check_version_option",
     "distribution_of",
-    "ensure_no_version_entries",
     "from_distribution",
+    "kept_version",
     "refuse_version_value",
+    "version_text",
     ]
 
 
@@ -161,19 +161,15 @@ def _installed_under(parts: tuple[str, ...]) -> bool:
     return any(part.lower() in ("site-packages", "dist-packages") for part in parts)
 
 
-#* `--version` is kremy's when an app gives a version: typed alone, anywhere before `--`.
-_VERSION: Final = "--version"
-
-
-def checked_version(version: object) -> str | FromDistribution | None:
+def check_version_option(version: object) -> None:
     """
-    `Main`'s `version`, checked: text that says something, `from_distribution(...)`, or `None`.
+    `Main`'s `version`: text that says something, `from_distribution(...)`, or `None`.
 
     Raises:
         KremyDefinitionError: Anything else, or empty text.
     """
     if version is None or isinstance(version, FromDistribution) or (isinstance(version, str) and version.strip()):
-        return version
+        return
     given = "empty text" if isinstance(version, str) else describe_object(version)
     raise KremyDefinitionError(
         'Main(version = ...) takes the version as text ("1.4.0"), or from_distribution("mycli") to read it from the '
@@ -181,37 +177,43 @@ def checked_version(version: object) -> str | FromDistribution | None:
         )
 
 
-def check_version_free(spec: CommandSpec) -> None:
+def kept_version(kept_for: str = "the app's version (Main(..., version = ...))") -> KeptFlag:
+    """What an app with a version, or a plugin, keeps for kremy: `--version`, typed alone, anywhere before `--`."""
+    def clash(entry: Flag | Positional) -> str | None:
+        if entry.form != VERSION:
+            return None
+        return f"{entry.name} would be typed --version, which kremy keeps for {kept_for}. Rename it"
+
+    return KeptFlag(clash)
+
+
+def version_text(version: str | FromDistribution, app: object) -> str:
     """
-    Refuse a flag, or a positional typed by name, that would be typed `--version` while the app has a version.
+    The version of an app (its class or function), read from its distribution when it is given so.
 
     Raises:
-        KremyDefinitionError: Naming it, with the fix.
+        KremyDefinitionError: The distribution can't be told, or isn't installed: the developer's to fix.
     """
-    ensure_no_version_entries((*spec.flags, *spec.positionals), function_label(spec.target))
-    return
+    if isinstance(version, str):
+        return version
+    from importlib.metadata import PackageNotFoundError, version as installed
 
-
-def ensure_no_version_entries(
-    entries: tuple[Flag | Positional, ...],
-    label: str,
-    kept_for: str = "the app's version (Main(..., version = ...))",
-    ) -> None:
-    """`check_version_free` for flags and positionals; `label` names a positional's owner."""
-    for entry in entries:
-        if entry.form == _VERSION:
-            owner = entry.owner if isinstance(entry, Flag) else label
-            raise KremyDefinitionError(
-                f"{owner}: {entry.name} would be typed --version, which kremy keeps for {kept_for}. Rename it"
-                )
-    return
+    name = version.name if version.name is not None else distribution_of(app)
+    try:
+        return installed(name)
+    except PackageNotFoundError:
+        written = f'"{name}"' if version.name is not None else ""
+        raise KremyDefinitionError(
+            f"Main(version = from_distribution({written})): the distribution {name} isn't installed, so its version "
+            "can't be read. Install it (pip install -e .), or give the version as text"
+            ) from None
 
 
 def asks_for_version(argv: list[str]) -> bool:
     """Whether `--version` is typed before `--`, ahead of any help word (the first of them wins)."""
     end = argv.index("--") if "--" in argv else len(argv)
-    asked = next((word for word in argv[:end] if word == _VERSION or help_asked([word])), None)
-    return asked == _VERSION
+    asked = next((word for word in argv[:end] if word == VERSION or help_asked([word])), None)
+    return asked == VERSION
 
 
 def refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec) -> None:
@@ -223,6 +225,6 @@ def refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec) -> None:
     """
     end = argv.index("--") if "--" in argv else len(argv)
     for word in argv[:end]:
-        if word.startswith(f"{_VERSION}="):
-            raise UsageProblem("help_value", word, spec, fix = _VERSION)
+        if word.startswith(f"{VERSION}="):
+            raise UsageProblem("help_value", word, spec, fix = VERSION)
     return

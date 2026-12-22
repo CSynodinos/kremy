@@ -37,7 +37,7 @@ from .._spec import (
     )
 from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from .._help import named_aliases, type_wording
-from .._run.program import program_word
+from .._run.program import program_file_name
 
 
 __all__ = [
@@ -279,7 +279,7 @@ def command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str, 
         spec (Node | None): What the line reached (its path).
         path (tuple[str, ...] | None): A path given instead of `spec`.
     """
-    name = program_word(ctx.program)
+    name = program_file_name(ctx.program)
     words = path if path is not None else (spec.command_sequence if spec is not None else ())
     return f'"{name} {" ".join(words)}"' if words else name
 

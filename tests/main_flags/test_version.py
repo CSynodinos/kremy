@@ -12,6 +12,7 @@ from enforced import InvalidDataError
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, from_distribution
 from kremy._help import get_help_display
+from kremy._spec import AppSpec
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -322,9 +323,9 @@ def test_the_help_lists_it_with_the_flags_typed_anywhere() -> None:
     function_help = get_help_display(get_function_spec(greet), program = "mycli", version = True)
     assert [row.name for row in function_help.flags] == ["--loud", "--version"]
     cli = Main(app_with(App, [Deploy]), version = "2.0")
-    assert cli._app is not None
+    assert isinstance(cli._root, AppSpec)
     for path in ((), ("deploy",), ("deploy", "run")):
-        shown = get_help_display(cli._app.node(path), program = "mycli", version = True)
+        shown = get_help_display(cli._root.node(path), program = "mycli", version = True)
         assert dict(shown.flag_groups)["Global flags"][-1].name == "--version", path
     assert [row.name for row in get_help_display(get_function_spec(greet), program = "mycli").flags] == ["--loud"]
 

@@ -150,16 +150,16 @@ def test_a_union_of_two_iterators_allows_the_items_of_either() -> None:
 
 
 def test_the_first_failure_of_a_run_is_the_one_kept() -> None:
-    from kremy._run.strict import STRICT_FAILURES, checked_result
+    from kremy._run.strict import strict_failures, check_result_if_strict
 
     failures: list[BaseException] = []
-    token = STRICT_FAILURES.set(failures)
+    token = strict_failures.set(failures)
     try:
         for value in ("first", "second"):
             with pytest.raises(InvalidDataError):
-                checked_result(value, right)            # right() is `-> int`: neither fits
+                check_result_if_strict(value, right)            # right() is `-> int`: neither fits
     finally:
-        STRICT_FAILURES.reset(token)
+        strict_failures.reset(token)
     assert len(failures) == 1 and "Value: 'first'" in str(failures[0])
 
 

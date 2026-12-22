@@ -13,7 +13,7 @@ from kremy._completion import engine
 from kremy._completion.engine import Candidate
 from kremy._completion.request import SHELLS, WORDS_VARIABLE
 from kremy._completion.scripts import script_for
-from kremy._main_flags.verbosity import restore, set_level, verbosity_level
+from kremy._main_flags.verbosity import restore_verbosity, set_verbosity, verbosity_level
 from kremy._spec import AppSpec, CommandSpec
 from kremy.testing import Result, Runner
 
@@ -375,14 +375,14 @@ def test_a_request_never_runs_enters_or_levels_the_app(
 
     monkeypatch.setattr(engine, "complete", complete)
     runner = Runner(Main(Watched, verbosity = True), program = "watched")
-    previous = set_level(2)
+    previous = set_verbosity(2)
     try:
         for env in (_request("loud\nboom\n"), {"KREMY_COMPLETE": "bash"}, {"KREMY_COMPLETE": "tcsh"}):
             result = runner.invoke(["loud", "boom", "-vv"], env = env)
             assert "a command ran" not in result.output
         level = verbosity_level()
     finally:
-        restore(previous)
+        restore_verbosity(previous)
     #* A run would set the level (0, or the -vv typed) for the call; a request leaves it as it was.
     assert (happened, seen, level) == ([], [2], 2)
 

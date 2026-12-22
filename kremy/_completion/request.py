@@ -2,6 +2,7 @@
 The answer to `KREMY_COMPLETE`: a shell's script (`bash`), or a request from one (`bash_complete`), its words in
 `_KREMY_COMPLETE_WORDS`, answered with one `kind<TAB>value<TAB>description` line per candidate.
 """
+from .._run.program import EXIT_OK, program_file_name
 from .._spec import AppSpec, CommandSpec
 from typing import TYPE_CHECKING, Final
 import os
@@ -26,7 +27,6 @@ SHELLS: Final = ("bash", "zsh", "fish")
 WORDS_VARIABLE: Final = "_KREMY_COMPLETE_WORDS"
 
 _REQUEST_SUFFIX: Final = "_complete"
-_EXIT_OK: Final = 0
 
 
 def answer(request: str, app: AppSpec | CommandSpec, *, version: bool, program: str) -> int:
@@ -37,17 +37,17 @@ def answer(request: str, app: AppSpec | CommandSpec, *, version: bool, program: 
         request (str): The variable's value (`bash`, `bash_complete`).
         app (AppSpec | CommandSpec): The app as `Main` scans it.
         version (bool): Whether the app has `--version`.
-        program (str): The program's name as `program_name` gives it (`mycli`, `python3 app.py`).
+        program (str): The program's name as `program_as_typed` gives it (`mycli`, `python3 app.py`).
     """
     if request.endswith(_REQUEST_SUFFIX) and request.removesuffix(_REQUEST_SUFFIX) in SHELLS:
         _answer_request(app, version = version)
-        return _EXIT_OK
+        return EXIT_OK
     started_through_python = len(program.split()) > 1
     if request in SHELLS and not started_through_python:
         from .scripts import script_for
         script = script_for(request, _command_name(program))
         _write(script if script.endswith("\n") else f"{script}\n")
-        return _EXIT_OK
+        return EXIT_OK
     return _refuse(request, app, program = program, started_through_python = started_through_python)
 
 
@@ -106,7 +106,6 @@ def _refuse(request: str, app: AppSpec | CommandSpec, *, program: str, started_t
     """
     from .._errors import ErrorDisplay, ErrorLine
     from .._help import named_aliases, usage_line
-    from .._run.program import program_word
 
     shell = request if request in SHELLS else SHELLS[0]
     problems: list[ErrorLine] = []
@@ -120,7 +119,7 @@ def _refuse(request: str, app: AppSpec | CommandSpec, *, program: str, started_t
             fix = "" if started_through_python else f"KREMY_COMPLETE={shell} {_command_name(program)}",
             ))
     if started_through_python:
-        problems.append(_through_python(shell, program, program_word(program)))
+        problems.append(_through_python(shell, program, program_file_name(program)))
     aliases = named_aliases(app)
     display = ErrorDisplay(
         problems = tuple(problems),

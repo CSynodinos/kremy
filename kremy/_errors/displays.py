@@ -6,6 +6,7 @@ only in `render()`.
 """
 from .._spec import CommandSpec, Flag, Positional
 from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, fitted_usage, style_line, usage_grid
+from .._run.program import EXIT_FAILED, EXIT_USAGE
 from .._scan import ScannedCommand
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -79,7 +80,7 @@ class ErrorDisplay:
     usage: str
     usage_short: str
     program: str
-    exit_code: int = field(default = 2, init = False)
+    exit_code: int = field(default = EXIT_USAGE, init = False)
 
     def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
         """
@@ -190,7 +191,7 @@ class TracebackDisplay:
         exit_code (int): 1, the app ran and failed (Python's own code for an uncaught exception).
     """
     text: str
-    exit_code: int = field(default = 1, init = False)
+    exit_code: int = field(default = EXIT_FAILED, init = False)
 
     def render(self) -> str:
         """The traceback as printed on stderr, as Python wrote it, ending in a newline."""
@@ -212,7 +213,7 @@ class LibTracebackDisplay:
     message: str
     place: str
     traceback: str = ""
-    exit_code: int = field(default = 1, init = False)
+    exit_code: int = field(default = EXIT_FAILED, init = False)
 
     def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
         """
@@ -247,7 +248,7 @@ class FailDisplay:
     """
     message: str
     traceback: str = ""
-    exit_code: int = field(default = 1, init = False)
+    exit_code: int = field(default = EXIT_FAILED, init = False)
 
     def render(self, *, width: int | None = None, colour: bool | None = None) -> str:
         """

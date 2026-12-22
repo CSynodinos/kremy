@@ -151,7 +151,7 @@ class HelpDisplay:
                     entries,
                     commands = commands,
                     coloured = console.color_system is not None,
-                    width = console.width - (_IN_A_BOX if terminal else _UNDER_A_HEADING),
+                    width = console.width - (_BOX_WIDTH if terminal else _HEADING_INDENT),
                     )
                 console.print(_framed(heading, table, terminal = terminal))
         for section in self.sections:
@@ -186,7 +186,7 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool,
 
     abouts = [_about(row, coloured = coloured, width = width) for row in entries]
     names = max(cell_len(row.name) for row in entries)
-    docs = min(_DOC_ROOM, max(cell_len(about.plain) for about in abouts))
+    docs = min(_DOC_WIDTH_KEPT, max(cell_len(about.plain) for about in abouts))
     room = width - names - 2 * _PADDING - docs
     wordings = [fit_choices(row.wording, room) for row in entries]
     #* A cut choice wider than its room (the fewest values, on a narrow terminal) wraps in it, a line ending after a
@@ -199,7 +199,7 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool,
         wordings = [fitted.replace(" | ", f"{KEPT_SPACE}| ") for fitted in wordings]
         taken = max(room, *(cell_len(word) for fitted in wordings for word in fitted.split()))
     left = width - names - taken - 2 * _PADDING
-    if left < min(_DOC_LEAST, max(cell_len(about.plain) for about in abouts)):
+    if left < min(_DOC_WIDTH_LEAST, max(cell_len(about.plain) for about in abouts)):
         return _stacked_rows(entries, abouts, commands = commands, width = width)
     #* A default is kept on one line with its `(default:` where it fits; a word wider than the column is folded.
     abouts = [_about(row, coloured = coloured, width = left) for row in entries]
@@ -227,7 +227,7 @@ def _stacked_rows(entries: "tuple[HelpRow, ...]", abouts: "list[Text]", *, comma
     from rich.table import Table
     from rich.text import Text
 
-    indent = _UNDER_A_ROW if width > 2 * _UNDER_A_ROW else 0
+    indent = _ROW_INDENT if width > 2 * _ROW_INDENT else 0
     table = Table.grid()
     table.add_column(ratio = 1, overflow = "fold")
     for row, about in zip(entries, abouts, strict = True):
@@ -289,12 +289,12 @@ def _about(row: HelpRow, *, coloured: bool, width: int) -> "Text":
 #* The columns between a table's columns; what a box takes of the width (its sides and padding), and the indent under
 #* a plain heading; the room a long choice leaves for the docs beside it (less when every doc is shorter).
 _PADDING: Final = 2
-_IN_A_BOX: Final = 4
-_UNDER_A_HEADING: Final = 2
-_DOC_ROOM: Final = 24
+_BOX_WIDTH: Final = 4
+_HEADING_INDENT: Final = 2
+_DOC_WIDTH_KEPT: Final = 24
 #* The fewest columns the docs are laid out in beside their rows; with less left they go under them, this far in.
-_DOC_LEAST: Final = 14
-_UNDER_A_ROW: Final = 4
+_DOC_WIDTH_LEAST: Final = 14
+_ROW_INDENT: Final = 4
 
 
 def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":

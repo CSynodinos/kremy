@@ -279,12 +279,12 @@ class TableOut:
         if not self._columns:
             return
         if is_terminal(sys.stdout):
-            self._printer()
+            self._print_as_table()
         else:
             print(str(self), flush = True)
         return
 
-    def _printer(self) -> None:
+    def _print_as_table(self) -> None:
         from rich.console import Console
         from rich.table import Table
         from rich.text import Text

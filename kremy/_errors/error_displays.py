@@ -106,29 +106,29 @@ class ErrorDisplay:
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
 
-        def written(problem: WordedProblem) -> Text:
+        def fix_text(problem: WordedProblem) -> Text:
             #* A fix line is never wrapped where it can be helped: it is copied whole, by a person or a log tool.
             line = style_line(problem.fix)
             for start, end in changed_words(problem.typed, problem.fix):
                 line.stylize(_STYLE_CHANGED, start, end)        # what was corrected (`report` for `reprt`)
             return Text.assemble(("write:", _STYLE_WRITE), " ", line)
 
-        def sentence(text: str) -> str:
+        def with_quoted_names_whole(text: str) -> str:
             #* A quoted name ("mycli deploy run") is never split by a wrap: it is read, and searched for, whole.
             return re.sub(r'"[^"]*"', lambda match: match.group().replace(" ", KEPT_SPACE), text)
 
-        def said(problem: WordedProblem) -> Text:
-            #* The sentence, with the parts its type marked in their style (same length: `sentence` swaps characters).
+        def sentence_text(problem: WordedProblem) -> Text:
+            #* The sentence, with the parts its type marked in their style (a kept space is as long as a space).
             #* A control character the user typed is shown escaped (`\n`, `\x1b`): the sentence stays one line, and
-            #* sends the terminal no code of its own; `at` keeps the marks on the characters they were on.
+            #* sends the terminal no code of its own; `shown_at` keeps the marks on the characters they were on.
             kept = "\n\t" if problem.from_the_app else ""
             shown = [char if char in kept else _visible(char) for char in problem.text]
-            at = [0]
+            shown_at = [0]
             for part in shown:
-                at.append(at[-1] + len(part))
-            line = Text(sentence("".join(shown)))
+                shown_at.append(shown_at[-1] + len(part))
+            line = Text(with_quoted_names_whole("".join(shown)))
             for start, end, style in problem.marks:
-                line.stylize(style, at[start], at[end])
+                line.stylize(style, shown_at[start], shown_at[end])
             return line
 
         if terminal:
@@ -137,18 +137,18 @@ class ErrorDisplay:
             inside = all(cell_len(f"write: {problem.fix}") <= console.width - 4 for problem in self.problems)
             lines: list[Text] = []
             for problem in self.problems:
-                lines.append(said(problem))
+                lines.append(sentence_text(problem))
                 if problem.fix and inside:
-                    lines.append(written(problem))
+                    lines.append(fix_text(problem))
             console.print(_error_box(Text("\n").join(lines)))
             for problem in self.problems:
                 if problem.fix and not inside:
-                    console.print(written(problem), soft_wrap = True)
+                    console.print(fix_text(problem), soft_wrap = True)
         else:
             for problem in self.problems:
-                console.print(Text.assemble(("error:", _STYLE_ERROR), " ", said(problem)))
+                console.print(Text.assemble(("error:", _STYLE_ERROR), " ", sentence_text(problem)))
                 if problem.fix:
-                    console.print(written(problem), soft_wrap = True)
+                    console.print(fix_text(problem), soft_wrap = True)
         #* The width decides, as in the help: every flag while the line fits, else [flags]; a long choice cut to it.
         usage = fitted_usage(self.usage, self.usage_short, width = console.width, terminal = terminal)
         console.print(usage_grid(usage, terminal = terminal))

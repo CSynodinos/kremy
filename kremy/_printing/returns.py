@@ -94,7 +94,7 @@ def check_return_annotation(target: Callable[..., object]) -> None:
     except NameError:
         return                                          # an annotation kremy can't read: checked when it returns
     label = function_label(target)
-    match _evaluate_return_annotation(annotation):
+    match _why_unprintable(annotation):
         case None:
             return
         case "repr":
@@ -105,21 +105,21 @@ def check_return_annotation(target: Callable[..., object]) -> None:
             raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}: {NESTED_COLLECTION_FIX}")
 
 
-def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Literal["repr", "nested"] | None:
+def _why_unprintable(annotation: object, *, item: bool = False) -> Literal["repr", "nested"] | None:
     """Why a return annotation (or an item's, with `item`) can't be printed, or `None` when it can, or may."""
     annotation = without_alias(annotation)
     if annotation in (Any, object, None, type(None)) or isinstance(annotation, TypeVar):
         return None
     origin = get_origin(annotation)
     if origin is Annotated:
-        return _evaluate_return_annotation(get_args(annotation)[0], item = item)
+        return _why_unprintable(get_args(annotation)[0], item = item)
     if origin is Literal:
         return None
     if members := union_members(annotation):
         #* Refused only when nothing it allows can be printed (`None` aside, which prints nothing): `str | dict` may
         #* return the str, and a dict returned is refused when it comes.
         reasons: list[Literal["repr", "nested"] | None] = [
-            _evaluate_return_annotation(member, item = item) for member in members
+            _why_unprintable(member, item = item) for member in members
             ]
         return reasons[0] if all(reasons) else None
     if origin in COLLECTIONS or (is_abstract_collection(origin) and not is_mapping(origin)):
@@ -128,9 +128,9 @@ def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Li
         #* A tuple's every item; an iterator's or a generator's yield type (its first argument).
         arguments = get_args(annotation) if origin is tuple else get_args(annotation)[:1]
         members = [member for member in arguments if member is not Ellipsis]
-        return next((found for member in members if (found := _evaluate_return_annotation(member, item = True))), None)
+        return next((found for member in members if (found := _why_unprintable(member, item = True))), None)
     if origin is not None:
-        return _evaluate_return_annotation(origin, item = item)
+        return _why_unprintable(origin, item = item)
     if not isinstance(annotation, type):
         return None
     if is_printed_by_lines(annotation) or (item and hasattr(annotation, "__kremy_print__")):

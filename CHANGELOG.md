@@ -30,6 +30,7 @@ The codebase put in order: names, modules and tests. An app behaves as with 0.8.
 - **A secret typed in another argument's place was shown** (`--password correct hunter2`, a password with a space and no
   quotes: `<n>: "hunter2" is not an int`). In a command that takes a secret, a value typed by place that is refused is
   no longer quoted (`<n>: the value typed is not an int`), and a `write:` line has `<n>` for it.
+  Nor is a word too many (`app hunter2`, its `--password` forgotten).
 
 ## [0.8.0] - Unreleased
 

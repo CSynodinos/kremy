@@ -775,6 +775,7 @@ def number_and_key(n: int, key: SecretStr) -> None:
     (numbered, ["--password", "correct", "hunter2"], "error: <n>: the value typed is not an int\n"),
     (number_and_key, ["hunter2", "5"], "error: <n>: the value typed is not an int\n"),
     (number_and_key, ["hunter2"], "error: app needs <key>\nwrite: app <n> <key>\n"),
+    (login, ["hunter2"], "error: app takes no arguments: the value typed is one too many\n"),
     #* A value that is taken stays in the line, and one typed by name is quoted.
     (number_and_key, ["5"], "error: app needs <key>\nwrite: app 5 <key>\n"),
     (numbered, ["-n", "abc"], 'error: -n: "abc" is not an int\n'),

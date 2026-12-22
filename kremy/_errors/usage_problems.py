@@ -20,6 +20,7 @@ from .hidden_secrets import (
     Placeholder,
     fix_with_secrets_hidden,
     problem_word_with_secret_hidden,
+    takes_a_secret,
     words_with_secrets_hidden,
     )
 from .run_context import RunContext
@@ -175,13 +176,15 @@ def sentence_and_fix(problem: UsageProblem, context: RunContext, *, alone: bool 
                 edits.append(Edit(end, 0, tuple(word for words in missing for word in words), last = True))
             return f"{command} needs {joined_with_and(names)}", Fix(tuple(edits))
         case "too_many":
+            #* Where a secret is taken, the word may be one whose flag was forgotten: not quoted.
+            extra = "the value typed" if whole == word and takes_a_secret(spec) else f'"{whole}"'
             fixed_positionals = [p for p in spec.positionals if not p.variadic]
             if not fixed_positionals:
-                return f'{command} takes no arguments: "{whole}" is one too many', Fix()
+                return f'{command} takes no arguments: {extra} is one too many', Fix()
             names = ", ".join(f"<{without_trailing_underscore(p.name)}>" for p in fixed_positionals)
             plural = "argument" if len(fixed_positionals) == 1 else "arguments"
             takes = f"takes at most {len(fixed_positionals)} {plural} ({names})"
-            return f'{command} {takes}: "{whole}" is one too many', Fix()
+            return f'{command} {takes}: {extra} is one too many', Fix()
         case "split_list":
             #* Its pieces made one word again; a secret's never shown (the fix line hides its place).
             secret = isinstance(spec, CommandSpec) and _is_secret_positional(spec, problem.positional)

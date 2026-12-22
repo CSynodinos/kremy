@@ -133,7 +133,7 @@ backing up /data every 1:30:00, level BEST, without tmp, cache
 ```
 
 A secret's value is never shown, not even its default. In a command that takes a secret, a value typed by place that
-is refused isn't shown either, as it may be the secret in the wrong place: `<n>: the value typed is not an int`. One
+is refused isn't shown either, as it may be the secret in the wrong place: `<n>: the value typed is not an int`; nor is a word too many. One
 limit: a secret typed where any text is accepted (`<name>`) is a valid value, and a `write:` line may repeat it. A default of a refined type is written as that type,
 `Port(5432)`, so type checkers agree with the annotation.
 

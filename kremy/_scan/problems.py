@@ -8,7 +8,7 @@ from typing import Literal
 
 
 __all__ = [
-    "first_with_rest",
+    "chain_problems",
     "FlagText",
     "ProblemKind",
     "ScannedCommand",
@@ -44,7 +44,7 @@ type ProblemKind = Literal[
     "flag_too_early",           # path: a flag that isn't the app's, before or inside the path
     "foreign_flag",             # class app: a flag of another branch (--region is a flag of "deploy", not of "status")
     "unknown_command",          # path: a word that names no command or group
-    "broken_plugin",            # path: the name of a plugin that is disabled (its reason is the fix)
+    "disabled_plugin",            # path: the name of a plugin that is disabled (its reason is the fix)
     "missing_command",          # path: the line stops at a group, or at the app
     "private_command",          # path: "_notify" is a private method of "deploy"
     ]
@@ -57,7 +57,7 @@ class ScannedCommand:
 
     Args:
         path (tuple[str, ...]): The words that reach the command; empty for a function app.
-        positionals (tuple[str, ...]): The words typed by place, in order (a variadic one's included).
+        words_by_place (tuple[str, ...]): The words typed by place, in order (a variadic one's included).
         flags (dict[str, FlagText]): The flags typed, by Python name: `True` for a switch, the text for a value, the
             texts in order for a list, the pairs in order for a dict.
         help (bool): `--help`, `-h` or `--help-all` was typed: nothing else is read, and the other fields hold only the
@@ -65,21 +65,21 @@ class ScannedCommand:
         help_all (bool): The help was asked for with `--help-all`: what is hidden is listed too, marked.
         version (str): `--version` was typed on a plugin's path: what it prints (`mycli-cache 0.4.1`); nothing else is
             read. Empty otherwise.
-        named_positionals (dict[str, str]): The positionals typed by name (`--name Ana`), in the order typed.
-        placed_positionals (dict[str, str]): Which positional each word typed by place filled, in the signature's
+        positionals_by_name (dict[str, str]): The positionals typed by name (`--name Ana`), in the order typed.
+        positionals_by_place (dict[str, str]): Which positional each word typed by place filled, in the signature's
             order (`*args` left out): kept as the scanner fills them, so the binder and the messages never work it
             out again. Derived from the rest, so left out of equality.
         flag_forms (dict[str, list[str]]): How each flag, or positional typed by name, was typed (`-t`, `--times`), once
             per time, in the order typed: a message names what the user wrote. Left out of equality.
     """
     path: tuple[str, ...]
-    positionals: tuple[str, ...] = ()
+    words_by_place: tuple[str, ...] = ()
     flags: dict[str, FlagText] = field(default_factory = dict[str, FlagText])
     help: bool = False
     help_all: bool = False
     version: str = ""
-    named_positionals: dict[str, str] = field(default_factory = dict[str, str])
-    placed_positionals: dict[str, str] = field(default_factory = dict[str, str], compare = False)
+    positionals_by_name: dict[str, str] = field(default_factory = dict[str, str])
+    positionals_by_place: dict[str, str] = field(default_factory = dict[str, str], compare = False)
     flag_forms: dict[str, list[str]] = field(default_factory = dict[str, list[str]], compare = False)
 
 
@@ -92,7 +92,7 @@ class UsageProblem(Exception):
     Args:
         kind (ProblemKind): Which rule the line broke.
         word (str): The word it broke it at, as typed (`--regoin`), or empty when nothing was typed (too few).
-        spec (Node): What it was read against: the command, or for a problem of the path the app or the group the
+        node (Node): What it was read against: the command, or for a problem of the path the app or the group the
             line had reached.
         fix (str): The word or words to write instead, or empty when there is none to offer.
         at (int): Where the word is in argv, when the scanner knows it; else -1.
@@ -110,7 +110,7 @@ class UsageProblem(Exception):
         self,
         kind: ProblemKind,
         word: str,
-        spec: Node,
+        node: Node,
         fix: str = "",
         *,
         at: int = -1,
@@ -124,7 +124,7 @@ class UsageProblem(Exception):
         super().__init__(f"{kind}: {word}" + (f" (write {fix})" if fix else ""))
         self.kind: ProblemKind = kind
         self.word: str = word
-        self.spec: Node = spec
+        self.node: Node = node
         self.fix: str = fix
         self.at: int = at
         self.line: tuple[str, ...] = line
@@ -136,7 +136,7 @@ class UsageProblem(Exception):
         return
 
 
-def first_with_rest(problems: list[UsageProblem]) -> UsageProblem:
+def chain_problems(problems: list[UsageProblem]) -> UsageProblem:
     """
     A line's first problem, carrying every one after it (`also`): the one to raise. They are put in the order typed
     here, whatever the order they were found in; what the line lacks (`too_few`) has no place in it and comes last.

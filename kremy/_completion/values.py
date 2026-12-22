@@ -32,11 +32,11 @@ class Values(NamedTuple):
     none (`""`).
     """
     words: tuple[str, ...] = ()
-    paths: Literal["", "file", "dir"] = ""
+    listing: Literal["", "file", "dir"] = ""
 
 
 #* The shell's default: its own listing of files, for a type kremy has no words for.
-_FILES: Final = Values(paths = "file")
+_FILES: Final = Values(listing = "file")
 #* Nothing: a switch takes no value, and a dict's KEY=VALUE has no words to offer.
 _NOTHING: Final = Values()
 #* kremy's folder types (`kremy.models`), and every path, by the names along a class's MRO.
@@ -72,8 +72,8 @@ def _union_values(members: tuple[object, ...]) -> Values:
     """A union's values: every member's words once each, in order, and the first listing a member asks for."""
     found = [values_of(member) for member in members]
     words = tuple(dict.fromkeys(word for values in found for word in values.words))
-    listed = [values for values in found if values.paths]
-    return Values(words = words, paths = listed[0].paths if listed else "")
+    listed = [values for values in found if values.listing]
+    return Values(words = words, listing = listed[0].listing if listed else "")
 
 
 def _generic_values(origin: object, args: tuple[object, ...]) -> Values:
@@ -93,7 +93,7 @@ def _class_values(cls: type) -> Values:
     if isinstance(cls, EnumType):
         return Values(words = enum_words(cast("type[Enum]", cls)))
     if is_one_of(cls, (), _DIRS):
-        return Values(paths = "dir")
+        return Values(listing = "dir")
     if is_one_of(cls, (), _PATHS):
         return _FILES
     if is_transform(cls):

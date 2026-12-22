@@ -3,7 +3,7 @@ A flag word before a class app's command that isn't one of the app's flags: one 
 (the fix moves it, and its value, after the command), or one it declares nowhere (worded as at a command), and how
 many words it took, so the line is read on past it.
 """
-from .problems import UsageProblem, first_with_rest
+from .problems import UsageProblem, chain_problems
 from .words import (
     HELP,
     AppEntries,
@@ -14,8 +14,8 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .unknown_flag import is_one_word, switches_then_value, unknown_flag_problem, would_guess
-from .tree import entries_at, glued_anywhere
+from .unknown_flag import is_whole_in_its_word, switches_then_value, unknown_flag_problem, next_word_is_ambiguous
+from .tree import entries_at, find_glued_int_flag_in_app
 from .._spec import AppSpec, GroupSpec
 from typing import NamedTuple
 
@@ -51,7 +51,7 @@ def read_past_misplaced(
         )
     problems.append(skipped.problem)
     if skipped.taken is None:
-        raise first_with_rest(problems)
+        raise chain_problems(problems)
     return index + skipped.taken
 
 
@@ -87,7 +87,7 @@ def _misplaced_flag(
         return _Skipped(UsageProblem("help_value", word, node, fix = form, at = index), 1)
     table = entries_at(entries, node, words, index + 1)
     anywhere = table.get(form)
-    glued = glued_anywhere(app, word) if anywhere is None else None
+    glued = find_glued_int_flag_in_app(app, word) if anywhere is None else None
     if anywhere is None and (glued is not None or (value is None and switch_bundle(form, table) is not None)):
         #* -dl before the command, both switches of the app's, or -d5, a flag and its number: moved whole, as one flag
         #* typed too early is.
@@ -96,7 +96,7 @@ def _misplaced_flag(
         problem = UsageProblem(
             kind = "flag_too_early",
             word = word,
-            spec = node,
+            node = node,
             at = index,
             line = (*moved[:at], word, *moved[at:]),
             moved = 1,
@@ -112,7 +112,7 @@ def _misplaced_flag(
         problem = UsageProblem(
             kind = "flag_too_early",
             word = word,
-            spec = node,
+            node = node,
             fix = bundle[0],
             at = index,
             line = (*moved[:at], *bundle[0].split(" "), *words[index + 1:index + count], *moved[at:]),
@@ -122,16 +122,16 @@ def _misplaced_flag(
     if anywhere is None:
         problem, meant = unknown_flag_problem(node, word, form, flag_table(node))
         problem.at = index
-        if is_one_word(problem, meant):
+        if is_whole_in_its_word(problem, meant):
             return _Skipped(problem, 1)
-        if meant is None or would_guess(
+        if meant is None or next_word_is_ambiguous(
             problem = problem,
             meant = meant,
             form = form,
             value = value,
             words = words,
             index = index + 1,
-            elsewhere = entries,
+            app_entries = entries,
             ):
             return _Skipped(problem, None)
         return _Skipped(problem, 1 + value_word_count(meant, value, words, index + 1))
@@ -144,7 +144,7 @@ def _misplaced_flag(
     problem = UsageProblem(
         kind = "flag_too_early",
         word = word,
-        spec = node,
+        node = node,
         at = index,
         line = line,
         moved = count,

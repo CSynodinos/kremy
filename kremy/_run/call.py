@@ -84,7 +84,7 @@ def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
     from .._classes import attach                       # only for a class app: a function app never loads the classes
 
     made_so_far: list[object] = []
-    for layer, values in zip(spec.layers, bound.layers):
+    for layer, values in zip(spec.layers, bound.layer_values):
         made = cast("Callable[[type], object]", layer.cls.__new__)(layer.cls)
         app = made_so_far[0] if made_so_far else made
         parent = made_so_far[-1] if len(made_so_far) > 1 else None

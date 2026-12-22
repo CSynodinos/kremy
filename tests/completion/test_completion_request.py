@@ -59,8 +59,8 @@ def answered(monkeypatch: pytest.MonkeyPatch) -> tuple[Calls, list[Candidate]]:
     calls: Calls = []
     given: list[Candidate] = []
 
-    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, version: bool) -> list[Candidate]:
-        calls.append((app, list(words), current, version))
+    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, has_version: bool) -> list[Candidate]:
+        calls.append((app, list(words), current, has_version))
         return given
 
     monkeypatch.setattr(engine, "complete", complete)
@@ -311,7 +311,7 @@ def test_every_shell_s_request_is_answered_alike(answered: tuple[Calls, list[Can
 # ── a request: what goes wrong is swallowed ──────────────────────────────────
 
 def _breaking(monkeypatch: pytest.MonkeyPatch) -> None:
-    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, version: bool) -> list[Candidate]:
+    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, has_version: bool) -> list[Candidate]:
         raise RuntimeError("the engine broke")
 
     monkeypatch.setattr(engine, "complete", complete)
@@ -369,9 +369,9 @@ def test_a_request_never_runs_enters_or_levels_the_app(
     seen: list[int] = []
     original = engine.complete
 
-    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, version: bool) -> list[Candidate]:
+    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, has_version: bool) -> list[Candidate]:
         seen.append(verbosity_level())
-        return original(app, words, current, version = version)
+        return original(app, words, current, has_version = has_version)
 
     monkeypatch.setattr(engine, "complete", complete)
     runner = Runner(Main(Watched, verbosity = True), program = "watched")

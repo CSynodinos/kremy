@@ -111,7 +111,7 @@ def _every_line(app: AppSpec) -> list[tuple[str, ...]]:
     for _ in range(5):
         following: list[tuple[str, ...]] = []
         for line in frontier:
-            offered = complete(app, line, "", version = True) + complete(app, line, "-", version = True)
+            offered = complete(app, line, "", has_version = True) + complete(app, line, "-", has_version = True)
             for candidate in offered:
                 word = candidate.value if candidate.kind == "plain" else "x"
                 following.append((*line, word))
@@ -139,7 +139,7 @@ def test_nothing_hidden_is_offered_anywhere() -> None:
         (line, current, candidate.value)
         for line in lines
         for current in _currents()
-        for candidate in complete(app, line, current, version = True)
+        for candidate in complete(app, line, current, has_version = True)
         if candidate.value in _HIDDEN
         ]
     assert shown == []
@@ -158,11 +158,11 @@ def test_nothing_hidden_is_offered_anywhere() -> None:
     ])
 @pytest.mark.parametrize("current", ["", "-", "--", "--r", "p"])
 def test_a_line_through_something_hidden_is_offered_nothing(line: tuple[str, ...], current: str) -> None:
-    assert complete(_app(), line, current, version = True) == []
+    assert complete(_app(), line, current, has_version = True) == []
 
 
 def test_the_top_level_lists_only_what_is_shown() -> None:
-    assert complete(_app(), [], "", version = True) == [
+    assert complete(_app(), [], "", has_version = True) == [
         Candidate("plain", "status", "Show the status."),
         Candidate("plain", "deploy", "Put a release on the servers."),
         Candidate("plain", "cache", "The cache."),
@@ -170,7 +170,7 @@ def test_the_top_level_lists_only_what_is_shown() -> None:
 
 
 def test_the_app_s_flags_leave_the_hidden_one_out() -> None:
-    assert complete(_app(), [], "-", version = True) == [
+    assert complete(_app(), [], "-", has_version = True) == [
         Candidate("plain", "--verbose", "Print every step."),
         Candidate("plain", "--help", "Print the help."),
         Candidate("plain", "--version", "Print the version."),
@@ -180,19 +180,19 @@ def test_the_app_s_flags_leave_the_hidden_one_out() -> None:
 
 
 def test_a_hidden_flag_typed_is_read_and_still_not_offered() -> None:
-    assert complete(_app(), ["--trace"], "", version = True) == [
+    assert complete(_app(), ["--trace"], "", has_version = True) == [
         Candidate("plain", "status", "Show the status."),
         Candidate("plain", "deploy", "Put a release on the servers."),
         Candidate("plain", "cache", "The cache."),
         ]
-    assert complete(_app(), ["-tv", "status"], "--", version = True) == [
+    assert complete(_app(), ["-tv", "status"], "--", has_version = True) == [
         Candidate("plain", "--help", "Print the help."),
         Candidate("plain", "--version", "Print the version."),
         ]
 
 
 def test_hide_flags_on_a_command_leaves_its_flags_out() -> None:
-    assert complete(_app(), ["deploy", "run"], "--", version = True) == [
+    assert complete(_app(), ["deploy", "run"], "--", has_version = True) == [
         Candidate("plain", "--fast", ""),
         Candidate("plain", "--region", "Where to deploy."),
         Candidate("plain", "--verbose", "Print every step."),
@@ -202,13 +202,13 @@ def test_hide_flags_on_a_command_leaves_its_flags_out() -> None:
 
 
 def test_a_hidden_flag_waiting_for_its_value_is_offered_nothing() -> None:
-    assert complete(_app(), ["deploy", "run", "--retries"], "", version = True) == []
-    assert complete(_app(), ["cache", "clear", "--token"], "", version = True) == []
+    assert complete(_app(), ["deploy", "run", "--retries"], "", has_version = True) == []
+    assert complete(_app(), ["cache", "clear", "--token"], "", has_version = True) == []
 
 
 def test_a_plugin_s_hidden_member_and_flag_are_left_out() -> None:
-    assert complete(_app(), ["cache"], "", version = True) == [Candidate("plain", "clear", "Empty it.")]
-    assert complete(_app(), ["cache", "clear"], "--", version = True) == [
+    assert complete(_app(), ["cache"], "", has_version = True) == [Candidate("plain", "clear", "Empty it.")]
+    assert complete(_app(), ["cache", "clear"], "--", has_version = True) == [
         Candidate("plain", "--verbose", "Print every step."),
         Candidate("plain", "--help", "Print the help."),
         Candidate("plain", "--version", "Print the plugin's version."),

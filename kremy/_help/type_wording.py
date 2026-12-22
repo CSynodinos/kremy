@@ -52,16 +52,16 @@ __all__ = [
 type Aliases = tuple[tuple[str, object], ...]
 
 
-def named_aliases(spec: Node) -> Aliases:
+def named_aliases(node: Node) -> Aliases:
     """
     The names an `Annotated` type of the command may go by (`PositiveInt`, an app's `Count = Annotated[int, ...]`):
     an `Annotated` object doesn't hold its name, so it is looked up in the command's own module first (and the
     modules of the classes along its path), then in `enforced.data_types`. A private name is never one.
     """
-    target = spec.target
+    target = node.target
     scopes = [
         _module_names(target) if isinstance(target, type) else getattr(inspect.unwrap(target), "__globals__", {}),
-        *(_module_names(layer.cls) for layer in spec.layers),
+        *(_module_names(layer.cls) for layer in node.layers),
         vars(enforced.data_types),
         ]
     return tuple(

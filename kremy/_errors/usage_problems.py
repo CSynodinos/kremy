@@ -60,14 +60,14 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
         words: list[str] | None = list(fix.whole_line)
     else:
         words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
-    node = node_reached(ctx, words, problem.spec) if words is not None else None
-    shown = fix_with_secrets_hidden(ctx, problem.spec, node, words) if words is not None and node is not None else None
+    node = node_reached(ctx, words, problem.node) if words is not None else None
+    shown = fix_with_secrets_hidden(ctx, problem.node, node, words) if words is not None and node is not None else None
     if shown is None:
         return ErrorLine(text)
     return ErrorLine(
         text,
         shell_line(ctx, shown),
-        shell_line(ctx, words_with_secrets_hidden(ctx, problem.spec, list(ctx.argv), read_positionals = False)),
+        shell_line(ctx, words_with_secrets_hidden(ctx, problem.node, list(ctx.argv), read_positionals = False)),
         )
 
 
@@ -93,7 +93,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
     A usage problem's sentence, by its kind, and its fix. `alone`: it is the line's only problem, so what is missing
     can be told whole, the required flags with the positionals.
     """
-    spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
+    spec, word, fix, start = problem.node, problem.word, problem.fix, problem.start
     command = command_name(ctx, spec)
     form = split_flag_word(word)[0] if word.startswith("-") else word
     #* The word in a sentence, a secret in it hidden: a flag's as typed (`-dry_run`), a value after `=` left out.
@@ -239,7 +239,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
         case "unknown_command":
             text = f'"{whole}" is not a command of {command}'
             return text, (Fix((Edit(problem.at, 1, (fix,)),)) if fix else Fix())
-        case "broken_plugin":
+        case "disabled_plugin":
             #* Disabled, so nothing to type instead: the sentence (the scanner's) ends with what to fix.
             return fix, Fix()
         case "missing_command":
@@ -253,48 +253,48 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
             return f'"{word}" is a private method of {command}: it can\'t be run from the command line', Fix()
 
 
-def missing_flags_words(spec: Node, missing: list[Flag]) -> list[tuple[str, Placeholder]]:
+def missing_flags_words(node: Node, missing: list[Flag]) -> list[tuple[str, Placeholder]]:
     """What to type for flags that must be typed and weren't: each its form and its value's placeholder."""
-    aliases = named_aliases(spec)
+    aliases = named_aliases(node)
     return [
         (flag.form, Placeholder(f"<{type_wording(flag.annotation, short = True, aliases = aliases)}>"))
         for flag in missing
         ]
 
 
-def _required_flags_not_typed(spec: Node, argv: tuple[str, ...]) -> list[Flag]:
+def _required_flags_not_typed(node: Node, argv: tuple[str, ...]) -> list[Flag]:
     """The required flags no word of a line types, alone, with a value after `=`, or glued to one (`-n5`)."""
     words = [word for word in argv[:argv.index("--") if "--" in argv else len(argv)] if looks_like_flag(word)]
     typed = {split_flag_word(word)[0] for word in words} | {word[:2] for word in words}
-    return [flag for flag in spec.flags if flag.default is REQUIRED and typed.isdisjoint(forms_of(flag))]
+    return [flag for flag in node.flags if flag.default is REQUIRED and typed.isdisjoint(forms_of(flag))]
 
 
-def command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
+def command_name(ctx: RunContext, node: Node | None = None, *, path: tuple[str, ...] | None = None) -> str:
     """
     The command as a sentence names it: the program's file name alone (`greet.py` for `python3 examples/greet.py`);
     for a group or a command of a class app, with its path, quoted (`"mycli deploy run"`).
 
     Args:
         ctx (RunContext): The run.
-        spec (Node | None): What the line reached (its path).
-        path (tuple[str, ...] | None): A path given instead of `spec`.
+        node (Node | None): What the line reached (its path).
+        path (tuple[str, ...] | None): A path given instead of `node`.
     """
     name = program_word(ctx.program)
-    words = path if path is not None else (spec.path if spec is not None else ())
+    words = path if path is not None else (node.path if node is not None else ())
     return f'"{name} {" ".join(words)}"' if words else name
 
 
-def _holds_secrets(spec: Node, form: str) -> bool:
+def _holds_secrets(node: Node, form: str) -> bool:
     """Whether the flag typed as `form` holds secrets (`dict[str, SecretStr]`)."""
     from .._values.bind import is_secret
 
-    entry = flag_table(spec).get(form)
+    entry = flag_table(node).get(form)
     return entry is not None and is_secret(entry.annotation)
 
 
-def _are_switches(letters: str, spec: Node) -> bool:
+def _are_switches(letters: str, node: Node) -> bool:
     """Whether every letter is a switch's short name (`qv` of `-pqv`)."""
-    table = flag_table(spec)
+    table = flag_table(node)
     return all((entry := table.get(f"-{letter}")) is not None and is_switch(entry) for letter in letters)
 
 
@@ -311,7 +311,7 @@ def _value_to_choose(problem: UsageProblem, ctx: RunContext, written: str) -> tu
     none was typed with it: the line ended there, or the next word is no value (`--tims --name x`). Without it, whatever
     a fix line put next (another fix's `<name>`) would be read as its value.
     """
-    entry = flag_table(problem.spec).get(written)
+    entry = flag_table(problem.node).get(written)
     if entry is None or is_switch(entry) or "=" in written:
         return ()
     if problem.at >= 0:
@@ -321,14 +321,14 @@ def _value_to_choose(problem: UsageProblem, ctx: RunContext, written: str) -> tu
     following = ctx.argv[at + 1] if 0 <= at < len(ctx.argv) - 1 else None
     if following is not None and not looks_like_flag(following):
         return ()
-    kind = type_wording(entry.annotation, short = True, aliases = named_aliases(problem.spec))
+    kind = type_wording(entry.annotation, short = True, aliases = named_aliases(problem.node))
     return (Placeholder(f"<{kind}>"),)
 
 
-def _keep_value(spec: Node, word: str, spelling: str) -> str:
+def _keep_value(node: Node, word: str, spelling: str) -> str:
     """A flag's spelling with the value typed after `=` kept (`--regoin=eu` is `--region=eu`), unless it is a switch."""
     _, equals, value = word.partition("=")
-    entry = flag_table(spec).get(spelling)
+    entry = flag_table(node).get(spelling)
     if not equals or entry is None or is_switch(entry):
         return spelling
     return f"{spelling}={value}"

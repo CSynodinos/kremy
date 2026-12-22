@@ -30,12 +30,12 @@ from .._spec import (
 
 
 __all__ = [
-    "broken_plugin",
+    "disabled_plugin_sentence",
     "entries_at",
-    "every_entry",
-    "glued_anywhere",
-    "help_path",
-    "owners_of",
+    "app_entries",
+    "find_glued_int_flag_in_app",
+    "path_reached",
+    "find_commands_with_flag",
     "plugin_on_path",
     ]
 
@@ -46,13 +46,13 @@ def plugin_on_path(app: AppSpec, words: list[str]) -> str:
     else empty. Words that name nothing are no plugin's (the line is refused when it is scanned).
     """
     try:
-        path = help_path(app, words[: words.index("--") if "--" in words else len(words)])
+        path = path_reached(app, words[: words.index("--") if "--" in words else len(words)])
     except UsageProblem as problem:
-        return problem.word if problem.kind == "broken_plugin" else ""
+        return problem.word if problem.kind == "disabled_plugin" else ""
     return path[0] if path and path[0] in app.plugins else ""
 
 
-def broken_plugin(node: AppSpec | GroupSpec, word: str) -> str | None:
+def disabled_plugin_sentence(node: AppSpec | GroupSpec, word: str) -> str | None:
     """
     The sentence for a word that names a disabled plugin (its label, and why), or `None` when it names none: only the
     app has plugins, and a name is matched as a command's is (`my-cache` is `my_cache`): its command word, or its entry
@@ -75,7 +75,7 @@ def broken_plugin(node: AppSpec | GroupSpec, word: str) -> str | None:
     return f"{found.label} is disabled: {found.reason}" + ("" if "uninstall" in found.reason else user)
 
 
-def every_entry(app: AppSpec) -> AppEntries:
+def app_entries(app: AppSpec) -> AppEntries:
     """
     Everything the app lets be typed by name anywhere: the app's, every group's and every command's. Among several
     of one form and kind, one the app may name (not hidden).
@@ -100,7 +100,7 @@ def entries_at(entries: AppEntries, node: Node, words: list[str], index: int) ->
     is, that word is the path, so a form that may be a switch is one; else it is the value of a form that may take one.
 
     Args:
-        entries (AppEntries): Every flag of the app (`every_entry`).
+        entries (AppEntries): Every flag of the app (`app_entries`).
         node (Node): Where the path had got to.
         words (list[str]): The line.
         index (int): The place after the flag word.
@@ -130,7 +130,7 @@ def _every_node(app: AppSpec, *, displayed: bool = False) -> list[Node]:
     return nodes
 
 
-def glued_anywhere(app: AppSpec, word: str) -> Flag | Positional | None:
+def find_glued_int_flag_in_app(app: AppSpec, word: str) -> Flag | Positional | None:
     """
     What a word glued to its number (`-d5`) names anywhere in the app, or `None`. Every place is asked, never one
     table of the app's names: one letter may be an int flag in one command and a text flag in another.
@@ -141,7 +141,7 @@ def glued_anywhere(app: AppSpec, word: str) -> Flag | Positional | None:
     return None
 
 
-def owners_of(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
+def find_commands_with_flag(app: AppSpec, command: CommandSpec, word: str) -> tuple[str, ...]:
     """
     The groups and commands whose own flag a word names, when the command it was typed after has none of that name:
     `("deploy",)` for a group's flag, `("deploy run",)` for a command's. The app's are every command's, so never
@@ -187,7 +187,7 @@ def _asks_kremy(
 
     Args:
         app (AppSpec): The app.
-        entries (AppEntries): Every flag of the app (`every_entry`).
+        entries (AppEntries): Every flag of the app (`app_entries`).
         node (Node): Where the path had got to.
         path (list[str]): The path read so far.
         words (list[str]): The line.
@@ -200,7 +200,7 @@ def _asks_kremy(
     return bool(app.plugin_versions) and _names_a_command(node, words, index)
 
 
-def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
+def path_reached(app: AppSpec, words: list[str]) -> tuple[str, ...]:
     """
     How far the path goes on a line asking for help: every word that names the next group or command, flags (and
     their values) skipped, until a command is reached (`mycli deploy -h` is deploy's help). A word before the command
@@ -211,10 +211,10 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
         words (list[str]): The words before `--`.
 
     Raises:
-        UsageProblem: `unknown_command` (its fix the closest), `private_command`, or `broken_plugin` (its fix the
+        UsageProblem: `unknown_command` (its fix the closest), `private_command`, or `disabled_plugin` (its fix the
             sentence that says why it is disabled).
     """
-    entries = every_entry(app)
+    entries = app_entries(app)
     node: Node = app
     path: list[str] = []
     index = 0
@@ -226,7 +226,7 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
             if form in HELP or (form == VERSION and _asks_kremy(app, entries, node, path, words, index)):
                 continue                                    # the help or the version asked for: no flag to read past
             table = entries_at(entries, node, words, index)
-            if glued_anywhere(app, word) is not None:
+            if find_glued_int_flag_in_app(app, word) is not None:
                 continue                                    # -d5: a flag and its value in one word
             if value is None and switch_bundle(form, table) is not None:
                 continue                                    # -ql: switches, which take no word
@@ -246,12 +246,12 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
         if found is None:
             if word in node.private_methods:
                 raise UsageProblem("private_command", word, node, at = index - 1)
-            if (broken := broken_plugin(node, word)) is not None:
-                raise UsageProblem("broken_plugin", word, node, fix = broken, at = index - 1)
+            if (sentence := disabled_plugin_sentence(node, word)) is not None:
+                raise UsageProblem("disabled_plugin", word, node, fix = sentence, at = index - 1)
             raise UsageProblem(
                 kind = "unknown_command",
                 word = word,
-                spec = node,
+                node = node,
                 fix = closest_name(command_key(word), displayed_only(node.children)),
                 at = index - 1,
                 )

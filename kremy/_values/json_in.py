@@ -62,7 +62,7 @@ class _JsonIn(TextTransform[T]):
     def __class_getitem__(cls, item: object) -> Any:
         if isinstance(item, AnyTypeVar):
             return _generic_alias(item)                 # in a generic signature: typing's own alias, not a class
-        return _cached_jsonin_with_generic(item)
+        return _json_in_class(item)
 
 
 def _generic_alias(item: object) -> Any:
@@ -70,7 +70,7 @@ def _generic_alias(item: object) -> Any:
     return getattr(super(_JsonIn, _JsonIn), "__class_getitem__")(item)
 
 
-def _make_jsonin_with_generic(out: object) -> type:
+def _make_json_in_class(out: object) -> type:
     """
     Make the class that reads JSON text as `out`: a subclass of `_JsonIn` whose `Out` is `out`, named as it is written
     (`JsonIn[list[int]]`) and given `JsonIn`'s docstring. For `dict[str, str]` the class is named `JsonIn` itself.
@@ -85,9 +85,9 @@ def _make_jsonin_with_generic(out: object) -> type:
     return new_class(name, (base,), {}, body)
 
 
-_CACHED_JSONIN_CLASS_DEFINITIONS: Final[dict[object, type]] = {}
+_JSON_IN_CLASSES: Final[dict[object, type]] = {}
 _MAKING_JSONIN_LOCK: Final[Lock] = Lock()
-def _cached_jsonin_with_generic(out: object) -> type:
+def _json_in_class(out: object) -> type:
     """
     The class behind `JsonIn[out]`, the one that reads JSON text as `out`, taken from a cache: made the first time `out`
     is asked for, the same one every time after.
@@ -102,12 +102,12 @@ def _cached_jsonin_with_generic(out: object) -> type:
         KremyDefinitionError: No JSON is ever an `out` (`refuse_never_json`).
     """
     try:
-        cached = _CACHED_JSONIN_CLASS_DEFINITIONS.get(out)
+        cached = _JSON_IN_CLASSES.get(out)
     except TypeError:
         raise TypeError(f"JsonIn[...] takes a type, got {out!r}") from None
     if cached is None:
         with _MAKING_JSONIN_LOCK:                           # another thread may have made it while this one waited
-            cached = _CACHED_JSONIN_CLASS_DEFINITIONS.get(out) or _CACHED_JSONIN_CLASS_DEFINITIONS.setdefault(out, _make_jsonin_with_generic(out))
+            cached = _JSON_IN_CLASSES.get(out) or _JSON_IN_CLASSES.setdefault(out, _make_json_in_class(out))
     return cached
 
 
@@ -190,4 +190,4 @@ def _float(text: str) -> float:
 if TYPE_CHECKING:
     JsonIn = _JsonIn                                    # what an editor reads: a generic class, `T` defaulting to dict[str, str]
 else:
-    JsonIn = _cached_jsonin_with_generic(dict[str, str])   # what runs: the class for the default, `JsonIn[T]` made on demand
+    JsonIn = _json_in_class(dict[str, str])   # what runs: the class for the default, `JsonIn[T]` made on demand

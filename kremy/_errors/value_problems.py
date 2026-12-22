@@ -252,15 +252,19 @@ def _filled_hint(problem: ValueProblem, context: RunContext) -> str:
     never worked out again. Empty when no positional before it was named, or it was itself named.
     """
     spec, scanned = context.spec, context.scanned
-    if spec is None or scanned is None or problem.name not in scanned.placed_positionals:
+    if spec is None or scanned is None or problem.name not in scanned.positionals_by_place:
         return ""
     order = [p.name for p in spec.positionals]
     before = set(order[:order.index(problem.name)])
     #* The positionals before it typed by name, in the order they were typed: each took a slot the words skip.
-    named = [p.form for name in scanned.named_positionals if name in before for p in spec.positionals if p.name == name]
+    named = [
+        p.form
+        for name in scanned.positionals_by_name if name in before
+        for p in spec.positionals if p.name == name
+        ]
     if not named:
         return ""
-    word = scanned.placed_positionals[problem.name]
+    word = scanned.positionals_by_place[problem.name]
     typed = "it" if problem.text is None else f'"{word}"'
     names = joined_with_and(named)
     verb = "was" if len(named) == 1 else "were"

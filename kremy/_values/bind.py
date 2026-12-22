@@ -53,12 +53,12 @@ class BoundCall:
     Args:
         args (tuple[Any, ...]): The positionals, in order, a variadic one's spread at the end.
         kwargs (dict[str, Any]): The flags by Python name; those not typed left out (the function's defaults apply).
-        layers (tuple[dict[str, Any], ...]): For a class app, the values for each class along the path, the app
+        layer_values (tuple[dict[str, Any], ...]): For a class app, the values for each class along the path, the app
             first; those not typed left out (the class's defaults apply). Empty for a function app.
     """
     args: tuple[Any, ...]       # checked against the command's own annotations: Any to a type checker
     kwargs: dict[str, Any]
-    layers: tuple[dict[str, Any], ...] = ()
+    layer_values: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen = True, slots = True)
@@ -162,14 +162,14 @@ def _split_brackets(spec: CommandSpec, scanned: ScannedCommand) -> _BracketedWor
         shape = bracket_shape(positional.annotation)
         if positional.variadic or shape is None:
             continue
-        text = scanned.named_positionals.get(positional.name)
+        text = scanned.positionals_by_name.get(positional.name)
         if text is None:
-            text = scanned.placed_positionals.get(positional.name)
+            text = scanned.positionals_by_place.get(positional.name)
         if text is None:
             continue
-        by_name = positional.name in scanned.named_positionals
+        by_name = positional.name in scanned.positionals_by_name
         typed_as = (
-            _determine_flag_format(positional, scanned, None) if by_name
+            _form_typed(positional, scanned, None) if by_name
             else f"<{without_trailing_underscore(positional.name)}>"
             )
         shown = None if is_secret(positional.annotation) else text
@@ -219,7 +219,7 @@ def brackets_are_read(spec: CommandSpec, name: str, text: str) -> bool:
         name (str): The positional's name.
         text (str): The word (`[1,2]`).
     """
-    brackets = _split_brackets(spec, ScannedCommand(path = (), named_positionals = {name: text}))
+    brackets = _split_brackets(spec, ScannedCommand(path = (), positionals_by_name = {name: text}))
     if brackets.problems:
         return False
     annotation = next(positional.annotation for positional in spec.positionals if positional.name == name)
@@ -272,7 +272,7 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
     layers: list[dict[str, Any]] = []
     for layer in spec.layers:
         try:
-            layers.append(_validation_layer(layer, scanned))
+            layers.append(_bind_layer(layer, scanned))
         except InvalidDataError as error:
             found.extend((problem, layer, error) for problem in _problems_of(error))
     if found or brackets.problems:
@@ -282,7 +282,7 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
     return BoundCall(
         args = tuple(args),
         kwargs = dict(kwargs),
-        layers = tuple(layers),
+        layer_values = tuple(layers),
         )
 
 
@@ -294,7 +294,7 @@ def check_layer_defaults(layer: LayerSpec) -> None:
         KremyDefinitionError: A default its annotation refuses, about the class.
     """
     try:
-        _validation_layer(layer, ScannedCommand(path = ()))
+        _bind_layer(layer, ScannedCommand(path = ()))
     except InvalidDataError as error:
         default = next((problem for problem in _problems_of(error) if problem.get("type") == "default"), None)
         if default is not None:
@@ -312,7 +312,7 @@ def _problem_name(problem: EnforcedProblem) -> object:
     return problem["loc"][0] if problem.get("loc") else "?"
 
 
-def _validation_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]:
+def _bind_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]:
     """
     The values typed for one class along the path, checked against its stand-in (its flags as a signature).
 
@@ -430,11 +430,11 @@ def _record_spec(
     for positional in spec.positionals:
         if positional.variadic:
             #* Words are left only once every positional before was filled by place: Python's own rule for *args.
-            args.extend(scanned.positionals[len(scanned.placed_positionals):])
+            args.extend(scanned.words_by_place[len(scanned.positionals_by_place):])
             break
-        text = scanned.named_positionals.get(positional.name)
+        text = scanned.positionals_by_name.get(positional.name)
         if text is None:
-            text = scanned.placed_positionals.get(positional.name)
+            text = scanned.positionals_by_place.get(positional.name)
         if text is None:
             by_place = False            # its default: Python fills it, so every one after is passed by name
             continue
@@ -459,7 +459,7 @@ def _record_spec(
         }
 
 
-def _determine_flag_format(parameter: Positional | Flag, scanned: ScannedCommand, item: int | None) -> str:
+def _form_typed(parameter: Positional | Flag, scanned: ScannedCommand, item: int | None) -> str:
     """
     The form a flag, or a positional typed by name, was typed in (`-t` or `--times`), for a message to name it so; its
     own when it wasn't typed.
@@ -496,10 +496,10 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
     item = loc[1] if len(loc) > 1 and isinstance(loc[1], int) else None
     key = loc[1] if len(loc) > 1 and isinstance(loc[1], str) else None
     #* As the user typed it: <times> by place, -t or --times by name (a list's item, a dict's pair, by its own word's form).
-    by_name = isinstance(parameter, Flag) or name in scanned.named_positionals
+    by_name = isinstance(parameter, Flag) or name in scanned.positionals_by_name
     pairs = scanned.flags.get(name)
     place = list(pairs).index(key) if key is not None and isinstance(pairs, dict) and key in pairs else item
-    flag_format = _determine_flag_format(parameter, scanned, place) if by_name else f"<{without_trailing_underscore(name)}>"
+    flag_format = _form_typed(parameter, scanned, place) if by_name else f"<{without_trailing_underscore(name)}>"
     typed = problem.get("input")
     #* A secret is never echoed back, whatever was wrong with it.
     secret = is_secret(parameter.annotation)

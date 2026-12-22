@@ -286,7 +286,7 @@ class Main:
             return answer(
                 request,
                 self._app if self._app is not None else self._spec,
-                version = self._version is not None,
+                has_version = self._version is not None,
                 program = program_name() or self._fallback_name(),
                 )
         previous = set_level(0)
@@ -325,8 +325,8 @@ class Main:
                 display = get_help_display(
                     node,
                     program = program,
-                    version = self._version is not None and not plugin_version,
-                    plugin_version = plugin_version,
+                    has_version = self._version is not None and not plugin_version,
+                    has_plugin_version = plugin_version,
                     show_hidden = scanned.help_all,
                     )
                 print(display.render(), end = "")
@@ -361,7 +361,7 @@ class Main:
             #* Only when something went wrong: a command that runs never loads the error displays (nor rich). A
             #* KremyDefinitionError here is a TextTransform's transform returning what isn't its type.
             from .._errors import RunContext, error_renderer
-            from .._kremy_env import KremyEnv, env_flag
+            from .._kremy_env import KremyEnv, is_env_on
             context = RunContext(
                 argv = tuple(argv),
                 program = program,
@@ -370,7 +370,7 @@ class Main:
                 scanned = scanned,
                 rescan = self._rescan(),
                 secret_flags = self._secret_flags(),
-                debug = env_flag(KremyEnv.DEBUG),
+                debug = is_env_on(KremyEnv.DEBUG),
                 )
             display = error_renderer(problem, context)
             _show_on_stderr(display.render())
@@ -413,19 +413,19 @@ class Main:
             #* down, exit 1; Fail and UsageError, raised on purpose, their message. KeyboardInterrupt and SystemExit
             #* are no Exception: Ctrl-C gives 130, sys.exit its code.
             from .._errors import RunContext, error_renderer, traceback_display
-            from .._kremy_env import KremyEnv, env_flag
+            from .._kremy_env import KremyEnv, is_env_on
             context = RunContext(
                 argv = tuple(argv),
                 program = program,
                 target = spec.target,
                 spec = scanned_spec,
                 scanned = scanned,
-                debug = env_flag(KremyEnv.DEBUG),
+                debug = is_env_on(KremyEnv.DEBUG),
                 )
             #* The output's reader gone (`mycli | head`) is no error of the app's: nothing said, but with KREMY_DEBUG.
             if isinstance(error, OSError) and _is_the_reader_gone(error):
                 _log_kremy_error_if_a_log_is_open("stopped: what read the output closed it")
-                if env_flag(KremyEnv.DEBUG):
+                if is_env_on(KremyEnv.DEBUG):
                     _show_on_stderr(traceback_display(error, context).render())
                 return EXIT_READER_GONE
             #* A result that can't be printed is a refusal (KremyDefinitionError), at the command's definition.
@@ -561,12 +561,12 @@ def run(
         cli = Main(app, version = version, verbosity = verbosity, log = log, depth = depth)
     except KremyDefinitionError as error:
         from .._errors import RunContext, error_renderer
-        from .._kremy_env import KremyEnv, env_flag
+        from .._kremy_env import KremyEnv, is_env_on
         context = RunContext(
             argv = tuple(sys.argv[1:]),
             program = program_name(),
             target = app,
-            debug = env_flag(KremyEnv.DEBUG),
+            debug = is_env_on(KremyEnv.DEBUG),
             )
         display = error_renderer(error, context)
         _show_on_stderr(display.render())

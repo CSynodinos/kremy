@@ -59,7 +59,7 @@ _PLUGIN_VERSION_DOC: Final = "Print the plugin's version."
 _MOST_COUNTED: Final = 3
 
 
-def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, version: bool) -> list[Candidate]:
+def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, has_version: bool) -> list[Candidate]:
     """
     What is offered for the word being typed.
 
@@ -67,24 +67,24 @@ def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, 
         app (AppSpec | CommandSpec): The app as `Main` scans it (a class app's spec, or a function app's command).
         words (Sequence[str]): The words typed after the program's name, before the one being completed.
         current (str): The word being completed, as typed so far (empty after a space).
-        version (bool): Whether the app has `--version`.
+        has_version (bool): Whether the app has `--version`.
     """
-    walk = _walk(app, words)
-    if walk is None:
+    line = _read_line(app, words)
+    if line is None:
         return []
-    if walk.waiting is not None:
-        return _values(walk.waiting, current, walk)
-    if walk.only_positionals:
-        return _positional_values(walk, current)
+    if line.waiting is not None:
+        return _values(line.waiting, current, line)
+    if line.only_positionals:
+        return _positional_values(line, current)
     if current == "-" or looks_like_flag(current):
-        return _flags(walk, current, version = version)
-    if isinstance(walk.node, CommandSpec):
-        return _positional_values(walk, current)
-    return _commands(walk, current)
+        return _flags(line, current, has_version = has_version)
+    if isinstance(line.node, CommandSpec):
+        return _positional_values(line, current)
+    return _commands(line, current)
 
 
 @dataclass(slots = True)
-class _Walk:
+class _LineRead:
     """
     How far a line was read: the node reached and the words that reach it, how many times each flag (or positional
     typed by name) was typed, by its form, the words typed by place, and what is waiting for its value.
@@ -98,80 +98,80 @@ class _Walk:
     only_positionals: bool = False
 
 
-def _walk(app: AppSpec | CommandSpec, words: Sequence[str]) -> _Walk | None:
+def _read_line(app: AppSpec | CommandSpec, words: Sequence[str]) -> _LineRead | None:
     """The line read a word at a time, or `None` at the first word it can't read."""
-    walk = _Walk(app = app, node = app)
+    line = _LineRead(app = app, node = app)
     for word in words:
-        if not _step(walk, word):
+        if not _step(line, word):
             return None
-    return walk
+    return line
 
 
-def _step(walk: _Walk, word: str) -> bool:
+def _step(line: _LineRead, word: str) -> bool:
     """Read one word; `False` when it can't be read."""
-    if walk.waiting is not None:
-        walk.waiting = None
+    if line.waiting is not None:
+        line.waiting = None
         #* A flag word is never a value (`--region --verbose`): the flag before it was left without one.
         return not looks_like_flag(word)
-    node = walk.node
-    if walk.only_positionals:
-        walk.placed += 1
+    node = line.node
+    if line.only_positionals:
+        line.placed += 1
         return True
     if word == "--":
-        walk.only_positionals = True
+        line.only_positionals = True
         return isinstance(node, CommandSpec)            # before the command it ends the path: nothing reached
     if looks_like_flag(word):
-        return _read_flag(walk, word)
+        return _read_flag(line, word)
     if isinstance(node, CommandSpec):
-        walk.placed += 1
+        line.placed += 1
         return True
     found = node.children.get(command_key(word))
     if found is None or not is_displayed(found):
         return False                                    # a word that names nothing, or a hidden group or command
-    walk.path.append(command_key(word))
-    walk.node = found
+    line.path.append(command_key(word))
+    line.node = found
     return True
 
 
-def _read_flag(walk: _Walk, word: str) -> bool:
+def _read_flag(line: _LineRead, word: str) -> bool:
     """Read a flag word: one of the node's, a bundle of its switches (`-lq`), or one glued to its number (`-d5`)."""
     form, value = split_flag_word(word)
     #* Between the path's words, no flag is read but the help and the version.
-    table = flag_table(walk.node) if not isinstance(walk.node, GroupSpec) else {}
+    table = flag_table(line.node) if not isinstance(line.node, GroupSpec) else {}
     if form in HELP or (form == VERSION and form not in table):
         #* The help, or kremy's version (never a flag the app has of that name): valid anywhere before `--`, no value.
-        _count(walk, "--help" if form in HELP and form != HELP_ALL else form)
+        _count(line, "--help" if form in HELP and form != HELP_ALL else form)
         return value is None
     entry = table.get(form)
     if entry is not None:
-        _count(walk, entry.form)
+        _count(line, entry.form)
         if value is None and not is_switch(entry):
-            walk.waiting = entry
+            line.waiting = entry
         return True
     if value is None and (bundle := switch_bundle(form, table)) is not None:
         for _, switch in bundle:
-            _count(walk, switch.form)
+            _count(line, switch.form)
         return True
     if (glued := find_glued_int_flag(word, table)) is not None:
-        _count(walk, glued[0].form)
+        _count(line, glued[0].form)
         return True
     return False
 
 
-def _count(walk: _Walk, form: str) -> None:
+def _count(line: _LineRead, form: str) -> None:
     """One more time a flag was typed, by its form."""
-    walk.typed[form] = walk.typed.get(form, 0) + 1
+    line.typed[form] = line.typed.get(form, 0) + 1
     return
 
 
-def _offered(entry: Flag | Positional, walk: _Walk, *, value: bool = False) -> bool:
+def _offered(entry: Flag | Positional, line: _LineRead, *, value: bool = False) -> bool:
     """
     Whether a flag, or a positional typed by name, is offered. Never what is hidden; not when already typed, but a list
     or a dict flag (repeated) and a counted one (up to `-vvv`); a positional not when it is filled by place.
 
     Args:
         entry (Flag | Positional): What may be offered.
-        walk (_Walk): The line read so far.
+        line (_LineRead): The line read so far.
         value (bool): Whether its value is what is offered (a flag waiting for one, the positional next by place):
             then only whether it is hidden counts.
     """
@@ -179,36 +179,36 @@ def _offered(entry: Flag | Positional, walk: _Walk, *, value: bool = False) -> b
         return False
     if value:
         return True
-    times = walk.typed.get(entry.form, 0)
+    times = line.typed.get(entry.form, 0)
     if isinstance(entry, Positional):
-        return times == 0 and all(filled is not entry for filled in _placed(walk))
+        return times == 0 and all(filled is not entry for filled in _placed(line))
     if entry.kind in ("list", "dict"):
         return True
     return times < (_MOST_COUNTED if entry.kind == "count" else 1)
 
 
-def _open_slots(walk: _Walk) -> list[Positional]:
+def _open_slots(line: _LineRead) -> list[Positional]:
     """The positionals words typed by place fill, in order: every one but `*args` and those typed by name."""
-    if not isinstance(walk.node, CommandSpec):
+    if not isinstance(line.node, CommandSpec):
         return []
     return [
-        positional for positional in walk.node.positionals
-        if not positional.variadic and not (positional.form and positional.form in walk.typed)
+        positional for positional in line.node.positionals
+        if not positional.variadic and not (positional.form and positional.form in line.typed)
         ]
 
 
-def _placed(walk: _Walk) -> list[Positional]:
+def _placed(line: _LineRead) -> list[Positional]:
     """The positionals filled by the words typed by place."""
-    return _open_slots(walk)[:walk.placed]
+    return _open_slots(line)[:line.placed]
 
 
-def _flags(walk: _Walk, current: str, *, version: bool) -> list[Candidate]:
+def _flags(line: _LineRead, current: str, *, has_version: bool) -> list[Candidate]:
     """
     The flags valid where the line is: a command's (its positionals typed by name, then every flag of its path), the
     app's before the path, none between the path's words; then `--help` and `--version` where it is valid. Their
     forms first; a short one (`-v`) only for a lone `-`, after them.
     """
-    node = walk.node
+    node = line.node
     entries: list[Flag | Positional] = []
     if isinstance(node, CommandSpec):
         entries.extend(positional for positional in node.positionals if positional.form)
@@ -217,37 +217,37 @@ def _flags(walk: _Walk, current: str, *, version: bool) -> list[Candidate]:
     forms: list[tuple[str, str]] = []
     shorts: list[tuple[str, str]] = []
     for entry in entries:
-        if not _offered(entry, walk):
+        if not _offered(entry, line):
             continue
         forms.append((entry.form, _first_line(entry.doc)))
         if entry.short and f"-{entry.short}" != entry.form:
             shorts.append((f"-{entry.short}", _first_line(entry.doc)))
-    if "--help" not in walk.typed and HELP_ALL not in walk.typed:
+    if "--help" not in line.typed and HELP_ALL not in line.typed:
         forms.append(("--help", _HELP_DOC))
         shorts.append(("-h", _HELP_DOC))
-    if VERSION not in walk.typed and (doc := _version_doc(walk, version = version)):
+    if VERSION not in line.typed and (doc := _version_doc(line, has_version = has_version)):
         forms.append((VERSION, doc))
     prefix = current.replace("_", "-")                  # as the scanner reads a flag's name (`--dry_run`)
     offered = forms + shorts if current == "-" else [(form, doc) for form, doc in forms if form.startswith(prefix)]
     return [Candidate("plain", form, doc) for form, doc in offered]
 
 
-def _version_doc(walk: _Walk, *, version: bool) -> str:
+def _version_doc(line: _LineRead, *, has_version: bool) -> str:
     """
     What `--version` prints where the line is, as the help words it, or empty where it isn't valid: on a plugin's
     path the plugin's version (when its distribution has one), never the app's.
     """
-    app = walk.app
-    plugin = walk.path[0] if isinstance(app, AppSpec) and walk.path and walk.path[0] in app.plugins else ""
+    app = line.app
+    plugin = line.path[0] if isinstance(app, AppSpec) and line.path and line.path[0] in app.plugins else ""
     if plugin:
         assert isinstance(app, AppSpec)
         return _PLUGIN_VERSION_DOC if plugin in app.plugin_versions else ""
-    return _VERSION_DOC if version else ""
+    return _VERSION_DOC if has_version else ""
 
 
-def _commands(walk: _Walk, current: str) -> list[Candidate]:
+def _commands(line: _LineRead, current: str) -> list[Candidate]:
     """The commands and groups of the app or a group, each with its summary, `_` typed as `-`."""
-    node = walk.node
+    node = line.node
     if isinstance(node, CommandSpec):
         return []
     prefix = current.replace("_", "-")
@@ -258,26 +258,26 @@ def _commands(walk: _Walk, current: str) -> list[Candidate]:
         ]
 
 
-def _positional_values(walk: _Walk, current: str) -> list[Candidate]:
+def _positional_values(line: _LineRead, current: str) -> list[Candidate]:
     """The values of the positional the next word typed by place fills: `*args` once the others are; none after."""
-    node = walk.node
+    node = line.node
     if not isinstance(node, CommandSpec):
         return []
-    slots = _open_slots(walk)
-    if walk.placed < len(slots):
-        return _values(slots[walk.placed], current, walk)
+    slots = _open_slots(line)
+    if line.placed < len(slots):
+        return _values(slots[line.placed], current, line)
     variadic = next((positional for positional in node.positionals if positional.variadic), None)
-    return _values(variadic, current, walk) if variadic is not None else []
+    return _values(variadic, current, line) if variadic is not None else []
 
 
-def _values(entry: Flag | Positional, current: str, walk: _Walk) -> list[Candidate]:
+def _values(entry: Flag | Positional, current: str, line: _LineRead) -> list[Candidate]:
     """
     A flag's or a positional's values (`values_of`): a choice's words that start with what is typed, then the shell's
     own listing; nothing for a `dict` flag, a positional typed in brackets (`[a,b]`: no word of a choice or the
     shell's is one), nor a word the shell can't take as one (a tab or a line break in it), or one read as a flag there
     (the choice `-fast`, typed only after `--` or `=`).
     """
-    if not _offered(entry, walk, value = True) or (isinstance(entry, Flag) and entry.kind == "dict"):
+    if not _offered(entry, line, value = True) or (isinstance(entry, Flag) and entry.kind == "dict"):
         return []
     if isinstance(entry, Positional) and not entry.variadic and bracket_shape(entry.annotation) is not None:
         return []
@@ -285,10 +285,10 @@ def _values(entry: Flag | Positional, current: str, walk: _Walk) -> list[Candida
     offered = [
         Candidate("plain", word) for word in found.words
         if word and word.startswith(current) and not any(sign in word for sign in "\t\n\r")
-        and (walk.only_positionals or not looks_like_flag(word))
+        and (line.only_positionals or not looks_like_flag(word))
         ]
-    if found.paths:
-        offered.append(Candidate(found.paths, ""))
+    if found.listing:
+        offered.append(Candidate(found.listing, ""))
     return offered
 
 

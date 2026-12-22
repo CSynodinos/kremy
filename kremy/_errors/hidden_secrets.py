@@ -106,7 +106,7 @@ def problem_word_shown(problem: UsageProblem, ctx: RunContext, at: int) -> str:
         return word                                     # nothing typed, or a flag's letter alone (`-q` of `-qx`)
     if problem.kind == "unknown_command" and problem.fix:
         return word                                     # a letter off a command's name: it was meant as that command
-    value = _secrets_in_line(ctx, problem.spec, list(ctx.argv), True).get(at, "")
+    value = _secrets_in_line(ctx, problem.node, list(ctx.argv), True).get(at, "")
     if not value or (value == word and looks_like_flag(word) and problem.kind not in _TOLD_BY_PLACE):
         return word                                     # another command's flag is told as itself
     return _hidden(word, value)
@@ -116,7 +116,7 @@ def problem_word_shown(problem: UsageProblem, ctx: RunContext, at: int) -> str:
 _TOLD_BY_PLACE = ("unknown_flag", "too_many", "unknown_command")
 
 
-def value_typed_shown(ctx: RunContext, spec: Node, name: str, item: int | None) -> str | None:
+def value_typed_shown(ctx: RunContext, node: Node, name: str, item: int | None) -> str | None:
     """
     The word typed by place for a positional whose value was refused, with the secret it holds hidden: a word typed
     for a secret flag may have filled it (`--token= s3cret`, `token=s3cret`). `None` when it holds none, or the
@@ -124,20 +124,20 @@ def value_typed_shown(ctx: RunContext, spec: Node, name: str, item: int | None) 
 
     Args:
         ctx (RunContext): The run, its scanner's record (`ctx.scanned`) included.
-        spec (Node): The command.
+        node (Node): The command.
         name (str): The positional.
         item (int | None): For `*args`, which of its words.
     """
     scanned = ctx.scanned
     if scanned is None:
         return None
-    slots = list(scanned.placed_positionals)
-    variadic = any(positional.name == name and positional.variadic for positional in spec.positionals)
+    slots = list(scanned.positionals_by_place)
+    variadic = any(positional.name == name and positional.variadic for positional in node.positionals)
     if name not in slots and not variadic:
         return None
     index = len(slots) + (item or 0) if variadic else slots.index(name)
-    line = _read_line(ctx, spec, list(ctx.argv))
-    placed = line.by_place[len(spec.path):]
+    line = _read_line(ctx, node, list(ctx.argv))
+    placed = line.by_place[len(node.path):]
     if index >= len(placed):
         return None
     at = placed[index]

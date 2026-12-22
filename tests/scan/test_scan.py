@@ -37,9 +37,9 @@ SHOW = build_function_spec(show)
 def scanned(*positionals: str, named: dict[str, str] | None = None, **flags: object) -> ScannedCommand:
     return ScannedCommand(
         path = (),
-        positionals = positionals,
+        words_by_place = positionals,
         flags = flags,  # type: ignore[arg-type]
-        named_positionals = named or {},
+        positionals_by_name = named or {},
         )
 
 
@@ -106,7 +106,7 @@ def test_variadic_takes_any_number() -> None:
     assert scan_commandspec(SHOW, []) == ScannedCommand(path = ())
     assert scan_commandspec(SHOW, ["web", "--port", "1", "api", "db"]) == ScannedCommand(
         path = (),
-        positionals = ("web", "api", "db"),
+        words_by_place = ("web", "api", "db"),
         flags = {"port": "1"},
         )
 
@@ -163,7 +163,7 @@ def test_problem(argv: list[str], kind: str, word: str, fix: str) -> None:
     with pytest.raises(UsageProblem) as caught:
         scan_commandspec(DEPLOY, argv)
     assert (caught.value.kind, caught.value.word, caught.value.fix) == (kind, word, fix)
-    assert caught.value.spec is DEPLOY
+    assert caught.value.node is DEPLOY
 
 
 def test_bundled_switches() -> None:
@@ -250,7 +250,7 @@ def _random_call(spec: CommandSpec, rng: random.Random) -> tuple[list[str], Scan
             name, value = given[id(chunk)]
             flags.setdefault(name, []).append(value)  # type: ignore[union-attr]
     argv = [word for chunk in merged for word in chunk]
-    expected = ScannedCommand(path = (), positionals = tuple(words), flags = flags)  # type: ignore
+    expected = ScannedCommand(path = (), words_by_place = tuple(words), flags = flags)  # type: ignore
     return argv, expected
 
 
@@ -483,13 +483,13 @@ def test_help_wins_over_a_positional_typed_by_name() -> None:
 
 
 def test_typed_at_finds_a_bundled_switch_and_a_glued_int() -> None:
-    from kremy._scan.words import typed_at
+    from kremy._scan.words import index_of_flag_word
 
     def ping(host: str = "x", /, *, q: bool = False, l: bool = False, d: int = 1) -> None: ...
 
     spec = build_function_spec(ping)
     entry = {flag.name: flag for flag in spec.flags}
-    assert typed_at(entry["q"], spec, ["ping", "-lq"], 0, 2) == 1     # inside a bundle
-    assert typed_at(entry["d"], spec, ["ping", "-d5"], 0, 2) == 1     # glued to its value
+    assert index_of_flag_word(entry["q"], spec, ["ping", "-lq"], 0, 2) == 1     # inside a bundle
+    assert index_of_flag_word(entry["d"], spec, ["ping", "-d5"], 0, 2) == 1     # glued to its value
     with pytest.raises(ValueError):
-        typed_at(entry["d"], spec, ["ping", "-lq"], 0, 2)
+        index_of_flag_word(entry["d"], spec, ["ping", "-lq"], 0, 2)

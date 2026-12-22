@@ -13,9 +13,9 @@ from hypothesis import example, given, strategies as st
 
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import Plugin, build_app_spec
-from kremy._completion.engine import _walk              # pyright: ignore[reportPrivateUsage]
+from kremy._completion.engine import _read_line              # pyright: ignore[reportPrivateUsage]
 from kremy._scan import ScannedCommand, UsageProblem, scan_app, scan_commandspec
-from kremy._scan.tree import help_path
+from kremy._scan.tree import path_reached
 from kremy._spec import AppSpec, CommandSpec, build_function_spec
 from kremy.plugins import PluginGroup
 from fuzzing.apps import Shop, lists, tool
@@ -92,13 +92,13 @@ def check_read_alike(app: AppSpec | CommandSpec, argv: list[str]) -> bool:
         return False
     if isinstance(app, AppSpec):
         end = argv.index("--") if "--" in argv else len(argv)
-        assert help_path(app, argv[:end]) == scanned.path, argv
-    walk = _walk(app, argv)
-    assert walk is not None, argv
-    assert (tuple(walk.path), walk.placed, walk.waiting) == (
-        scanned.path, len(scanned.positionals), None,
+        assert path_reached(app, argv[:end]) == scanned.path, argv
+    line = _read_line(app, argv)
+    assert line is not None, argv
+    assert (tuple(line.path), line.placed, line.waiting) == (
+        scanned.path, len(scanned.words_by_place), None,
         ), argv
-    assert set(walk.typed) == _forms(walk.node, scanned), argv
+    assert set(line.typed) == _forms(line.node, scanned), argv
     return True
 
 

@@ -56,7 +56,7 @@ def test_usage_problem_worded(fn: Callable[..., object], argv: list[str], kind: 
 def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
     #* The scanner counts the words that move; a problem made without the count has only the whole line.
     spec = build_function_spec(greet)
-    problem = UsageProblem(kind = "flag_too_early", word = "--loud", spec = spec, line = ("Ana", "--loud"))
+    problem = UsageProblem(kind = "flag_too_early", word = "--loud", node = spec, line = ("Ana", "--loud"))
     ctx = RunContext(argv = ("--loud", "Ana"), program = PROGRAM, target = greet)
     assert usage_problem_line(problem, ctx) == ErrorLine(
         "--loud must come after the command", "python3 app.py Ana --loud"
@@ -197,7 +197,7 @@ def test_every_rule_in_every_position(position: int, word: str, kind: str, fixed
 @pytest.mark.parametrize(("word", "kind", "fixed"), RULES, ids = [rule[0] for rule in RULES])
 def test_after_double_dash_every_bad_word_is_a_positional(word: str, kind: str, fixed: list[str]) -> None:
     argv = ["a", "b", "--", word]
-    assert scan_commandspec(TOOL, argv).positionals == ("a", "b", word)
+    assert scan_commandspec(TOOL, argv).words_by_place == ("a", "b", word)
 
 
 @pytest.mark.parametrize(("word", "kind", "fixed"), RULES, ids = [rule[0] for rule in RULES])

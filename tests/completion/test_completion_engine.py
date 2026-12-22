@@ -128,7 +128,7 @@ def _shop(**options: Any) -> AppSpec:
 
 
 def _offered(words: list[str], current: str, *, version: bool = False, **options: Any) -> list[Candidate]:
-    return complete(_shop(**options), words, current, version = version)
+    return complete(_shop(**options), words, current, has_version = version)
 
 
 def _plain(*values: str) -> list[Candidate]:
@@ -200,12 +200,12 @@ def test_an_underscore_is_typed_as_a_dash() -> None:
 
     spec = Main(Tools)._app                             # pyright: ignore[reportPrivateUsage]
     assert spec is not None
-    assert complete(spec, [], "dry_r", version = False) == [Candidate("plain", "dry-run", "Try it.")]
-    assert complete(spec, [], "dry-", version = False) == [
+    assert complete(spec, [], "dry_r", has_version = False) == [Candidate("plain", "dry-run", "Try it.")]
+    assert complete(spec, [], "dry-", has_version = False) == [
         Candidate("plain", "dry-run", "Try it."),
         Candidate("plain", "dry-out", "Dry it."),
         ]
-    assert complete(spec, ["dry_run"], "-", version = False) == [_HELP, _SHORT_HELP]
+    assert complete(spec, ["dry_run"], "-", has_version = False) == [_HELP, _SHORT_HELP]
 
 
 def test_a_choice_read_as_a_flag_is_offered_only_where_it_is_a_value() -> None:
@@ -214,9 +214,9 @@ def test_a_choice_read_as_a_flag_is_offered_only_where_it_is_a_value() -> None:
 
     spec = build_function_spec(tune)
     slow, minus_one = Candidate("plain", "slow"), Candidate("plain", "-1")
-    assert complete(spec, [], "", version = False) == [slow, minus_one]
-    assert complete(spec, ["--level"], "", version = False) == [Candidate("plain", "y")]
-    assert complete(spec, ["--"], "", version = False) == [Candidate("plain", "-fast"), slow, minus_one]
+    assert complete(spec, [], "", has_version = False) == [slow, minus_one]
+    assert complete(spec, ["--level"], "", has_version = False) == [Candidate("plain", "y")]
+    assert complete(spec, ["--"], "", has_version = False) == [Candidate("plain", "-fast"), slow, minus_one]
 
 
 # ── flags ────────────────────────────────────────────────────────────────────────────────────
@@ -344,7 +344,7 @@ def test_an_int_flag_glued_to_its_number_is_read() -> None:
 
     spec = Main(Ping)._app                              # pyright: ignore[reportPrivateUsage]
     assert spec is not None
-    assert complete(spec, ["ping", "-c5"], "--", version = False) == [Candidate("plain", "--quiet", ""), _HELP]
+    assert complete(spec, ["ping", "-c5"], "--", has_version = False) == [Candidate("plain", "--quiet", ""), _HELP]
 
 
 # ── a flag waiting for its value ─────────────────────────────────────────────────────────────
@@ -403,10 +403,10 @@ def test_a_positional_typed_in_brackets_is_offered_nothing() -> None:
     def tag(names: list[Literal["a", "b"]], paths: tuple[Path, ...], then: Literal["x", "y"]) -> None: ...
 
     command = build_function_spec(tag)
-    assert complete(command, [], "", version = False) == []                    # neither a choice's words nor files
-    assert complete(command, ["[a]"], "", version = False) == []
-    assert complete(command, ["[a]", "[p]"], "", version = False) == _plain("x", "y")
-    assert complete(command, ["--names"], "", version = False) == []           # typed by name too
+    assert complete(command, [], "", has_version = False) == []                    # neither a choice's words nor files
+    assert complete(command, ["[a]"], "", has_version = False) == []
+    assert complete(command, ["[a]", "[p]"], "", has_version = False) == _plain("x", "y")
+    assert complete(command, ["--names"], "", has_version = False) == []           # typed by name too
 
 
 def test_a_long_choice_is_offered_whole() -> None:
@@ -459,9 +459,9 @@ def test_a_private_method_is_never_offered() -> None:
 
     spec = Main(Secretive)._app                         # pyright: ignore[reportPrivateUsage]
     assert spec is not None
-    assert complete(spec, [], "", version = False) == [Candidate("plain", "shown", "Shown.")]
-    assert complete(spec, [], "_", version = False) == []
-    assert complete(spec, ["_helper"], "", version = False) == []
+    assert complete(spec, [], "", has_version = False) == [Candidate("plain", "shown", "Shown.")]
+    assert complete(spec, [], "_", has_version = False) == []
+    assert complete(spec, ["_helper"], "", has_version = False) == []
 
 
 # ── kremy's flags ────────────────────────────────────────────────────────────────────────────
@@ -539,28 +539,28 @@ def _with_plugins() -> AppSpec:
 def test_plugins_are_offered_and_a_disabled_one_never() -> None:
     spec = _with_plugins()
     assert [plugin.typed for plugin in spec.disabled_plugins] == ["odd-one"]
-    assert complete(spec, [], "", version = True)[-2:] == [
+    assert complete(spec, [], "", has_version = True)[-2:] == [
         Candidate("plain", "cache", "The cache."),
         Candidate("plain", "ping", "Answer."),
         ]
-    assert complete(spec, [], "o", version = True) == []
-    assert complete(spec, ["odd-one"], "", version = True) == []
-    assert complete(spec, ["odd"], "-", version = True) == []
+    assert complete(spec, [], "o", has_version = True) == []
+    assert complete(spec, ["odd-one"], "", has_version = True) == []
+    assert complete(spec, ["odd"], "-", has_version = True) == []
 
 
 def test_a_plugin_group_and_command_complete_as_any() -> None:
     spec = _with_plugins()
-    assert complete(spec, ["cache"], "", version = True) == [Candidate("plain", "clear", "Empty it.")]
-    assert complete(spec, ["ping"], "--", version = True) == [Candidate("plain", "--twice", ""), *_APP_FLAGS, _HELP]
+    assert complete(spec, ["cache"], "", has_version = True) == [Candidate("plain", "clear", "Empty it.")]
+    assert complete(spec, ["ping"], "--", has_version = True) == [Candidate("plain", "--twice", ""), *_APP_FLAGS, _HELP]
 
 
 def test_a_plugin_s_version_is_offered_on_its_path_only() -> None:
     spec = _with_plugins()
     plugin_version = Candidate("plain", "--version", "Print the plugin's version.")
-    assert complete(spec, ["cache"], "--", version = True) == [_HELP, plugin_version]
-    assert complete(spec, ["cache", "clear"], "--v", version = False) == [plugin_version]
-    assert complete(spec, ["ping"], "--v", version = True) == []          # its distribution has none
-    assert complete(spec, ["copy"], "--v", version = True) == [_VERSION]  # elsewhere, the app's
+    assert complete(spec, ["cache"], "--", has_version = True) == [_HELP, plugin_version]
+    assert complete(spec, ["cache", "clear"], "--v", has_version = False) == [plugin_version]
+    assert complete(spec, ["ping"], "--v", has_version = True) == []          # its distribution has none
+    assert complete(spec, ["copy"], "--v", has_version = True) == [_VERSION]  # elsewhere, the app's
 
 
 # ── a function app ───────────────────────────────────────────────────────────────────────────
@@ -580,24 +580,24 @@ def _greet() -> CommandSpec:
 
 
 def test_a_function_app_completes_as_a_command() -> None:
-    assert complete(_greet(), [], "", version = True) == _plain("ana", "bo")
-    assert complete(_greet(), ["ana"], "", version = True) == [_FILES]
-    assert complete(_greet(), ["ana", "2"], "", version = True) == []
-    assert complete(_greet(), [], "--", version = True) == [
+    assert complete(_greet(), [], "", has_version = True) == _plain("ana", "bo")
+    assert complete(_greet(), ["ana"], "", has_version = True) == [_FILES]
+    assert complete(_greet(), ["ana", "2"], "", has_version = True) == []
+    assert complete(_greet(), [], "--", has_version = True) == [
         Candidate("plain", "--loud", "Shout it."),
         Candidate("plain", "--color", ""),
         _VERBOSE,
         _HELP,
         _VERSION,
         ]
-    assert complete(_greet(), ["--color"], "", version = True) == _plain("red", "blue")
-    assert complete(_greet(), ["--loud", "-vvv"], "-", version = True) == [
+    assert complete(_greet(), ["--color"], "", has_version = True) == _plain("red", "blue")
+    assert complete(_greet(), ["--loud", "-vvv"], "-", has_version = True) == [
         Candidate("plain", "--color", ""),
         _HELP,
         _VERSION,
         _SHORT_HELP,
         ]
-    assert complete(_greet(), ["nope", "--nope"], "", version = True) == []
+    assert complete(_greet(), ["nope", "--nope"], "", has_version = True) == []
 
 
 # ── values by type ───────────────────────────────────────────────────────────────────────────
@@ -616,36 +616,36 @@ class Seconds(DataSize):
     (list[Literal["a", "b"]], Values(words = ("a", "b"))),
     (tuple[Literal["a"], ...], Values(words = ("a",))),
     (Color, Values(words = ("red", "blue"))),
-    (Color | int, Values(words = ("red", "blue"), paths = "file")),
+    (Color | int, Values(words = ("red", "blue"), listing = "file")),
     (bool, Values()),
     (dict[str, int], Values()),
     (dict[str, int] | None, Values()),
-    (File, Values(paths = "file")),
-    (ExistingFile, Values(paths = "file")),
-    (NewFile, Values(paths = "file")),
-    (FileOrStdin, Values(paths = "file")),
-    (FileOrStdout, Values(paths = "file")),
-    (Executable, Values(paths = "file")),
-    (Pipe, Values(paths = "file")),
-    (Socket, Values(paths = "file")),
-    (Dir, Values(paths = "dir")),
-    (ExistingDir, Values(paths = "dir")),
-    (ExistingDir | None, Values(paths = "dir")),
-    (list[Dir], Values(paths = "dir")),
-    (Dir | File, Values(paths = "dir")),                    # the first member's listing
-    (File | Dir, Values(paths = "file")),
-    (Path, Values(paths = "file")),
-    (PurePath, Values(paths = "file")),
-    (os.PathLike, Values(paths = "file")),
-    (os.PathLike[str], Values(paths = "file")),
-    (str, Values(paths = "file")),
-    (int, Values(paths = "file")),
-    (Email, Values(paths = "file")),
-    (PositiveInt, Values(paths = "file")),
-    (Seconds, Values(paths = "file")),
-    (UNANNOTATED, Values(paths = "file")),
-    (Any, Values(paths = "file")),
-    (list, Values(paths = "file")),
+    (File, Values(listing = "file")),
+    (ExistingFile, Values(listing = "file")),
+    (NewFile, Values(listing = "file")),
+    (FileOrStdin, Values(listing = "file")),
+    (FileOrStdout, Values(listing = "file")),
+    (Executable, Values(listing = "file")),
+    (Pipe, Values(listing = "file")),
+    (Socket, Values(listing = "file")),
+    (Dir, Values(listing = "dir")),
+    (ExistingDir, Values(listing = "dir")),
+    (ExistingDir | None, Values(listing = "dir")),
+    (list[Dir], Values(listing = "dir")),
+    (Dir | File, Values(listing = "dir")),                    # the first member's listing
+    (File | Dir, Values(listing = "file")),
+    (Path, Values(listing = "file")),
+    (PurePath, Values(listing = "file")),
+    (os.PathLike, Values(listing = "file")),
+    (os.PathLike[str], Values(listing = "file")),
+    (str, Values(listing = "file")),
+    (int, Values(listing = "file")),
+    (Email, Values(listing = "file")),
+    (PositiveInt, Values(listing = "file")),
+    (Seconds, Values(listing = "file")),
+    (UNANNOTATED, Values(listing = "file")),
+    (Any, Values(listing = "file")),
+    (list, Values(listing = "file")),
     ])
 def test_the_values_of_a_type(annotation: object, values: Values) -> None:
     assert values_of(annotation) == values
@@ -723,7 +723,7 @@ def test_a_command_s_description_is_the_help_s_summary_on_one_line(doc: str, des
     go.__doc__ = doc
 
     tool = type("Tool", (BaseApp,), {"go": go})
-    assert complete(build_app_spec(tool), [], "g", version = False) == [Candidate("plain", "go", description)]
+    assert complete(build_app_spec(tool), [], "g", has_version = False) == [Candidate("plain", "go", description)]
 
 
 def test_a_value_the_shell_cannot_take_is_left_out() -> None:
@@ -731,7 +731,7 @@ def test_a_value_the_shell_cannot_take_is_left_out() -> None:
         return word
 
     spec = Main(odd)._spec                              # pyright: ignore[reportPrivateUsage]
-    assert complete(spec, [], "", version = False) == _plain("ok")
+    assert complete(spec, [], "", has_version = False) == _plain("ok")
 
 
 def test_a_description_is_one_line() -> None:
@@ -748,8 +748,8 @@ def test_a_description_is_one_line() -> None:
 
     spec = Main(Tabbed)._app                            # pyright: ignore[reportPrivateUsage]
     assert spec is not None
-    assert complete(spec, [], "", version = False) == [Candidate("plain", "run", "First line continued.")]
-    assert complete(spec, [], "--f", version = False) == [Candidate("plain", "--flagged", "A tab.")]
+    assert complete(spec, [], "", has_version = False) == [Candidate("plain", "run", "First line continued.")]
+    assert complete(spec, [], "--f", has_version = False) == [Candidate("plain", "--flagged", "A tab.")]
 
 
 def test_a_command_s_own_version_flag_is_read_and_completed_as_its_own() -> None:
@@ -760,9 +760,9 @@ def test_a_command_s_own_version_flag_is_read_and_completed_as_its_own() -> None
 
     spec = Main(Tools)._app                             # pyright: ignore[reportPrivateUsage]
     assert spec is not None
-    assert complete(spec, ["run", "--version"], "", version = False) == _plain("v1", "v2")
-    assert complete(spec, ["run", "--version", "v2"], "", version = False) == _plain("x", "y")
-    assert complete(spec, ["run", "--version=v2", "x"], "--", version = False) == [_HELP]
+    assert complete(spec, ["run", "--version"], "", has_version = False) == _plain("v1", "v2")
+    assert complete(spec, ["run", "--version", "v2"], "", has_version = False) == _plain("x", "y")
+    assert complete(spec, ["run", "--version=v2", "x"], "--", has_version = False) == [_HELP]
 
 
 def test_a_flag_typed_with_an_underscore_is_completed() -> None:
@@ -798,7 +798,7 @@ def test_random_lines_never_raise(seed: int) -> None:
         app = chance.choice(apps)
         words = [chance.choice(_JUNK) for _ in range(chance.randrange(8))]
         current = chance.choice(_JUNK)
-        offered = complete(app, words, current, version = chance.random() < 0.5)
+        offered = complete(app, words, current, has_version = chance.random() < 0.5)
         for candidate in offered:
             assert candidate.kind in ("plain", "file", "dir")
             assert not any(sign in f"{candidate.value}{candidate.description}" for sign in "\t\n\r")
@@ -830,7 +830,7 @@ before = set(sys.modules)
 from kremy._completion.engine import complete
 lines = [([], ""), ([], "-"), (["deploy"], ""), (["deploy", "run"], ""), (["deploy", "run", "--color"], "")]
 for words, current in lines:
-    complete(spec, words, current, version = True)
+    complete(spec, words, current, has_version = True)
 print(sorted(set(sys.modules) - before))
 '''
 

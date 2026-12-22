@@ -1,8 +1,8 @@
 """
-A command's own words: `scan_commandspec` reads them, a flag at a time (`read_known`), the words typed by
+A command's own words: `scan_commandspec` reads them, a flag at a time (`read_flag_word`), the words typed by
 place counted against the positionals; a positional's bracketed word the shell split at its spaces found whole.
 """
-from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, first_with_rest
+from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, chain_problems
 from .words import (
     HELP,
     HELP_ALL,
@@ -16,7 +16,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .unknown_flag import is_one_word, unknown_flag_problem, would_guess
+from .unknown_flag import is_whole_in_its_word, unknown_flag_problem, next_word_is_ambiguous
 from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, bracket_shape, without_trailing_underscore
 from itertools import groupby
 from typing import Final
@@ -24,7 +24,7 @@ from typing import Final
 
 __all__ = [
     "read_command_words",
-    "read_known",
+    "read_flag_word",
     "scan_commandspec",
     ]
 
@@ -45,7 +45,7 @@ def scan_commandspec(spec: CommandSpec, argv: list[str]) -> ScannedCommand:
     """
     scanned, problems = read_command_words(spec, argv)
     if problems:
-        raise first_with_rest(problems)
+        raise chain_problems(problems)
     return scanned
 
 
@@ -53,7 +53,7 @@ def read_command_words(
     spec: CommandSpec,
     argv: list[str],
     *,
-    elsewhere: AppEntries | None = None,
+    app_entries: AppEntries | None = None,
     ) -> tuple[ScannedCommand, list[UsageProblem]]:
     """
     Read a command line against a command.
@@ -67,7 +67,7 @@ def read_command_words(
     Args:
         spec (CommandSpec): The command.
         argv (list[str]): Its words (for a class app, those after the path).
-        elsewhere (AppEntries | None): For a class app, every flag the app declares anywhere: a flag of another
+        app_entries (AppEntries | None): For a class app, every flag the app declares anywhere: a flag of another
             branch is read past by its own kind, not given up on.
 
     Returns:
@@ -113,13 +113,13 @@ def read_command_words(
             problems.append(UsageProblem(
                 kind = "help_value",
                 word = word,
-                spec = spec,
+                node = spec,
                 fix = form,
                 at = at,
                 ))
             continue
-        after = read_known(
-            spec = spec,
+        after = read_flag_word(
+            node = spec,
             table = table,
             word = word,
             words = words,
@@ -136,25 +136,25 @@ def read_command_words(
             index = after
             continue
         misread = unknown_flag_problem(
-            spec = spec,
+            node = spec,
             word = word,
             form = form,
             table = table,
-            elsewhere = elsewhere,
+            app_entries = app_entries,
             )
         misread.problem.at = at
         problems.append(misread.problem)
-        if is_one_word(misread.problem, misread.meant):
+        if is_whole_in_its_word(misread.problem, misread.meant):
             continue
         meant = misread.meant
-        if meant is None or would_guess(
+        if meant is None or next_word_is_ambiguous(
             problem = misread.problem,
             meant = meant,
             form = form,
             value = value,
             words = words,
             index = index,
-            elsewhere = elsewhere,
+            app_entries = app_entries,
             ):
             #* Whether the next word is its value can't be known: stop here, never guess.
             stopped = True
@@ -183,16 +183,16 @@ def read_command_words(
     open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in named_positionals]
     return ScannedCommand(
         path = spec.path,
-        positionals = tuple(positionals),
+        words_by_place = tuple(positionals),
         flags = flags,
-        named_positionals = named_positionals,
-        placed_positionals = dict(zip(open_slots, positionals)),
+        positionals_by_name = named_positionals,
+        positionals_by_place = dict(zip(open_slots, positionals)),
         flag_forms = flag_forms,
         ), problems
 
 
-def read_known(
-    spec: Node,
+def read_flag_word(
+    node: Node,
     table: dict[str, Flag | Positional],
     word: str,
     words: list[str],
@@ -203,12 +203,12 @@ def read_known(
     problems: list[UsageProblem],
     ) -> int | None:
     """
-    A flag word read, when it names something of `table` (`_read_named`), is a bundle of its short switches
+    A flag word read, when it names something of `table` (`_read_entry`), is a bundle of its short switches
     (`_read_bundle`) or a one-letter int flag glued to its digits (`-d5`); `None` when it is none of them, so the
     caller says what is wrong with it.
 
     Args:
-        spec (Node): What the line is read against (a problem's).
+        node (Node): What the line is read against (a problem's).
         table (dict[str, Flag | Positional]): What can be typed by name there, by form (`flag_table`).
         word (str): The word as typed.
         words (list[str]): The words read.
@@ -224,8 +224,8 @@ def read_known(
     form, value = split_flag_word(word)
     entry = table.get(form)
     if entry is not None:
-        return _read_named(
-            spec = spec,
+        return _read_entry(
+            node = node,
             entry = entry,
             word = word,
             value = value,
@@ -238,7 +238,7 @@ def read_known(
             )
     if value is None and (bundle := switch_bundle(form, table)) is not None:
         _read_bundle(
-            spec = spec,
+            node = node,
             bundle = bundle,
             word = word,
             index = index,
@@ -250,8 +250,8 @@ def read_known(
     if (glued := find_glued_int_flag(word, table)) is not None:
         #* -d5 is -d 5, a spelling: read as the flag typed alone, its value the digits.
         entry, digits = glued
-        return _read_named(
-            spec = spec,
+        return _read_entry(
+            node = node,
             entry = entry,
             word = f"-{form[1]}",
             value = digits,
@@ -265,8 +265,8 @@ def read_known(
     return None
 
 
-def _read_named(
-    spec: Node,
+def _read_entry(
+    node: Node,
     entry: Flag | Positional,
     word: str,
     value: str | None,
@@ -282,7 +282,7 @@ def _read_named(
     list gathered. What it gave is added to `flags` or `named_positionals`, a problem to `problems`.
 
     Args:
-        spec (Node): What the line is read against (a problem's).
+        node (Node): What the line is read against (a problem's).
         entry (Flag | Positional): What the word named.
         word (str): The word as typed.
         value (str | None): What followed `=`, if anything.
@@ -305,7 +305,7 @@ def _read_named(
         return UsageProblem(
             kind = kind,
             word = word,
-            spec = spec,
+            node = node,
             fix = fix,
             at = at,
             value = typed_value,
@@ -361,7 +361,7 @@ _MOST_COUNTED: Final = 3
 
 
 def _read_bundle(
-    spec: Node,
+    node: Node,
     bundle: list[tuple[str, Flag | Positional]],
     word: str,
     index: int,
@@ -375,7 +375,7 @@ def _read_bundle(
     apart (`-vlv`) is the flag typed twice.
 
     Args:
-        spec (Node): What the line is read against (a problem's).
+        node (Node): What the line is read against (a problem's).
         bundle (list[tuple[str, Flag | Positional]]): Each letter of the word, with its switch.
         word (str): The word as typed.
         index (int): The place after the word.
@@ -389,8 +389,8 @@ def _read_bundle(
         counted = isinstance(entry, Flag) and entry.kind == "count"
         #* A run of a plain switch is the switch typed again and again; a counted flag's run is read once.
         for _ in range(1 if counted else len(switches)):
-            _read_named(
-                spec = spec,
+            _read_entry(
+                node = node,
                 entry = entry,
                 word = f"-{letter}",
                 value = None,
@@ -409,7 +409,7 @@ def _read_bundle(
             problems.append(UsageProblem(
                 kind = "count_too_high",
                 word = word,
-                spec = spec,
+                node = node,
                 fix = capped,
                 at = index - 1,
                 value = letter,
@@ -470,7 +470,7 @@ def _join_split_lists(
         problems.append(UsageProblem(
             kind = "split_list",
             word = " ".join(pieces),
-            spec = spec,
+            node = spec,
             fix = f"{head}{joined}",
             at = at,
             moved = len(pieces),

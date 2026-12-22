@@ -73,7 +73,7 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
         words = None
         if all(fix.edits for _, fix in worded):
             words = apply_edits(ctx.argv, [edit for _, fix in worded for edit in fix.edits])
-        node = problems[-1].spec
+        node = problems[-1].node
         combined = ""
         reached = node_reached(ctx, words, node) if words is not None else None
         if words is not None and reached is not None:
@@ -86,7 +86,7 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
             else ErrorLine(sentence)
             for position, sentence in enumerate(sentences)
             )
-    return _error_display(problems = lines, spec = problems[-1].spec, ctx = ctx)
+    return _error_display(problems = lines, node = problems[-1].node, ctx = ctx)
 
 @error_renderer.register
 def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
@@ -114,7 +114,7 @@ def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
                 )
             last = lines[under]
             lines[under] = ErrorLine(last.text, fix, typed, marks = last.marks)
-    return _error_display(problems = tuple(lines), spec = e.spec, ctx = ctx)
+    return _error_display(problems = tuple(lines), node = e.spec, ctx = ctx)
 
 @error_renderer.register
 def _(e: Fail, ctx: RunContext) -> KremyIssueDisplay:
@@ -127,7 +127,7 @@ def _(e: UsageError, ctx: RunContext) -> KremyIssueDisplay:
     """A command line only the app could see is wrong: its message, the usage line of the command that ran."""
     assert ctx.spec is not None, "a UsageError comes from a command that ran"
     line = ErrorLine(e.message.replace("\r\n", "\n"), from_the_app = True)
-    return _error_display(problems = (line,), spec = ctx.spec, ctx = ctx)
+    return _error_display(problems = (line,), node = ctx.spec, ctx = ctx)
 
 @error_renderer.register
 def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:
@@ -145,17 +145,17 @@ def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:
         )
 
 
-def _error_display(problems: tuple[ErrorLine, ...], spec: Node, ctx: RunContext) -> ErrorDisplay:
+def _error_display(problems: tuple[ErrorLine, ...], node: Node, ctx: RunContext) -> ErrorDisplay:
     """
     An `ErrorDisplay` of worded problems, with the usage lines of what the line reached and its help to see (`see:
     mycli deploy --help`).
     """
-    aliases = named_aliases(spec)
+    aliases = named_aliases(node)
     return ErrorDisplay(
         problems = problems,
-        usage = usage_line(spec, ctx.program, every_flag = True, aliases = aliases),
-        usage_short = usage_line(spec, ctx.program, every_flag = False, aliases = aliases),
-        program = " ".join((ctx.program, *spec.path)),
+        usage = usage_line(node, ctx.program, every_flag = True, aliases = aliases),
+        usage_short = usage_line(node, ctx.program, every_flag = False, aliases = aliases),
+        program = " ".join((ctx.program, *node.path)),
         )
 
 
@@ -174,14 +174,14 @@ def show_uncaught_refusals() -> None:
 
     def hook(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
         if isinstance(error, KremyDefinitionError) and (error.about is not None or error.at is not None):
-            from .._kremy_env import KremyEnv, env_flag
+            from .._kremy_env import KremyEnv, is_env_on
             from .._run.program import program_name
 
             context = RunContext(
                 argv = tuple(sys.argv[1:]),
                 program = program_name(),
                 target = error.about if error.about is not None else kind,     # with no class it has its line (`at`)
-                debug = env_flag(KremyEnv.DEBUG),
+                debug = is_env_on(KremyEnv.DEBUG),
                 )
             print(error_renderer(error, context).render(), end = "", file = sys.stderr)
             return

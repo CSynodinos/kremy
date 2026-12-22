@@ -18,7 +18,7 @@ __all__ = [
     "looks_like_flag",
     "split_flag_word",
     "switch_bundle",
-    "typed_at",
+    "index_of_flag_word",
     "value_word_count",
     "VERSION",
     ]
@@ -45,13 +45,13 @@ VERSION: Final = "--version"
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
 
 
-def flag_table(spec: Node) -> dict[str, Flag | Positional]:
+def flag_table(node: Node) -> dict[str, Flag | Positional]:
     """
     Everything that can be typed by name, by its form (`--dry-run`, `--name`): every flag, and every positional that
     can be typed by name.
     """
-    named: list[Flag | Positional] = [positional for positional in spec.positionals if positional.form]
-    return {typed: entry for entry in (*named, *spec.flags) for typed in forms_of(entry)}
+    named: list[Flag | Positional] = [positional for positional in node.positionals if positional.form]
+    return {typed: entry for entry in (*named, *node.flags) for typed in forms_of(entry)}
 
 
 class AppEntries(NamedTuple):
@@ -146,14 +146,14 @@ def find_glued_int_flag(word: str, table: dict[str, Flag | Positional]) -> tuple
     return entry, match["digits"]
 
 
-def typed_at(entry: Flag, spec: Node, words: list[str], start: int, end: int) -> int:
+def index_of_flag_word(entry: Flag, node: Node, words: list[str], start: int, end: int) -> int:
     """
     The place of the first word in `words[start:end]` that types a flag: the flag itself, or a bundle of short
     switches holding its letter (`-lq` types `-q`).
 
     Args:
         entry (Flag): The flag looked for.
-        spec (Node): What the line is read against (its flags tell which letters are switches).
+        node (Node): What the line is read against (its flags tell which letters are switches).
         words (list[str]): The line.
         start (int): Where to start looking.
         end (int): Where to stop: `--`, or the line's end.
@@ -164,14 +164,14 @@ def typed_at(entry: Flag, spec: Node, words: list[str], start: int, end: int) ->
     Examples:
         With `quiet` (`-q`) and `loud` (`-l`) switches:
 
-        - `typed_at(quiet, spec, ["ping", "-lq"], 0, 2)` is `1`: the bundle holds `-q`.
-        - `typed_at(quiet, spec, ["--quiet", "-l"], 0, 2)` is `0`: the flag's own word.
-        - `typed_at(quiet, spec, ["ping", "-l"], 0, 2)` raises `ValueError`: nothing types it.
+        - `index_of_flag_word(quiet, node, ["ping", "-lq"], 0, 2)` is `1`: the bundle holds `-q`.
+        - `index_of_flag_word(quiet, node, ["--quiet", "-l"], 0, 2)` is `0`: the flag's own word.
+        - `index_of_flag_word(quiet, node, ["ping", "-l"], 0, 2)` raises `ValueError`: nothing types it.
 
     Raises:
         ValueError: No word of the range types it.
     """
-    table = flag_table(spec)
+    table = flag_table(node)
     for position in range(start, end):
         if not looks_like_flag(words[position]):
             continue

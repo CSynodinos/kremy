@@ -65,7 +65,7 @@ __all__ = [
 
 #* What only marks a `TypedDict`'s key: its type is inside.
 _KEY_MARKS: Final[tuple[object, ...]] = (Required, NotRequired, ReadOnly)
-_SHOWN: Final = 5                                       # how many problems a message lists before "and N more"
+_MOST_LISTED: Final = 5                                       # how many problems a message lists before "and N more"
 #* Drawn on a terminal: where in the JSON, and what is there that is wrong.
 _STYLE_PLACE: Final = "bold"
 _STYLE_FOUND: Final = "red"
@@ -326,7 +326,7 @@ def worded(problems: "list[EnforcedProblem]", out: object) -> tuple[str, tuple[t
     """
     text = ""
     marks: list[tuple[int, int, str]] = []
-    for index, problem in enumerate(problems[:_SHOWN]):
+    for index, problem in enumerate(problems[:_MOST_LISTED]):
         path, context = problem["loc"][1:], problem.get("ctx", {})
         text += "; " if index else ""
         if problem["type"] == "missing_key":
@@ -351,8 +351,8 @@ def worded(problems: "list[EnforcedProblem]", out: object) -> tuple[str, tuple[t
             text += f": {context.get('reason') or problem['msg']}"
         elif not of_key and (fix := _fix(kind, value)):
             text += f": {fix}"
-    if len(problems) > _SHOWN:
-        count = str(len(problems) - _SHOWN)
+    if len(problems) > _MOST_LISTED:
+        count = str(len(problems) - _MOST_LISTED)
         text += "; and "
         marks.append((len(text), len(text) + len(count), _STYLE_FOUND))
         text += f"{count} more"

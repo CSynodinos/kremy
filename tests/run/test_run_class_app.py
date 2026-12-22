@@ -202,7 +202,7 @@ def test_enforced_guards_what_a_command_assigns(capsys: pytest.CaptureFixture[st
     ])
 def test_a_line_scanned(argv: list[str], path: tuple[str, ...], positionals: tuple[str, ...], flags: dict[str, object]) -> None:
     scanned = scan_app(SPEC, argv)
-    assert (scanned.path, scanned.positionals, scanned.flags, scanned.help) == (path, positionals, flags, False)
+    assert (scanned.path, scanned.words_by_place, scanned.flags, scanned.help) == (path, positionals, flags, False)
 
 
 @pytest.mark.parametrize(("argv", "path"), [
@@ -237,7 +237,7 @@ def test_help_for_a_word_that_names_nothing_is_refused(argv: list[str], kind: st
 
 
 def test_help_after_dashes_is_a_positional() -> None:
-    assert scan_app(SPEC, ["make", "--", "-h"]).positionals == ("-h",)
+    assert scan_app(SPEC, ["make", "--", "-h"]).words_by_place == ("-h",)
 
 
 @dataclass(frozen = True)
@@ -575,7 +575,7 @@ def test_round_trips(seed: int) -> None:
     for _ in range(25):
         argv, path, positionals, flags = _valid_line(rng)
         scanned = scan_app(SPEC, argv)
-        assert (scanned.path, scanned.positionals, scanned.flags) == (path, positionals, flags), argv
+        assert (scanned.path, scanned.words_by_place, scanned.flags) == (path, positionals, flags), argv
 
 
 @pytest.mark.parametrize("seed", range(30))

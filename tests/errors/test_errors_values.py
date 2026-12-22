@@ -167,9 +167,9 @@ def test_the_scanner_records_what_each_word_filled(
     rest: tuple[str, ...],
     ) -> None:
     scanned = scan_commandspec(build_function_spec(copy), argv)
-    assert scanned.placed_positionals == placed
+    assert scanned.positionals_by_place == placed
     #* *args takes the words after those
-    assert scanned.positionals[len(scanned.placed_positionals):] == rest
+    assert scanned.words_by_place[len(scanned.positionals_by_place):] == rest
 
 
 def test_the_trap_s_hint() -> None:

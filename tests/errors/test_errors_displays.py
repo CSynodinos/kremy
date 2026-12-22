@@ -11,7 +11,7 @@ import pytest
 from kremy import Main
 from kremy.testing import Runner, plain_text
 from kremy._errors import ErrorDisplay, ErrorLine
-from kremy._kremy_env import KremyEnv, _WARNED, env_flag
+from kremy._kremy_env import KremyEnv, _WARNED, is_env_on
 from cases.app_cases import app_with
 from cases.errors_cases import PROGRAM, greet, USAGE_CASES, deploy, display_of
 
@@ -145,12 +145,12 @@ def test_no_value_error_shows_anything_python() -> None:
     )
 def test_env_flag_reads_enforced_s_spellings(value: str, on: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KREMY_DEBUG", value)
-    assert env_flag(KremyEnv.DEBUG) is on
+    assert is_env_on(KremyEnv.DEBUG) is on
 
 
 def test_env_flag_unset_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KREMY_DEBUG", raising = False)
-    assert env_flag(KremyEnv.DEBUG) is False
+    assert is_env_on(KremyEnv.DEBUG) is False
 
 
 def test_an_unreadable_flag_is_said_once_and_off(
@@ -159,7 +159,7 @@ def test_an_unreadable_flag_is_said_once_and_off(
     ) -> None:
     monkeypatch.setenv("KREMY_DEBUG", "maybe")
     _WARNED.discard(KremyEnv.DEBUG)
-    assert (env_flag(KremyEnv.DEBUG), env_flag(KremyEnv.DEBUG)) == (False, False)
+    assert (is_env_on(KremyEnv.DEBUG), is_env_on(KremyEnv.DEBUG)) == (False, False)
     assert capsys.readouterr().err == (
         "kremy: KREMY_DEBUG=maybe is neither on nor off (write 1 or 0, true or false, yes or no): taken as off\n"
         )

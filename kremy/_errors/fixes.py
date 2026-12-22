@@ -88,7 +88,7 @@ def node_reached(ctx: RunContext, words: list[str], fallback: Node) -> Node | No
         #* to come. It may still need what the user supplies (a command, a positional), never anything else.
         still = {kind.kind for kind in (problem, *problem.also)}
         to_fill = any(isinstance(word, Placeholder) for word in words) and still <= {"missing_command", "too_few"}
-        return problem.spec if to_fill else None
+        return problem.node if to_fill else None
     return reached if isinstance(reached, (CommandSpec, GroupSpec, AppSpec)) else fallback
 
 
@@ -206,7 +206,7 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
         return "", ""
     words = list(ctx.argv)
     placed = _placed_words(ctx, spec)
-    named, by_place = dict(scanned.named_positionals), dict(scanned.placed_positionals)
+    named, by_place = dict(scanned.positionals_by_name), dict(scanned.positionals_by_place)
     for name in names:
         found = _value_word(ctx, spec, name, placed)
         if found is None:
@@ -223,7 +223,7 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
     if node_reached(ctx, words, spec) is None:
         return "", ""
     try:
-        bind_parameters(spec, replace(scanned, named_positionals = named, placed_positionals = by_place))
+        bind_parameters(spec, replace(scanned, positionals_by_name = named, positionals_by_place = by_place))
     except ValueProblems as still:
         if any(problem.kind != "missing" for problem in still.problems):
             return "", ""
@@ -234,14 +234,14 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
         )
 
 
-def split_list_is_read(spec: Node, problem: UsageProblem) -> bool:
+def split_list_is_read(node: Node, problem: UsageProblem) -> bool:
     """
     Whether a bracketed word the shell split, its pieces joined, holds values its positional takes: `[1 2 3]` made one
     word is still no list of ints, so it is no fix.
     """
-    assert isinstance(spec, CommandSpec), "a word is split after the command"
+    assert isinstance(node, CommandSpec), "a word is split after the command"
     text = problem.fix[problem.fix.index("["):]             # after the form, when typed by name (`--counts=[1,2]`)
-    return brackets_are_read(spec, problem.value, text)
+    return brackets_are_read(node, problem.value, text)
 
 
 def _placed_words(ctx: RunContext, spec: CommandSpec) -> list[int]:
@@ -274,8 +274,8 @@ def _value_word(ctx: RunContext, spec: CommandSpec, name: str, placed: list[int]
     """
     scanned = ctx.scanned
     assert scanned is not None, "a value problem comes with the scanner's record"
-    if name in scanned.named_positionals:
-        text = scanned.named_positionals[name]
+    if name in scanned.positionals_by_name:
+        text = scanned.positionals_by_name[name]
         forms = scanned.flag_forms.get(name, [])
         if not forms:
             return None
@@ -286,11 +286,11 @@ def _value_word(ctx: RunContext, spec: CommandSpec, name: str, placed: list[int]
             if typed == f"{form}={text}":
                 return index, f"{form}=", text
         return None
-    slots = list(scanned.placed_positionals)
+    slots = list(scanned.positionals_by_place)
     if name not in slots or slots.index(name) >= len(placed):
         return None
     at = placed[slots.index(name)]
-    text = scanned.placed_positionals[name]
+    text = scanned.positionals_by_place[name]
     return (at, "", text) if ctx.argv[at] == text else None
 
 

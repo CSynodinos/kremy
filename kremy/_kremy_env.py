@@ -11,7 +11,7 @@ import sys
 
 __all__ = [
     "KremyEnv",
-    "env_flag",
+    "is_env_on",
     ]
 
 
@@ -31,7 +31,7 @@ class KremyEnv(StrEnum):
     COMPLETE = "KREMY_COMPLETE"
 
 
-def env_flag(variable: KremyEnv) -> bool:
+def is_env_on(variable: KremyEnv) -> bool:
     """
     Whether a variable that is a switch is on: its value in enforced's eight bool spellings (`1`, `true`, `yes`,
     ...), unset or empty off.

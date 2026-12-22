@@ -29,18 +29,18 @@ _REQUEST_SUFFIX: Final = "_complete"
 _EXIT_OK: Final = 0
 
 
-def answer(request: str, app: AppSpec | CommandSpec, *, version: bool, program: str) -> int:
+def answer(request: str, app: AppSpec | CommandSpec, *, has_version: bool, program: str) -> int:
     """
     Answer `KREMY_COMPLETE=<request>`: print the script or the candidates, and give the exit code.
 
     Args:
         request (str): The variable's value (`bash`, `bash_complete`).
         app (AppSpec | CommandSpec): The app as `Main` scans it.
-        version (bool): Whether the app has `--version`.
+        has_version (bool): Whether the app has `--version`.
         program (str): The program's name as `program_name` gives it (`mycli`, `python3 app.py`).
     """
     if request.endswith(_REQUEST_SUFFIX) and request.removesuffix(_REQUEST_SUFFIX) in SHELLS:
-        _answer_request(app, version = version)
+        _answer_request(app, has_version = has_version)
         return _EXIT_OK
     started_through_python = len(program.split()) > 1
     if request in SHELLS and not started_through_python:
@@ -51,19 +51,19 @@ def answer(request: str, app: AppSpec | CommandSpec, *, version: bool, program: 
     return _refuse(request, app, program = program, started_through_python = started_through_python)
 
 
-def _answer_request(app: AppSpec | CommandSpec, *, version: bool) -> None:
+def _answer_request(app: AppSpec | CommandSpec, *, has_version: bool) -> None:
     """The candidates for the words of the request, a line each on stdout; nothing at all if anything goes wrong."""
     try:
         from .engine import complete
         lines = os.environ.get(WORDS_VARIABLE, "").split("\n")
-        candidates = complete(app, lines[:-1], lines[-1], version = version)
+        candidates = complete(app, lines[:-1], lines[-1], has_version = has_version)
         _write("".join(_line(candidate) for candidate in candidates))
     except Exception:
         #* The one place kremy swallows an exception on purpose: the shell shows whatever a request writes in the
         #* middle of the line being typed, and a traceback there is the worst output a TAB can give. Offering nothing
         #* leaves the shell to its own. `KREMY_DEBUG` shows it, on stderr.
-        from .._kremy_env import KremyEnv, env_flag
-        if env_flag(KremyEnv.DEBUG):
+        from .._kremy_env import KremyEnv, is_env_on
+        if is_env_on(KremyEnv.DEBUG):
             import traceback
             sys.stderr.write(traceback.format_exc())
     return

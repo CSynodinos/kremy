@@ -1,7 +1,9 @@
 #compdef mycli
 
 _mycli_kremy_complete() {
-    local line listing joined="${(pj:\n:)${(@Q)words[2,CURRENT]}}"
+    #* The word being completed ends at the cursor, which may be inside it: $PREFIX
+    local -a asked=("${(@Q)words[2,CURRENT-1]}" "${(Q)PREFIX}")
+    local line listing joined="${(pj:\n:)asked}"
     local -a parts described plain
     for line in "${(@f)$(_KREMY_COMPLETE_WORDS=$joined KREMY_COMPLETE=zsh_complete 'mycli' 2> /dev/null)}"; do
         parts=("${(@ps:\t:)line}")

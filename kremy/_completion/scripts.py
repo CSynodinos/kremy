@@ -15,13 +15,15 @@ __all__ = [
 
 
 _BASH: Final = r"""@FUNCTION@() {
-    local IFS=$'\n' line=${COMP_LINE:0:COMP_POINT} word kind value raw current listing quote=1 i
+    local IFS=$'\n' line=${COMP_LINE:0:COMP_POINT} word kind value raw current listing= open= head= quote=1 i
     local -a words=()
     COMPREPLY=()
     #* COMP_WORDS splits a word at `=` and `:`: a piece with no blank before it in the line belongs to the word before
     line=${line#*"${COMP_WORDS[0]}"}
     for (( i = 1; i <= COMP_CWORD; i++ )); do
         word=${COMP_WORDS[i]}
+        #* The word being completed ends at the cursor, which may be inside it
+        (( i < COMP_CWORD )) || word=${line#"${line%%[![:blank:]]*}"}
         if [[ $line == [[:blank:]]* || ${#words[@]} -eq 0 ]]; then
             words+=("$word")
         else
@@ -31,6 +33,17 @@ _BASH: Final = r"""@FUNCTION@() {
         line=${line#"$word"}
     done
     raw=${words[${#words[@]}-1]}
+    #* What readline replaces starts after the last `=` or `:`, or after a quote left open: a candidate loses what
+    #* comes before it (`head`)
+    [[ $word == *[!"$COMP_WORDBREAKS"]* ]] || word=
+    for (( i = 0; i < ${#word}; i++ )); do
+        case $open${word:i:1} in
+            \\ | \"\\) i=$(( i + 1 )) ;;
+            \' | \") open=${word:i:1} head=${word:0:i} ;;
+            \'\' | \"\") open= head= ;;
+        esac
+    done
+    words+=("${raw%"$word"}$head")
     #* A quoted or escaped word is read as the shell reads it, unless reading it could run something
     for i in "${!words[@]}"; do
         word=${words[i]}
@@ -40,25 +53,31 @@ _BASH: Final = r"""@FUNCTION@() {
                 eval "words[i]=$word'" 2> /dev/null
         fi
     done
+    head=${words[${#words[@]}-1]}
+    unset "words[${#words[@]}-1]"
     current=${words[${#words[@]}-1]}
-    #* What readline replaces starts after the last `=` or `:`: a candidate loses what comes before it
-    word=${COMP_WORDS[COMP_CWORD]}
-    [[ $word == *[!"$COMP_WORDBREAKS"]* ]] || word=
-    [[ $raw == [\'\"]* ]] && quote=0
     while read -r line; do
         kind=${line%%$'\t'*} line=${line#*$'\t'} value=${line%%$'\t'*}
         case $kind in
-            plain) COMPREPLY+=("${value#"${raw%"$word"}"}") ;;
+            plain) COMPREPLY+=("${value#"$head"}") ;;
             file) listing=-f ;;
             dir) listing=-d ;;
         esac
     done < <(_KREMY_COMPLETE_WORDS="${words[*]}" KREMY_COMPLETE=bash_complete @COMMAND@ 2> /dev/null)
     if [[ $listing ]]; then
         compopt -o filenames 2> /dev/null && quote=0
-        while read -r value; do COMPREPLY+=("$value"); done < <(compgen $listing -- "$current")
+        while read -r value; do COMPREPLY+=("${value#"$head"}"); done < <(compgen $listing -- "$current")
     fi
     if (( quote )); then
-        for i in "${!COMPREPLY[@]}"; do printf -v value '%q' "${COMPREPLY[i]}"; COMPREPLY[i]=$value; done
+        for i in "${!COMPREPLY[@]}"; do
+            value=${COMPREPLY[i]}
+            case $open in
+                \') value=${value//\'/\'\\\'\'} ;;
+                \") value=${value//\\/\\\\} value=${value//\"/\\\"} value=${value//\$/\\\$} value=${value//\`/\\\`} ;;
+                *) printf -v value '%q' "$value" ;;
+            esac
+            COMPREPLY[i]=$value
+        done
     fi
 }
 
@@ -68,7 +87,9 @@ complete -o nosort -F @FUNCTION@ @COMMAND@ 2> /dev/null || complete -F @FUNCTION
 _ZSH: Final = r"""#compdef @NAME@
 
 @FUNCTION@() {
-    local line listing joined="${(pj:\n:)${(@Q)words[2,CURRENT]}}"
+    #* The word being completed ends at the cursor, which may be inside it: $PREFIX
+    local -a asked=("${(@Q)words[2,CURRENT-1]}" "${(Q)PREFIX}")
+    local line listing joined="${(pj:\n:)asked}"
     local -a parts described plain
     for line in "${(@f)$(_KREMY_COMPLETE_WORDS=$joined KREMY_COMPLETE=zsh_complete @COMMAND@ 2> /dev/null)}"; do
         parts=("${(@ps:\t:)line}")
@@ -146,8 +167,11 @@ def script_for(shell: str, command: str) -> str:
     """
     if shell not in _SCRIPTS:
         raise KeyError(f"no completion script for the shell {shell!r}: bash, zsh or fish")
-    #* The function's name is the command's, made a name every shell accepts: `my-cli` gives `_my_cli_kremy_complete`
-    function = "_" + "".join(char if char.isascii() and (char.isalnum() or char == "_") else "_" for char in command)
+    #* The function's name is the command's, made a name every shell accepts, and no other command's: a character it
+    #* can't hold is its code (`my-cli` gives `_my_2d_cli_kremy_complete`).
+    function = "_" + "".join(
+        char if char.isascii() and (char.isalnum() or char == "_") else f"_{ord(char):x}_" for char in command
+        )
     return (
         _SCRIPTS[shell]
         .replace("@FUNCTION@", function + "_kremy_complete")

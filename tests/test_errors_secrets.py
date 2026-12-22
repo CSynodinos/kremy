@@ -23,6 +23,14 @@ def short(*, p: SecretStr, q: bool = False, times: int = 1) -> None:
     """Log in, by short flags."""
 
 
+def user_short(user: str = "", *, p: SecretStr = SecretStr("unset"), q: bool = False) -> None:
+    """Log a user in, by short flags."""
+
+
+def named_like(*, token: SecretStr = SecretStr("unset"), tokens_file: str = "") -> None:
+    """A flag whose name starts with a secret's."""
+
+
 def keys(*keys: SecretStr, times: int = 1) -> None:
     """Store the keys."""
 
@@ -467,6 +475,24 @@ _TOO_MANY = "app takes at most 2 arguments (<user>, <password>)"
     (place_only, ["bob", "--password:s3cret"], "error: --password:<secret> is not a flag of app\n"),
     (short, ["--ps3cret"], "error: --p<secret> is not a flag of app\n"),
     (short, ["--p1234"], "error: --p<secret>: a flag's value is a word of its own\nwrite: app -p <secret>\n"),
+    #* All letters, one of them a flag's: the whole word is hidden, not what follows that letter.
+    (short, ["-p", "-hunterps3cret"], "error: -p needs a value\nerror: <secret> is not a flag of app\n"),
+    #* A dash first, after a name whose value is still to come.
+    (login, ["--password=", "-s3cret"], "error: <secret> is not a flag of app\n"),
+    (count, ["--token", "=", "--s3cret"], "error: <secret> is not a flag of app\n"),
+    #* Past `--` a word that starts with a dash is typed by place.
+    (login, ["--password", "--", "-s3cret"],
+     "error: --password needs a value\nerror: app takes no arguments: \"<secret>\" is one too many\n"),
+    #* -pq: the secret is q, or q is the switch and the next word the secret; no fix line says which.
+    (short, ["-pq", "s3cret"],
+     "error: -p<secret>: a flag's value is a word of its own\nerror: app takes no arguments: \"<secret>\" is one too many\n"),
+    (user_short, ["-pq", "s3cret"], "error: -p<secret>: a flag's value is a word of its own\n"),
+    (user_short, ["-qpq", "s3cret"], "error: -qp<secret>: -p takes a value, so it is a word of its own\n"),
+    (user_short, ["-px", "ana"], "error: -p<secret>: a flag's value is a word of its own\nwrite: app -p <secret> ana\n"),
+    #* Told as itself: the name of another flag, a letter off, though it starts with a secret's.
+    (put, ["bob", "s3cret", "--key-fil", "x"],
+     "error: --key-fil is not a flag of app\nwrite: app bob <secret> --token-file x\n"),
+    (named_like, ["--tokens-fil", "x"], "error: --tokens-fil is not a flag of app\nwrite: app --tokens-file x\n"),
     #* The secret after a name typed another way, filling a positional that isn't secret.
     (count, ["--token=", "s3cret"], 'error: <times>: "<secret>" is not an int\n'),
     (count, ["--token", "=", "s3cret"], 'error: <times>: "<secret>" is not an int\n'),

@@ -210,21 +210,26 @@ def test_a_short_name() -> None:
 
 # ── usage problems ───────────────────────────────────────────────────────────
 
+_USAGE = (
+    "usage: app [--env <KEY=VALUE>]... [--limit <KEY=int>]... [--bare <KEY=VALUE>]...\n"
+    "see: app --help\n"
+    )
+
+
 def test_a_word_without_an_equals_sign() -> None:
     result = runner.invoke("--env REGION")
     assert (result.exit_code, result.stdout) == (2, "")
     assert result.stderr == (
         'error: --env needs KEY=VALUE: "REGION" has no =\n'
         "write: app --env REGION=VALUE\n"
-        "usage: app [--env <KEY=VALUE>]... [--limit <KEY=int>]... [--bare <KEY=VALUE>]...\n"
-        "see: app --help\n"
+        f"{_USAGE}"
         )
 
 
 def test_a_word_without_a_key() -> None:
     result = runner.invoke("--env =eu")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[:2] == ['error: --env needs a key before the =: "=eu"', "write: app --env KEY=eu"]
+    assert result.stderr == f'error: --env needs a key before the =: "=eu"\nwrite: app --env KEY=eu\n{_USAGE}'
 
 
 def test_a_key_typed_twice_has_no_fix_line() -> None:
@@ -232,8 +237,7 @@ def test_a_key_typed_twice_has_no_fix_line() -> None:
     assert result.exit_code == 2
     assert result.stderr == (
         'error: "A" is typed twice for --env: type it once\n'
-        "usage: app [--env <KEY=VALUE>]... [--limit <KEY=int>]... [--bare <KEY=VALUE>]...\n"
-        "see: app --help\n"
+        f"{_USAGE}"
         )
 
 
@@ -243,22 +247,23 @@ def test_the_same_key_in_two_flags_is_fine() -> None:
 
 def test_a_pair_after_a_flag_is_a_missing_value() -> None:
     result = runner.invoke("--env --limit cpu=2")
-    assert result.stderr.splitlines()[:2] == ["error: --env needs a value", "write: app --env <KEY=VALUE> --limit cpu=2"]
+    assert result.stderr == f"error: --env needs a value\nwrite: app --env <KEY=VALUE> --limit cpu=2\n{_USAGE}"
 
 
 def test_a_missing_value_at_the_end() -> None:
     result = runner.invoke("--limit")
-    assert result.stderr.splitlines()[:2] == ["error: --limit needs a value", "write: app --limit <KEY=int>"]
+    assert result.stderr == f"error: --limit needs a value\nwrite: app --limit <KEY=int>\n{_USAGE}"
 
 
 def test_every_problem_of_a_line_at_once() -> None:
     result = runner.invoke("--env REGION --env =x --env A=1 --env A=2 --lod")
-    assert result.stderr.splitlines()[:4] == [
-        'error: --env needs KEY=VALUE: "REGION" has no =',
-        'error: --env needs a key before the =: "=x"',
-        'error: "A" is typed twice for --env: type it once',
-        "error: --lod is not a flag of app",
-        ]
+    assert result.stderr == (
+        'error: --env needs KEY=VALUE: "REGION" has no =\n'
+        'error: --env needs a key before the =: "=x"\n'
+        'error: "A" is typed twice for --env: type it once\n'
+        "error: --lod is not a flag of app\n"
+        f"{_USAGE}"
+        )
 
 
 # ── value problems name the key ──────────────────────────────────────────────
@@ -266,10 +271,7 @@ def test_every_problem_of_a_line_at_once() -> None:
 def test_a_value_problem_names_its_key() -> None:
     result = runner.invoke("--limit cpu=x --limit mem=3 --limit gpu=y")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert result.stderr.splitlines()[:2] == [
-        'error: --limit cpu: "x" is not an int',
-        'error: --limit gpu: "y" is not an int',
-        ]
+    assert result.stderr == f'error: --limit cpu: "x" is not an int\nerror: --limit gpu: "y" is not an int\n{_USAGE}'
 
 
 def test_a_value_problem_names_the_form_typed() -> None:
@@ -328,7 +330,11 @@ def test_a_value_of_its_own_type() -> None:
         return str(waits["a"])
 
     assert Runner(Main(tagged)).invoke("--waits a=90s").stdout == "0:01:30\n"
-    assert Runner(Main(tagged)).invoke("--waits a=soon").stderr.splitlines()[0].startswith('error: --waits a: "soon" is not a duration')
+    assert Runner(Main(tagged)).invoke("--waits a=soon", width = 200).stderr == (
+        'error: --waits a: "soon" is not a duration (30s, 5m, 1h30m): write it as "30s", "1h30m", "PT30S" or "0:00:30"\n'
+        "usage: app [--waits <KEY=duration>]...\n"
+        "see: app --help\n"
+        )
 
 
 # ── the help ─────────────────────────────────────────────────────────────────
@@ -350,9 +356,13 @@ def test_the_help_shows_a_default_as_typed() -> None:
     def tagged(*, env: dict[str, str] = {"A": "1", "B": ""}, tokens: dict[str, SecretStr] = {}) -> str:
         return ""
 
-    out = Runner(Main(tagged)).invoke("--help").stdout
-    assert "  --env     repeatable KEY=VALUE        (default: A=1, B=)\n" in out
-    assert "  --tokens  repeatable KEY=secret text\n" in out
+    assert Runner(Main(tagged)).invoke("--help").stdout == (
+        "usage: app [--env <KEY=VALUE>]... [--tokens <KEY=secret>]...\n"
+        "\n"
+        "Flags\n"
+        "  --env     repeatable KEY=VALUE        (default: A=1, B=)\n"
+        "  --tokens  repeatable KEY=secret text\n"
+        )
 
 
 # ── a class app ──────────────────────────────────────────────────────────────

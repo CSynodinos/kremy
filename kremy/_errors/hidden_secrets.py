@@ -76,9 +76,13 @@ def problem_word_shown(problem: UsageProblem, ctx: RunContext, at: int) -> str:
     if problem.kind == "unknown_command" and problem.fix:
         return word                                     # a letter off a command's name: it was meant as that command
     value = _secrets_in_line(ctx, problem.spec, list(ctx.argv), True).get(at, "")
-    if not value or (value == word and looks_like_flag(word) and problem.kind != "unknown_flag"):
+    if not value or (value == word and looks_like_flag(word) and problem.kind not in _TOLD_BY_PLACE):
         return word                                     # another command's flag is told as itself
     return _hidden(word, value)
+
+
+#* The problems whose word is no flag of anything, though it may look like one (`-- -s3cret`).
+_TOLD_BY_PLACE = ("unknown_flag", "too_many", "unknown_command")
 
 
 def value_typed_shown(ctx: RunContext, spec: Node, name: str, item: int | None) -> str | None:
@@ -157,6 +161,7 @@ def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positio
         return left[-1] if left and left[-1].variadic else None
 
     after_secret = set(line.after_secret)
+    names = _long_names({**ctx.secret_flags, **table}, node.positionals)
     if read_positionals:
         for index, at in enumerate(placed):
             positional = in_place(index)
@@ -191,7 +196,9 @@ def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positio
             #* one, is told as itself; so is any name with two dashes before a positional (`--colour red s3cret`).
             two_dashes = word.startswith("--") or len(word) == 2
             if not (named and (problem.fix or (two_dashes and at not in line.left_empty))):
-                secrets.setdefault(at, word)
+                #* The whole word, whatever letter of it is a flag's (`-hunter`), but what it names first (`--token:x`).
+                if at not in secrets or _after_a_flag_s_name(word, names) is None:
+                    secrets[at] = word
         elif (glued := _GLUED_FIX.fullmatch(problem.fix)) is not None and (at in line.left_empty or index >= len(placed)):
             #* `--key -n5x`, with a flag -n: the secret may start with a flag's letter.
             value = glued["value"]
@@ -227,6 +234,7 @@ def _read_line(ctx: RunContext, node: Node, words: list[str]) -> _LineRead:
         left_empty = set(),
         )
     awaited = False                                     # a secret's name was typed, and its value is still to come
+    by_bare_name = False                                # ... by its name alone (`token`), which may be any other word
     position, after_dashes = 0, False
     while position < len(words):
         at, word = position, words[position]
@@ -242,19 +250,21 @@ def _read_line(ctx: RunContext, node: Node, words: list[str]) -> _LineRead:
                 awaited = False
                 continue
             if word in _SEPARATORS and (awaited or at - 1 in line.after_secret):
-                awaited = True                          # `--token = x`: spaces around it
+                awaited, by_bare_name = True, False     # `--token = x`: spaces around it
             elif awaited:
                 if word:
                     line.secrets[at] = word
                 line.after_secret.add(at)
                 awaited = False
             elif (value := _after_a_bare_name(word, names)) is not None:
-                awaited = not value
+                awaited, by_bare_name = not value, not word.endswith(_SEPARATORS)
                 if value:
                     line.secrets[at] = value
                     line.after_secret.add(at)
             continue
-        awaited = False
+        if awaited and not by_bare_name:
+            line.left_empty.add(at)                     # `--token= -s3cret`: the value the `=` left to come
+        awaited = by_bare_name = False
         read = _flags_named_by_word(word, entries, names)
         if not _is_read_as_a_flag(word, entries):
             line.flag_words.append((at, len(line.by_place)))
@@ -348,6 +358,11 @@ def _after_a_flag_s_name(word: str, names: dict[str, Flag | Positional]) -> tupl
     starts = [known for known in names if len(known) > 1 and _as_name(bare[:len(known)]) == known]
     if not starts:
         return None
+    if re.fullmatch(r"[^\W\d_]{0,2}([-_][^\W\d_]+)+", bare[len(max(starts, key = len)):]):
+        #* `--tokens-fil`, for --tokens-file: a name a letter off another flag's is that flag's.
+        closest = closest_name(_as_name(name), list(names))
+        if closest and not is_secret(names[closest].annotation):
+            return None
     longest = max(starts, key = len)
     entry, rest = names[longest], bare[len(longest):]
     if not is_secret(entry.annotation) or len(rest) < 2 or re.fullmatch(r"([-_][^\W\d_]+)+", rest):

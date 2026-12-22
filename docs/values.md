@@ -287,10 +287,13 @@ see: apply --help
 JSON that doesn't parse says where it breaks (`line 1, column 2`) and how to write it; JSON of another shape than `T`
 names the place (`$["memory"]`, `$` is the top) and what was found there, and when the mistake is only the quotes, how
 to write it (`found a whole number (7): write it in quotes: "7"`). Every wrong value is listed, up to five, then
-`and N more`; on a terminal each place is bold, each value found red, and so is the number left out. Nothing is converted: a `7` where text is expected is an error, since `7` and `"7"` are different JSON (write
+`and N more`; on a terminal each place is bold, each value found red, and so is the number left out. A whole
+number is a `float` too (JSON has one kind of number: `JsonIn[list[float]]` reads `[1, 2.5]`). Nothing else is
+converted: a `7` where text is expected is an error, since `7` and `"7"` are different JSON (write
 `JsonIn[dict[str, str | int]]` to take both). A key written twice is refused (JSON allows it
 and Python keeps the last, silently), and so are `NaN` and `Infinity`, which JSON doesn't have. `JsonIn[T]` can be any
-type JSON can hold: `list[int]`, `dict[str, list[str]]`, `object` for anything. Outside a command line, `JsonIn[T](text)`
+type JSON can hold: `list[int]`, `dict[str, list[str]]`, a `TypedDict`, `object` for anything (a tuple, a set or an
+object whose keys aren't text is refused: JSON has none). Outside a command line, `JsonIn[T](text)`
 reads text the same way and raises `ValueError` with the reason. Quote the JSON in the shell; for a long document, read it
 from a file or the standard input with `FileOrStdin` and give the text to `JsonIn[T](...)`.
 

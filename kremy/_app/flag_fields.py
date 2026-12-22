@@ -11,18 +11,13 @@ from .._spec import (
     LayerSpec,
     annotation_name,
     arg_docs_from_docstring,
-    value_as_code,
     check_parameter,
-    check_typed_once,
     flag_form,
     flag_kind,
-    refuse_hide_with_hide_flags,
-    hidden_flag_names,
-    is_hidden,
-    markers_in,
-    resolved_hints,
-    with_hidden_flags,
     )
+from .._spec.build import markers_in, resolved_hints
+from .._spec.hiding import refuse_hide_with_hide_flags, hidden_flag_names, is_hidden, with_hidden_flags
+from .._spec.names import value_as_code, check_typed_once
 from collections.abc import Callable
 from dataclasses import Field, InitVar, MISSING, fields
 from types import FunctionType

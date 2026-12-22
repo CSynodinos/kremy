@@ -4,7 +4,8 @@ app, or a `Protocol` the app fits; its parent the group above), and every name t
 along its path.
 """
 from .._classes import declared_generic, is_plugin_command
-from .._spec import CommandSpec, Entry, KremyDefinitionError, clash_wording, forms_of, function_label, joined_with_and
+from .._spec import CommandSpec, Entry, KremyDefinitionError, forms_of, function_label, joined_with_and
+from .._spec.names import clash_wording
 from collections.abc import Iterable, Iterator
 from itertools import chain
 from typing import Any, ForwardRef, Protocol
@@ -156,7 +157,9 @@ def _check_parent(cls: type, named_parent: object, app: type, parent: type | Non
             f"{name}'s generic names {named} as its parent, which needs {needs}: {parent.__name__}, the group it is "
             f"in, doesn't have {them}"
             )
-    raise KremyDefinitionError(f"{name}'s generic puts it under {named}, and it is in {parent.__name__}'s groups: {fix}")
+    raise KremyDefinitionError(
+        f"{name}'s generic puts it under {named}, and it is in {parent.__name__}'s groups: {fix}"
+        )
 
 
 def is_protocol(cls: type) -> bool:

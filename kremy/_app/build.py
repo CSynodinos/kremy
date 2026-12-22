@@ -33,9 +33,9 @@ from .._spec import (
     DEEPEST,
     every_command,
     function_label,
-    is_hidden,
     is_displayed,
     )
+from .._spec.hiding import is_hidden
 from .._classes import PluginCommand, groups_keyword, is_plugin_command, own_doc, plugins_keyword
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager

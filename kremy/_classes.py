@@ -14,7 +14,8 @@ is the app (for the app itself as for a group) and whose `parent` is the group a
 Where a group goes is said by the class that lists it: the app's `groups = [...]` (the top level), or a group's; the
 generic (`CommandGroup[Shop, Deploy]`) is optional and only types `self.kremy` (the build refuses one that disagrees).
 """
-from ._spec import FLAG_DOC, FLAG_SHORT, KremyDefinitionError
+from ._spec import KremyDefinitionError
+from ._spec.model import FLAG_DOC, FLAG_SHORT
 from ._main_flags.verbosity import verbosity_level
 from collections.abc import Callable, Sequence
 from dataclasses import MISSING, dataclass, field

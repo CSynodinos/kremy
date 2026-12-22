@@ -5,7 +5,7 @@
 from dataclasses import dataclass, fields
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol
 
 import pytest
 
@@ -262,6 +262,29 @@ def test_flag_fields_gives_what_the_class_layer_reads() -> None:
     assert (found["patience"].default, found["patience"].doc, found["patience"].short) == (1.5, "Seconds to wait.", "p")
     assert found["_used"].default is None and found["_used"].doc == ""          # private: only that it has a default
     assert read_flag_fields(Retries, {})[0].annotation is UNANNOTATED
+
+
+def test_a_mixin_under_a_protocol_is_no_protocol_whatever_its_bases_do() -> None:
+    #* Quiet's __init_subclass__ stops at itself, so Protocol's never says that Sized is a plain class.
+    class Quiet:
+        def __init_subclass__(cls) -> None: ...
+
+    class Named(Protocol):
+        def name(self) -> str: ...
+
+    class Sized(Quiet, Named):
+        size: int = 3
+
+    class Ship(CommandGroup, Sized):
+        def run(self) -> None: ...
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        Main(app_with(App, [Ship]))
+    assert str(caught.value) == (
+        "Ship.size is a flag of Sized, a mixin that isn't a dataclass, so Ship can't take its flags. Write @flags above "
+        "class Sized. If it is no flag, name it _size, or write size: ClassVar[...] in Ship"
+        )
+    assert caught.value.about is Sized
 
 
 @pytest.mark.parametrize(("decorated", "message"), [

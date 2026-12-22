@@ -16,7 +16,6 @@ import sys
 __all__ = [
     "check_command_placement",
     "check_unique_along_path",
-    "is_protocol",
     ]
 
 
@@ -77,7 +76,7 @@ def _fits(placed: type, named: object) -> bool:
     """Whether a class is what a generic names: that class or a subclass, or a `Protocol` whose members it has."""
     if not isinstance(named, type):
         return False
-    if is_protocol(named):
+    if _is_protocol(named):
         return not _missing_members(named, placed)
     return issubclass(placed, named)
 
@@ -100,7 +99,7 @@ def _check_root(cls: type, root: object, app: type, fix: str) -> None:
     Raises:
         KremyDefinitionError: Not a class; a class the app isn't; a `Protocol` whose members the app lacks.
     """
-    if isinstance(root, type) and is_protocol(root):
+    if isinstance(root, type) and _is_protocol(root):
         if missing := _missing_members(root, app):
             needs, them = _wording_of_missing(missing)
             raise KremyDefinitionError(
@@ -135,7 +134,7 @@ def _check_parent(cls: type, named_parent: object, app: type, parent: type | Non
         return
     if not isinstance(named_parent, type):
         raise KremyDefinitionError(f"{name}'s generic names {named_parent!r} as its parent, which is no class: {fix}")
-    named, by_protocol = named_parent.__name__, is_protocol(named_parent)
+    named, by_protocol = named_parent.__name__, _is_protocol(named_parent)
     if not by_protocol and issubclass(app, named_parent):
         raise KremyDefinitionError(
             f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
@@ -162,7 +161,7 @@ def _check_parent(cls: type, named_parent: object, app: type, parent: type | Non
         )
 
 
-def is_protocol(cls: type) -> bool:
+def _is_protocol(cls: type) -> bool:
     """
     Whether a class is a `Protocol` (`typing.Protocol` itself is not one: it names no member): `typing.is_protocol`
     (3.13), else what it reads (`_is_protocol`, 3.12).

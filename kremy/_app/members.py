@@ -3,7 +3,6 @@ A class's members, by the rules of its kind (app, group, plugin command): its pu
 command's is its `__call__`), its private ones' names are kept, and anything else public that is no flag is refused, with
 the fix.
 """
-from .checks import is_protocol
 from .flag_fields import RESERVED_NAME, field_default
 from .._classes import BaseApp, CommandGroup, KremyBase, PluginCommand, PluginGroup
 from .._spec import REQUIRED, KremyDefinitionError, annotation_name, joined_with_and
@@ -61,6 +60,15 @@ def check_class_can_be_made(cls: type) -> None:
 def _own_classes(cls: type) -> Iterator[type]:
     """The classes a class is made of that are the app's, itself first: neither kremy's bases nor `object`."""
     return (klass for klass in cls.__mro__ if klass not in _KREMY_BASES and klass is not object)
+
+
+def _declares_a_protocol(cls: type) -> bool:
+    """
+    Whether a class is a `Protocol` itself: it says what is needed, and declares nothing. Read on the class alone, not as
+    `typing.is_protocol` does: a mixin under a `Protocol` inherits its mark when an `__init_subclass__` of its bases
+    doesn't call `super()`.
+    """
+    return bool(vars(cls).get("_is_protocol", False))
 
 
 def check_shadowed_builtins(cls: type) -> None:
@@ -212,7 +220,7 @@ def _refuse_flags_as_methods(cls: type) -> None:
     for klass in _own_classes(cls):
         for name, value in vars(klass).items():
             if name in flags and isinstance(value, (FunctionType, staticmethod, classmethod, property)) and (
-                not is_protocol(klass)
+                not _declares_a_protocol(klass)
                 ):
                 if isinstance(value, property) and name in overridden:
                     continue
@@ -237,7 +245,7 @@ def _check_mixin_annotations(cls: type, members: dict[str, object], kind: ClassK
     class_vars: set[str] = set()
     known = getattr(cls, "__dataclass_fields__", {})
     for klass in _own_classes(cls):
-        if "__dataclass_fields__" in vars(klass) or is_protocol(klass):
+        if "__dataclass_fields__" in vars(klass) or _declares_a_protocol(klass):
             continue
         hints = _hints_or_none(klass)
         for name in inspect.get_annotations(klass):

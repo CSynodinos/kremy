@@ -5,19 +5,17 @@ wrong with it. What reads the app's flags before the path (`app`) and a command'
 from .problems import FlagText, ProblemKind, UsageProblem
 from .words import MOST_COUNTED, FlagTable, flag_table, is_switch, next_is_value, read_flag_word
 from .._spec import Entry, Flag, Node, Positional
-from dataclasses import dataclass, field
 from itertools import groupby
 
 
 __all__ = ["LineReader"]
 
 
-@dataclass(slots = True)
 class LineReader:
     """
     A line, read against a node from one of its words on.
 
-    Args:
+    Attributes:
         node (Node): What its words are read against: the app before the path, or the command.
         words (list[str]): The whole line.
         index (int): The word to read next.
@@ -30,20 +28,16 @@ class LineReader:
         flag_forms (dict[str, list[str]]): How each flag, or positional typed by name, was typed so far.
         problems (list[UsageProblem]): What is wrong so far, in no order.
     """
-    node: Node
-    words: list[str]
-    index: int = 0
-    command_start: int = field(init = False)
-    table: FlagTable = field(init = False)
-    flags: dict[str, FlagText] = field(default_factory = dict[str, FlagText])
-    positionals_by_name: dict[str, str] = field(default_factory = dict[str, str])
-    value_places: dict[str, tuple[int, str]] = field(default_factory = dict[str, tuple[int, str]])
-    flag_forms: dict[str, list[str]] = field(default_factory = dict[str, list[str]])
-    problems: list[UsageProblem] = field(default_factory = list[UsageProblem])
-
-    def __post_init__(self) -> None:
-        self.command_start = self.index
-        self.table = flag_table(self.node)
+    def __init__(self, node: Node, words: list[str], index: int = 0) -> None:
+        self.node = node
+        self.words = words
+        self.index = self.command_start = index
+        self.table: FlagTable = flag_table(node)
+        self.flags: dict[str, FlagText] = {}
+        self.positionals_by_name: dict[str, str] = {}
+        self.value_places: dict[str, tuple[int, str]] = {}
+        self.flag_forms: dict[str, list[str]] = {}
+        self.problems: list[UsageProblem] = []
         return
 
     def report(

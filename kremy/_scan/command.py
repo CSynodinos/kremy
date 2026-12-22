@@ -8,7 +8,6 @@ from .words import HELP, HELP_ALL, help_asked, looks_like_flag, open_positionals
 from .line_reader import LineReader
 from .unknown_flag import read_unknown_flag, words_to_read_past
 from .._spec import REQUIRED, CommandSpec, Positional, bracket_shape, without_trailing_underscore
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -45,7 +44,6 @@ def scan_commandspec(spec: CommandSpec, argv: list[str]) -> ScannedCommand:
     return reader.scanned()
 
 
-@dataclass(slots = True)
 class CommandReader(LineReader):
     """
     A command's own words, read.
@@ -55,15 +53,25 @@ class CommandReader(LineReader):
     number (`-5`), a value; anything else a positional (`-` alone too). A positional typed by name takes a value as a
     value flag does, and the words typed by place fill the positionals left, in order.
 
-    Args:
+    Attributes:
         app_entries (AppEntries | None): For a class app, every flag the app declares anywhere: a flag of another
             branch is read past by its own kind, not given up on.
         words_by_place (dict[int, str]): The words typed by place, by where each is in the line, in order.
         guessed (set[str]): The positionals only a misspelled flag may name.
     """
-    app_entries: "AppEntries | None" = None
-    words_by_place: dict[int, str] = field(default_factory = dict[int, str])
-    guessed: set[str] = field(default_factory = set[str])
+    def __init__(
+        self,
+        node: CommandSpec,
+        words: list[str],
+        index: int = 0,
+        *,
+        app_entries: "AppEntries | None" = None,
+        ) -> None:
+        super().__init__(node, words, index)
+        self.app_entries = app_entries
+        self.words_by_place: dict[int, str] = {}
+        self.guessed: set[str] = set()
+        return
 
     def read(self) -> None:
         """Read every word, up to a flag past which reading on would be a guess."""

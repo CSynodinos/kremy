@@ -137,6 +137,10 @@ def test_only_typed_flags_are_in_scanned() -> None:
         (["v1", "--q=1"], "dash_count", "--q=1", "-q"),
         (["v1", "-qn"], "bundled_value", "-qn", "-q -n"),
         (["v1", "-n3k"], "glued_value", "-n3k", "-n 3k"),
+        #* two dashes, and the number as typed, whatever follows it
+        (["v1", "--n5"], "glued_value", "--n5", "-n 5"),
+        (["v1", "--n5=3"], "glued_value", "--n5=3", "-n 5=3"),
+        (["v1", "--n1_000"], "glued_value", "--n1_000", "-n 1_000"),
         #* the glued value as typed: its _ kept, = when it starts with a dash
         (["v1", "-nmy_file"], "glued_value", "-nmy_file", "-n my_file"),
         (["v1", "-nfoo_"], "glued_value", "-nfoo_", "-n foo_"),

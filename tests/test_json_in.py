@@ -3,12 +3,15 @@
 pair of `JsonOut[T]`. Text that isn't JSON says where it breaks, a key written twice and `NaN` are refused, and JSON of
 another shape than `T` is refused with the place and what was found.
 """
-from typing import Any
+from collections.abc import Mapping
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, JsonIn, JsonOut, Main
-from kremy.models import FileOrStdin
+from enforced import Check
+
+from kremy import BaseApp, CommandGroup, JsonIn, JsonOut, KremyDefinitionError, Main
+from kremy.models import FileOrStdin, PositiveInt
 from kremy.testing import Runner
 
 
@@ -175,6 +178,109 @@ def test_up_to_five_are_listed_and_the_rest_counted() -> None:
     assert said(50) == five + "; and 45 more"
 
 
+class Limits(TypedDict):
+    cpu: int
+    share: NotRequired[float]
+
+
+class Settings(TypedDict):
+    limits: Limits
+
+
+type Tree = dict[str, Tree] | list[Tree] | float
+type Rates[T] = dict[str, T]
+
+
+def limits_of(data: JsonIn[Limits]) -> str:
+    """Show the limits."""
+    return str(data.value)
+
+
+def test_a_key_missing_is_a_refusal_never_a_traceback() -> None:
+    assert run(limits_of, '{"cpu": 1, "share": 2}') == (0, "{'cpu': 1, 'share': 2.0}\n", "")
+    assert run(limits_of, "{}") == (2, "", "\n".join([
+        'error: <data>: "{}" is not a JSON text: $: needs the key "cpu"',
+        "usage: app <data: json>",
+        "see: app --help",
+        "",
+        ]))
+
+
+@pytest.mark.parametrize(("kind", "text", "value"), [
+    (float, "1", 1.0),
+    (list[float], "[1, 2.5, -3]", [1.0, 2.5, -3.0]),
+    (dict[str, float], '{"a": 1}', {"a": 1.0}),
+    (Mapping[str, float], '{"a": 1}', {"a": 1.0}),
+    (float | None, "1", 1.0),
+    (Rates[float], '{"a": 1}', {"a": 1.0}),
+    (Tree, '[1, {"a": [2]}]', [1.0, {"a": [2.0]}]),
+    (dict[str, float] | list[float], "[1]", [1.0]),
+    (list[int] | list[float], "[1, 2]", [1, 2]),            # they fit as they are
+    (list[int] | list[float], "[1, 2.5]", [1.0, 2.5]),
+    (list[int | float], "[1, 2.5]", [1, 2.5]),
+    (object, "[1]", [1]),
+    ])
+def test_a_whole_number_is_a_float_where_one_is_asked_for(kind: Any, text: str, value: object) -> None:
+    read = JsonIn[kind](text).value
+    assert repr(read) == repr(value)                                        # 1 is not 1.0 here
+
+
+@pytest.mark.parametrize(("kind", "text", "reason"), [
+    (Settings, '{"limits": {}}', '$["limits"]: needs the key "cpu"'),
+    (Settings, "{}", '$: needs the key "limits"'),
+    (list[float], "[true, 1]", "$[0]: expected a number, found true or false (true)"),
+    (dict[str, float] | None, '{"a": 1, "b": "x"}', '$["b"]: expected a number, found text ("x")'),
+    (int | None, '"x"', '$: expected a whole number or null, found text ("x")'),
+    (Tree, '{"a": ["x"]}', '$["a"][0]: expected an object or a list or a number, found text ("x")'),
+    (dict[str, PositiveInt], '{"a": -1}', '$["a"]: expected a positive int (1 or more), found a whole number (-1)'),
+    (
+        dict[str, PositiveInt],
+        '{"a": "5"}',
+        '$["a"]: expected a positive int (1 or more), found text ("5"): write it without quotes: 5',
+        ),
+    (Annotated[int, Check(lambda x: x % 2 == 0)], "3", "$: found a whole number (3): failed check x % 2 == 0"),
+    (list[Literal["a", "b"]], '["c"]', '$[0]: expected one of "a" | "b", found text ("c")'),
+    (Literal[1], "2", "$: expected 1, found a whole number (2)"),
+    (Literal[tuple(range(9))], "30", "$: expected one of 0 | 1 | 2 | 3 | 4 | ... | 8, found a whole number (30)"),
+    (dict[Literal["a"], int], '{"b": 1}', '$: expected as a key "a", found text ("b")'),
+    (dict[str, dict[str, str]], '{"a": {"[key]": 1}}', (
+        '$["a"]["[key]"]: expected text, found a whole number (1): write it in quotes: "1"'
+        )),
+    (float, '"nan"', '$: expected a number, found text ("nan")'),           # NaN is no JSON without its quotes either
+    (float, '"5"', '$: expected a number, found text ("5"): write it without quotes: 5'),
+    (float, '"0.5"', '$: expected a number, found text ("0.5"): write it without quotes: 0.5'),
+    (int, '"0.5"', '$: expected a whole number, found text ("0.5")'),
+    (float, "1e999", "1e999 is too large: write a smaller number"),
+    (object, "-1e999", "-1e999 is too large: write a smaller number"),
+    (list[float], f"[{10 ** 400}]", f"{10 ** 400} is too large: write a smaller number"),
+    (Tree, "[" * 900 + "1" + "]" * 900, "it is nested too deeply: flatten it"),
+    ])
+def test_what_is_wrong_is_said_without_contradiction(kind: Any, text: str, reason: str) -> None:
+    with pytest.raises(ValueError) as caught:
+        JsonIn[kind](text)
+    assert str(caught.value) == reason
+
+
+@pytest.mark.parametrize(("kind", "message"), [
+    (tuple[int, str], (
+        "JsonIn[tuple[int, str]]: JSON has no tuple, only lists, so nothing typed could be a tuple[int, str]. Write a "
+        "list there: list[...]"
+        )),
+    (dict[str, set[int]] | None, (
+        "JsonIn[dict[str, set[int]] | None]: JSON has no set, only lists, so nothing typed could be a set[int]. Write a "
+        "list there: list[...]"
+        )),
+    (list[dict[int, str]], (
+        "JsonIn[list[dict[int, str]]]: a JSON object's keys are text, so nothing typed could be a dict[int, str]. Write "
+        "its keys as text: dict[str, str]"
+        )),
+    ])
+def test_a_type_no_json_is_read_as_is_refused(kind: Any, message: str) -> None:
+    with pytest.raises(KremyDefinitionError) as caught:
+        JsonIn[kind]
+    assert str(caught.value) == message
+
+
 # ── drawn: the place bold, what was found red ────────────────────────────────────────────────
 
 _BOLD, _RED, _OFF = "\x1b[1m", "\x1b[31m", "\x1b[0m"
@@ -286,7 +392,7 @@ def test_threads_asking_for_one_type_get_one_class() -> None:
 
     def ask() -> None:
         start.wait()
-        made.append(JsonIn[dict[str, list[tuple[int, int]]]])
+        made.append(JsonIn[dict[str, list[list[int] | None]]])
 
     threads = [threading.Thread(target = ask) for _ in range(8)]
     for thread in threads:

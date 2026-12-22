@@ -4,6 +4,7 @@ for help, and the plugin a line is about (a disabled one included).
 """
 from .problems import UsageProblem
 from .words import (
+    AppEntries,
     HELP,
     VERSION,
     find_glued_int_flag,
@@ -30,6 +31,7 @@ from .._spec import (
 
 __all__ = [
     "broken_plugin",
+    "entries_at",
     "every_entry",
     "glued_anywhere",
     "help_path",
@@ -67,13 +69,42 @@ def broken_plugin(node: AppSpec | GroupSpec, word: str) -> str | None:
     return f"{found.label} is disabled: {found.reason}" + ("" if "uninstall" in found.reason else user)
 
 
-def every_entry(app: AppSpec) -> dict[str, Flag | Positional]:
-    """Everything the app lets be typed by name anywhere, by form: the app's, every group's and every command's."""
-    entries: dict[str, Flag | Positional] = {}
+def every_entry(app: AppSpec) -> AppEntries:
+    """
+    Everything the app lets be typed by name anywhere: the app's, every group's and every command's. Among several
+    of one form and kind, one the app may name (not hidden).
+    """
+    valued: dict[str, Flag | Positional] = {}
+    switches: dict[str, Flag | Positional] = {}
     for node in _every_node(app):
         for form, entry in flag_table(node).items():
-            entries.setdefault(form, entry)
-    return entries
+            if (known := valued.get(form)) is None:
+                valued[form] = switches[form] = entry
+            elif known is not entry:
+                valued[form] = min(known, entry, key = lambda one: (is_switch(one), not word_is_displayed(one)))
+                switches[form] = min(
+                    switches[form], entry, key = lambda one: (not is_switch(one), not word_is_displayed(one)),
+                    )
+    return AppEntries(valued, switches)
+
+
+def entries_at(entries: AppEntries, node: Node, words: list[str], index: int) -> dict[str, Flag | Positional]:
+    """
+    What a flag word before the command is read by: when the next word names a command (or a group) where the line
+    is, that word is the path, so a form that may be a switch is one; else it is the value of a form that may take one.
+
+    Args:
+        entries (AppEntries): Every flag of the app (`every_entry`).
+        node (Node): Where the path had got to.
+        words (list[str]): The line.
+        index (int): The place after the flag word.
+    """
+    return entries.switches if _names_a_command(node, words, index) else entries.valued
+
+
+def _names_a_command(node: Node, words: list[str], index: int) -> bool:
+    """Whether the word at `index` names a command or a group of the node."""
+    return not isinstance(node, CommandSpec) and index < len(words) and command_key(words[index]) in node.commands
 
 
 def _every_node(app: AppSpec, *, displayed: bool = False) -> list[Node]:
@@ -136,6 +167,33 @@ def _own_entries(node: CommandSpec | GroupSpec) -> list[Flag | Positional]:
         ]
 
 
+def _asks_kremy(
+    app: AppSpec,
+    entries: AppEntries,
+    node: Node,
+    path: list[str],
+    words: list[str],
+    index: int,
+    ) -> bool:
+    """
+    Whether a `--version` is kremy's own (the app's, or a plugin's), not a flag the app has of that name. With both (a
+    command's flag, and a plugin with a version): a plugin's on the plugin's path, and before a command's name.
+
+    Args:
+        app (AppSpec): The app.
+        entries (AppEntries): Every flag of the app (`every_entry`).
+        node (Node): Where the path had got to.
+        path (list[str]): The path read so far.
+        words (list[str]): The line.
+        index (int): The place after the word.
+    """
+    if VERSION not in entries.valued:
+        return True
+    if path:
+        return path[0] in app.plugin_versions
+    return bool(app.plugin_versions) and _names_a_command(node, words, index)
+
+
 def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
     """
     How far the path goes on a line asking for help: every word that names the next group or command, flags (and
@@ -147,7 +205,8 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
         words (list[str]): The words before `--`.
 
     Raises:
-        UsageProblem: `unknown_command` (its fix the closest) or `private_command`.
+        UsageProblem: `unknown_command` (its fix the closest), `private_command`, or `broken_plugin` (its fix the
+            sentence that says why it is disabled).
     """
     entries = every_entry(app)
     node: Node = app
@@ -158,16 +217,17 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
         index += 1
         if looks_like_flag(word):
             form, value = split_flag_word(word)
-            if form in HELP or form == VERSION:
+            if form in HELP or (form == VERSION and _asks_kremy(app, entries, node, path, words, index)):
                 continue                                    # the help or the version asked for: no flag to read past
+            table = entries_at(entries, node, words, index)
             if glued_anywhere(app, word) is not None:
                 continue                                    # -d5: a flag and its value in one word
-            if value is None and switch_bundle(form, entries) is not None:
+            if value is None and switch_bundle(form, table) is not None:
                 continue                                    # -ql: switches, which take no word
-            displayed = get_displayed_entries(entries)
-            entry = entries.get(form) or (entries.get(close) if (close := closest_name(form, displayed)) else None)
+            displayed = get_displayed_entries(table)
+            entry = table.get(form) or (table.get(close) if (close := closest_name(form, displayed)) else None)
             follows = value is None and index < len(words) and not looks_like_flag(words[index])
-            if follows and (entry is None or (form not in entries and is_switch(entry))):
+            if follows and (entry is None or (form not in table and is_switch(entry))):
                 #* A flag that is nobody's, or misspelled near a switch, before a word: that word may be its value
                 #* or the path; which can't be known, so the help is of as far as the path is known (never a guess).
                 break

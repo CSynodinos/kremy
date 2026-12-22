@@ -3,16 +3,18 @@ One word of a command line: whether it is a flag, its name and its value after `
 what can be typed by name, how a flag is spelled in a fix, and how many words a flag takes.
 """
 from .._spec import Flag, Node, Positional, forms_of, reads_as_int, without_trailing_underscore
-from typing import Final
+from typing import Final, NamedTuple
 import re
 
 
 __all__ = [
+    "AppEntries",
     "find_glued_int_flag",
     "flag_spellings",
     "flag_table",
     "HELP",
     "HELP_ALL",
+    "help_asked",
     "is_switch",
     "looks_like_flag",
     "split_flag_word",
@@ -53,6 +55,20 @@ def flag_table(spec: Node) -> dict[str, Flag | Positional]:
     return {typed: entry for entry in (*named, *spec.flags) for typed in forms_of(entry)}
 
 
+class AppEntries(NamedTuple):
+    """
+    Everything a class app lets be typed by name anywhere, by form. One form may be a switch in one command and take a
+    value in another, so there are two tables, which differ for such a form only: what the app reads never depends on
+    the order its commands are declared in.
+
+    Args:
+        valued (dict[str, Flag | Positional]): Each form as the entry that takes a value, where one does.
+        switches (dict[str, Flag | Positional]): Each form as the switch, where one is.
+    """
+    valued: dict[str, Flag | Positional]
+    switches: dict[str, Flag | Positional]
+
+
 def split_flag_word(word: str) -> tuple[str, str | None]:
     """
     A flag word taken apart: its name in flag form, the dashes as typed (`--dry_run=x` is `("--dry-run", "x")`,
@@ -61,6 +77,18 @@ def split_flag_word(word: str) -> tuple[str, str | None]:
     dashes = "--" if word.startswith("--") else "-"
     name, equals, value = word[len(dashes):].partition("=")
     return f"{dashes}{without_trailing_underscore(name).replace('_', '-')}", (value if equals else None)
+
+
+def help_asked(words: list[str]) -> str:
+    """
+    The help a line asks for: `--help-all` if any word is it, else `--help` for `--help` or `-h`, else empty. A flag's
+    `_` reads as `-` here as anywhere (`--help_all`); with a value after `=` it asks for nothing (`help_value`).
+
+    Args:
+        words (list[str]): The words before `--`.
+    """
+    asked = {form for form, value in map(split_flag_word, filter(looks_like_flag, words)) if value is None and form in HELP}
+    return HELP_ALL if HELP_ALL in asked else ("--help" if asked else "")
 
 
 def looks_like_flag(word: str) -> bool:

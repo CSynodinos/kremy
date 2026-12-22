@@ -608,3 +608,55 @@ def test_version_on_a_disabled_plugin_is_refused_never_the_apps(monkeypatch: pyt
     result = Runner(Main(app_with(Named, [Deploy]), version = "9.9"), program = "app").invoke("loud --version")
     assert (result.exit_code, result.stdout) == (2, "")
     assert _said(result).startswith('error: plugin "loud" (mycli_loud 1.0) is disabled:')
+
+
+def test_an_app_s_own_flag_typed_version_is_its_own_on_a_plugin_s_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Owner(BaseApp, plugins = "mycli"):
+        version: str = "0"
+
+        def go(self) -> str:
+            return self.version
+
+    class Stats(PluginGroup):
+        def show(self) -> str:
+            return "shown"
+
+    found = [Plugin(name = "stats", distribution = "mycli-stats", loaded = Stats, version = "0.4.1")]
+    monkeypatch.setattr(plugins_module, "load_plugins", lambda group: found)
+    cli = Runner(Main(Owner), program = "app")
+    assert cli.invoke("--version 1.2 stats show").stdout == "shown\n"
+    assert cli.invoke("stats show --version 1.2").stdout == "shown\n"
+    assert cli.invoke("--version 1.2 go").stdout == "1.2\n"
+    shown = cli.invoke("stats --help").stdout
+    assert "--version  text" in shown and "Print the plugin's version." not in shown
+
+
+def test_a_plugin_s_version_beside_a_command_s_own_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Host(BaseApp, plugins = "mycli"):
+        def go(self, *, version: str = "0") -> str:
+            return version
+
+    class Store(PluginGroup):
+        def stats(self) -> None: ...
+
+    found = [Plugin(name = "store", distribution = "mycli-cache", loaded = Store, version = "0.4.1")]
+    monkeypatch.setattr(plugins_module, "load_plugins", lambda group: found)
+    cli = Runner(Main(Host), program = "app")
+    for line in ("--version store", "store --version stats", "store stats --version"):
+        assert cli.invoke(line).stdout == "mycli-cache 0.4.1\n", line
+    assert cli.invoke("go --version 1.2").stdout == "1.2\n"
+    assert cli.invoke("--version 1.2 go --help").stdout == cli.invoke("go --help").stdout
+
+
+def test_a_disabled_plugin_is_found_by_its_entry_point_s_name_and_its_command_word(
+    monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+    class Stash(PluginGroup[App]):
+        verbose: bool = False                           # the app's flag too: disabled
+
+        def go(self) -> None: ...
+
+    cli = _app(monkeypatch, plugin(Stash, "bad", "mycli_bad"))
+    said = _said(cli.invoke("stash"))
+    assert said.startswith('error: plugin "bad" (mycli_bad) is disabled: ')
+    assert _said(cli.invoke("bad")) == said

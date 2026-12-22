@@ -483,6 +483,38 @@ def test_several_split_lists_and_another_positional() -> None:
         )
 
 
+@pytest.mark.parametrize("argv", [["[1", "2", "3]"], ["[1,", "x]"], ["--counts=[1", "2]"], ["[1,", ",2]"]])
+def test_a_split_list_that_would_still_be_refused_has_no_fix_line(argv: list[str]) -> None:
+    shown = " ".join(argv).removeprefix("--counts=")
+    assert _run(numbers, argv) == (
+        2,
+        "",
+        f"error: the shell split {shown} {_SPLIT}\nusage: show <counts: [int,...]>\nsee: show --help\n",
+        )
+
+
+def test_a_word_closed_twice_was_not_split_by_the_shell() -> None:
+    assert _run(texts, ["[a,", "b]]"]) == (
+        2,
+        "",
+        "error: show takes at most 1 positional argument (<load>): b]] is one too many\n" + _USAGE_TEXTS,
+        )
+
+
+def test_a_split_list_is_told_before_a_mistake_typed_after_it() -> None:
+    def tell(counts: list[int], *, loud: bool = False) -> None: ...
+
+    assert _run(tell, ["[1,", "2]", "--loud=3"]) == (
+        2,
+        "",
+        f"error: the shell split [1, 2] {_SPLIT}\n"
+        "error: --loud is a switch: typing it sets it, so it takes no value\n"
+        "write: show '[1,2]' --loud\n"
+        "usage: show <counts: [int,...]> [--loud]\n"
+        "see: show --help\n",
+        )
+
+
 def test_a_word_left_open_with_nothing_to_close_it_is_a_value_problem() -> None:
     assert _run(before_another, ["[1,", "Ana"]) == (
         2,

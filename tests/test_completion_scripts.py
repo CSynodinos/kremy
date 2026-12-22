@@ -69,10 +69,11 @@ def test_an_unknown_shell_raises() -> None:
 @pytest.mark.parametrize(
     ("shell", "command", "quoted", "function"),
     [
-        ("bash", "my-cli", "'my-cli'", "_my_cli_kremy_complete"),
-        ("bash", "it's", "'it'\\''s'", "_it_s_kremy_complete"),
-        ("zsh", "it's", "'it'\\''s'", "_it_s_kremy_complete"),
-        ("fish", "it's\\x", "'it\\'s\\\\x'", "_it_s_x_kremy_complete"),
+        ("bash", "my-cli", "'my-cli'", "_my_2d_cli_kremy_complete"),
+        ("bash", "my_cli", "'my_cli'", "_my_cli_kremy_complete"),
+        ("bash", "it's", "'it'\\''s'", "_it_27_s_kremy_complete"),
+        ("zsh", "it's", "'it'\\''s'", "_it_27_s_kremy_complete"),
+        ("fish", "it's\\x", "'it\\'s\\\\x'", "_it_27_s_5c_x_kremy_complete"),
         ],
     )
 def test_the_command_is_quoted_and_the_function_named_from_it(
@@ -167,7 +168,7 @@ COMP_POINT=${#COMP_LINE}
 shift 2
 COMP_WORDS=("$@")
 COMP_CWORD=$(( $# - 1 ))
-_kremy_demo_kremy_complete kremy-demo
+_kremy_2d_demo_kremy_complete kremy-demo
 for candidate in "${COMPREPLY[@]}"; do printf '%s\0' "$candidate"; done
 printf 'leaked:%s%s' "${KREMY_COMPLETE-}" "${_KREMY_COMPLETE_WORDS-}"
 '''
@@ -316,6 +317,66 @@ def test_bash_at_a_terminal(fake: Fake, answer: str, line: str, words: str, type
     assert fake.asked() == ("bash_complete", words)
 
 
+#* The left arrow, as Ctrl-B: the cursor put back inside the word before TAB.
+_LEFT = "\x02"
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    ("answer", "line", "words", "typed"),
+    [
+        #* a file with a `:` or a `=` in its name, which readline takes for the start of another word
+        ("file\t\t\n", "kremy-demo co:l", "co:l", ["kremy-demo", "co:lon.txt"]),
+        ("file\t\t\n", "kremy-demo ./eq=s", "./eq=s", ["kremy-demo", "./eq=sign.txt"]),
+        ("file\t\t\n", "kremy-demo 'co:l", "co:l", ["kremy-demo", "co:lon.txt"]),
+        ("file\t\t\n", "kremy-demo co\\:l", "co:l", ["kremy-demo", "co:lon.txt"]),
+        #* a quote opened inside the word
+        ("file\t\t\n", 'kremy-demo sub"/in', "sub/in", ["kremy-demo", "sub/inner.txt"]),
+        ("file\t\t\n", "kremy-demo sub'/in", "sub/in", ["kremy-demo", "sub/inner.txt"]),
+        ("plain\tdeploy now\t\n", 'kremy-demo de"pl', "depl", ["kremy-demo", "deploy now"]),
+        ("plain\tdeploy now\t\n", 'kremy-demo "de"pl', "depl", ["kremy-demo", "deploy now"]),
+        ("plain\ta:b c\t\n", 'kremy-demo a:"b', "a:b", ["kremy-demo", "a:b c"]),
+        #* a choice the shell would read otherwise in an open quote
+        ("plain\tdo$HOME`x`\\\"q\t\n", 'kremy-demo "do', "do", ["kremy-demo", 'do$HOME`x`\\"q']),
+        ("plain\tqu'ote $x\t\n", "kremy-demo 'qu", "qu", ["kremy-demo", "qu'ote $x"]),
+        ("plain\tdo$HOME'x\t\n", "kremy-demo do", "do", ["kremy-demo", "do$HOME'x"]),
+        #* the cursor inside the word: only what is before it is asked about
+        ("plain\tdeploy\t\n", f"kremy-demo dex{_LEFT}", "de", ["kremy-demo", "deployx"]),
+        ("plain\tb:cd\t\n", f"kremy-demo a b:cx y{_LEFT * 3}", "a\nb:c", ["kremy-demo", "a", "b:cdx", "y"]),
+        ],
+    )
+def test_bash_at_a_terminal_with_the_hard_words(
+    fake: Fake,
+    answer: str,
+    line: str,
+    words: str,
+    typed: list[str],
+    ) -> None:
+    for name in ("co:lon.txt", "eq=sign.txt"):
+        (fake.work / name).write_text("")
+    (fake.work / "sub").mkdir()
+    (fake.work / "sub" / "inner.txt").write_text("")
+    fake.answers(answer)
+    #* `set -u`, as some have it in their own shell: nothing the script reads may be unset.
+    setup = f"bind 'set bell-style none'; set -u; source {fake.script('bash')}"
+    assert _typed(fake, [_needs("bash"), "--norc", "--noprofile", "-i"], setup, line) == typed
+    assert fake.asked() == ("bash_complete", words)
+
+
+@_POSIX_ONLY
+def test_two_commands_a_character_apart_have_a_function_each(fake: Fake) -> None:
+    scripts = [fake.work / name for name in ("one", "two")]
+    for path, command in zip(scripts, ("my-cli", "my_cli")):
+        path.write_text(script_for("bash", command), encoding = "utf-8")
+    out = fake.run([
+        _needs("bash"), "--norc", "--noprofile", "-c", 'source "$1"; source "$2"; complete -p my-cli my_cli', "_",
+        *map(str, scripts),
+        ])
+    assert [line.split("-F ")[1] for line in out.splitlines()] == [
+        "_my_2d_cli_kremy_complete my-cli", "_my_cli_kremy_complete my_cli",
+        ]
+
+
 #* zsh: its syntax checked, then completed at a terminal (compinit loaded, nothing of the user's).
 
 
@@ -341,6 +402,18 @@ def test_zsh_at_a_terminal(fake: Fake, answer: str, line: str, words: str, typed
     setup = f"bindkey -e; unsetopt beep; autoload -U compinit; compinit -u -D; source {fake.script('zsh')}"
     assert _typed(fake, [_needs("zsh"), "-f", "-i"], setup, line) == typed
     assert fake.asked() == ("zsh_complete", words)
+
+
+@_POSIX_ONLY
+def test_zsh_with_the_cursor_inside_the_word(fake: Fake) -> None:
+    fake.answers("plain\tdeploy\t\n")
+    setup = (
+        "bindkey -e; unsetopt beep; setopt complete_in_word; autoload -U compinit; compinit -u -D; "
+        f"source {fake.script('zsh')}"
+        )
+    line = f"kremy-demo --x dey{_LEFT}"
+    assert _typed(fake, [_needs("zsh"), "-f", "-i"], setup, line) == ["kremy-demo", "--x", "deploy"]
+    assert fake.asked() == ("zsh_complete", "--x\nde")
 
 
 #* fish: `complete -C` gives each candidate with its description, as fish lists them.

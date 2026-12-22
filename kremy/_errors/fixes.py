@@ -5,7 +5,7 @@ to be shown only if it reads clean, and quoted for the shell (a placeholder, `<n
 from .displays import RunContext
 from .._help import KEPT_SPACE
 from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, bracketed_parts, forms_of
-from .._values.bind import ValueProblems, bind_parameters
+from .._values.bind import ValueProblems, bind_parameters, brackets_are_read
 from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass, replace
 from typing import NamedTuple
@@ -27,6 +27,7 @@ __all__ = [
     "SECRET_PLACEHOLDER",
     "sentence_with_secrets_hidden",
     "shell_line",
+    "split_list_is_read",
     "words_with_secrets_hidden",
     ]
 
@@ -441,6 +442,16 @@ def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple
         shell_line(ctx, words_with_secrets_hidden(ctx, spec, words)),
         shell_line(ctx, words_with_secrets_hidden(ctx, spec, typed)),
         )
+
+
+def split_list_is_read(spec: Node, problem: UsageProblem) -> bool:
+    """
+    Whether a bracketed word the shell split, its pieces joined, holds values its positional takes: `[1 2 3]` made one
+    word is still no list of ints, so it is no fix.
+    """
+    assert isinstance(spec, CommandSpec), "a word is split after the command"
+    text = problem.fix[problem.fix.index("["):]             # after the form, when typed by name (`--counts=[1,2]`)
+    return brackets_are_read(spec, problem.value, text)
 
 
 def _placed_words(ctx: RunContext, spec: CommandSpec) -> list[int]:

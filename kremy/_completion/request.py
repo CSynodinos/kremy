@@ -46,7 +46,7 @@ def answer(request: str, app: AppSpec | CommandSpec, *, version: bool, program: 
     if request in SHELLS and not started_through_python:
         from .scripts import script_for
         script = script_for(request, _command_name(program))
-        sys.stdout.write(script if script.endswith("\n") else f"{script}\n")
+        _write(script if script.endswith("\n") else f"{script}\n")
         return _EXIT_OK
     return _refuse(request, app, program = program, started_through_python = started_through_python)
 
@@ -57,7 +57,7 @@ def _answer_request(app: AppSpec | CommandSpec, *, version: bool) -> None:
         from .engine import complete
         lines = os.environ.get(WORDS_VARIABLE, "").split("\n")
         candidates = complete(app, lines[:-1], lines[-1], version = version)
-        text = "".join(_line(candidate) for candidate in candidates)
+        _write("".join(_line(candidate) for candidate in candidates))
     except Exception:
         #* The one place kremy swallows an exception on purpose: the shell shows whatever a request writes in the
         #* middle of the line being typed, and a traceback there is the worst output a TAB can give. Offering nothing
@@ -66,8 +66,18 @@ def _answer_request(app: AppSpec | CommandSpec, *, version: bool) -> None:
         if env_flag(KremyEnv.DEBUG):
             import traceback
             sys.stderr.write(traceback.format_exc())
+    return
+
+
+def _write(text: str) -> None:
+    """Text on stdout as UTF-8, whatever the locale or the code page: what the scripts read, and a script itself."""
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None:                                  # a stand-in for stdout that takes text only
+        sys.stdout.write(text)
         return
-    sys.stdout.write(text)
+    sys.stdout.flush()
+    buffer.write(text.encode("utf-8"))
+    buffer.flush()
     return
 
 

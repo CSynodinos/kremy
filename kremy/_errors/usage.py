@@ -16,6 +16,7 @@ from .fixes import (
     replace_word,
     sentence_with_secrets_hidden,
     shell_line,
+    split_list_is_read,
     words_with_secrets_hidden,
     )
 from .._spec import (
@@ -172,7 +173,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             shown_list = "the value typed" if secret else word
             return (
                 f"the shell split {shown_list} at its spaces: write it without them, or in quotes",
-                Fix((Edit(problem.at, problem.moved, (fix,)),)),
+                Fix((Edit(problem.at, problem.moved, (fix,)),)) if split_list_is_read(spec, problem) else Fix(),
                 )
         case "positional_as_flag":
             #* As the scanner found it: the name typed, with either number of dashes, is a positional's.

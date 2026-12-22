@@ -48,6 +48,7 @@ __all__ = [
     "ValueProblem",
     "ValueProblems",
     "bind_parameters",
+    "brackets_are_read",
     "check_layer_defaults",
     "is_secret",
     ]
@@ -215,6 +216,35 @@ def _split_brackets(spec: CommandSpec, scanned: ScannedCommand) -> _BracketedWor
         refused = frozenset(refused),
         problems = tuple(problems),
         )
+
+
+def brackets_are_read(spec: CommandSpec, name: str, text: str) -> bool:
+    """
+    Whether a bracketed word holds values its positional takes (`[1,2]` for a `list[int]`; never `[1 2]`), on its own:
+    before the rest of the line can be read.
+
+    Args:
+        spec (CommandSpec): The command.
+        name (str): The positional's name.
+        text (str): The word (`[1,2]`).
+    """
+    brackets = _split_brackets(spec, ScannedCommand(command_sequence = (), named_positionals = {name: text}))
+    if brackets.problems:
+        return False
+    annotation = next(positional.annotation for positional in spec.positionals if positional.name == name)
+
+    def stand_in(value: object) -> None:
+        return
+
+    try:
+        _DeepLaxValidator.validate_record({
+            "object_name": stand_in,
+            "record": {"value": bracketed_annotation(annotation)},
+            "kwargs": {"value": brackets.items[name]},
+            })
+    except (InvalidDataError, KremyDefinitionError):
+        return False
+    return True
 
 
 #* One of enforced's problems, the class it is declared in (`None`: the command's own parameters), and its error.
@@ -440,7 +470,15 @@ def _record_spec(
 
 
 def _determine_flag_format(parameter: Positional | Flag, scanned: ScannedCommand, item: int | None) -> str:
-    """Answers: was it `-t` or `--times` in the terminal?"""
+    """
+    The form a flag, or a positional typed by name, was typed in (`-t` or `--times`), for a message to name it so; its
+    own when it wasn't typed.
+
+    Args:
+        parameter (Positional | Flag): The flag, or the positional.
+        scanned (ScannedCommand): What was typed.
+        item (int | None): Which of the times it was typed is meant (a list's item, a dict's pair); `None` for the first.
+    """
     flag_forms = scanned.flag_forms.get(parameter.name, [])
     if not flag_forms:
         return parameter.form

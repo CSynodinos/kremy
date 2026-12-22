@@ -380,3 +380,24 @@ def test_after_a_secret_flag_without_its_value_only_a_word_no_flag_is_hidden(arg
         "usage: app [<name: text>] [flags]\n"
         "see: app --help\n"
         ))
+
+
+def plain_key(key: SecretStr, *, times: int = 1) -> None:
+    """Store a key, typed by place or by name."""
+
+
+def test_a_secret_positional_s_name_misspelled_hides_its_word_typed_by_place() -> None:
+    #* `--ky` is read as `--key` with no value: the word typed in its place is still the secret, and never shown.
+    assert _stderr(plain_key, ["hunter2", "--ky"]) == (
+        "error: --ky is not a flag of app\n"
+        'error: app takes at most 1 positional argument (<key>): <secret> is one too many\n'
+        "usage: app <key: secret> [--times <int>]\n"
+        "see: app --help\n"
+        )
+    #* With a value: which of the two was meant as the secret is the user's to say; both are hidden.
+    assert _stderr(plain_key, ["hunter2", "--ky", "other"]) == (
+        "error: --ky is not a flag of app\n"
+        'error: app takes at most 1 positional argument (<key>): <secret> is one too many\n'
+        "usage: app <key: secret> [--times <int>]\n"
+        "see: app --help\n"
+        )

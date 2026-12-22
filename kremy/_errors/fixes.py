@@ -267,7 +267,6 @@ def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positio
             by_place.append(at)
             continue
         for entry, value, takes_next in _flags_named_by_word(word, named_entries):
-            typed_by_name.add(entry.name)
             value_at = at
             if takes_next:
                 #* As the scanner reads it: a word that looks like a flag (`--`, `-x`) is no value, and is read itself.
@@ -277,6 +276,10 @@ def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positio
                 position += 1
             if value and is_secret(entry.annotation) and (secret := _pair_value(entry, value)):
                 found.append(_SecretTyped(value_at, secret))
+            #* Typed by name only by its own form, with its value: a form misspelled (`--pasword x`) or without one
+            #* (`--password` last) leaves a secret positional's word typed by place its secret, hidden rather than risked.
+            if not (word.startswith("--") and split_flag_word(word)[0] not in named_entries):
+                typed_by_name.add(entry.name)
     if read_positionals:
         #* The words typed by place: past the command's own words, a positional's each, in order (`*args` the rest).
         by_place = by_place[len(node.command_sequence):]

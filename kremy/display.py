@@ -18,7 +18,7 @@ from ._spec import KremyDefinitionError, describe_object
 from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from enforced import validate
-from typing import Any, cast
+from typing import Any
 import sys
 import threading
 

@@ -172,8 +172,9 @@ def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing
     """
     The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
     without brackets or with an empty item: each one's word written in brackets, its empty items left out (`a,b` as
-    `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
-    and every value typed is then read without a problem: a `write:` line is never one that would fail again.
+    `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as typed, both quoted for the
+    shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean and every value typed is
+    then read without a problem: a `write:` line is never one that would fail again.
     Empty when a word can't be found where it was typed, or the line would fail.
 
     Args:
@@ -229,7 +230,7 @@ def split_list_is_read(node: Node, problem: UsageProblem) -> bool:
 
 
 def _places_typed_by_place(spec: CommandSpec, words: list[str]) -> list[int]:
-    """Where the words typed by place are, as the scanner reads them: what is no flag nor a flag's value, or is after `--`."""
+    """Where the words typed by place are: what is no flag nor a flag's value, and what follows `--`."""
     table = flag_table(spec)
     placed: list[int] = []
     end = words.index("--") if "--" in words else len(words)

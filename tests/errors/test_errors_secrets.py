@@ -413,6 +413,22 @@ def test_a_secret_positional_s_name_misspelled_hides_its_word_typed_by_place() -
         )
 
 
+def test_a_secret_with_a_space_in_a_bundle_before_the_command_is_hidden_whole() -> None:
+    class Greeter(BaseApp):
+        loud: bool = flag(default = False, short = "l")
+        key: SecretStr = flag(default = SecretStr("unset"), short = "y")
+
+        def greet(self, name: str = "Ana") -> None: ...
+
+    assert _stderr(Greeter, ["-ly-my s3cret"]) == (
+        "error: -ly<secret> must come after the command\n"
+        "error: app needs a command: greet\n"
+        "write: app <greet> -l -y=<secret>\n"
+        "usage: app <command> [--loud] [--key <secret>]\n"
+        "see: app --help\n"
+        )
+
+
 def place_only(user: str, password: SecretStr, /) -> None:
     """Log in, the password by place only."""
 

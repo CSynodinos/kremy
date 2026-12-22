@@ -100,8 +100,8 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
     was glued to its flag (`--token:s3cret`, `--tokens3cret`): it is now `<secret>`;
   - in a `write:` line that read a secret flag misspelled as another flag (`vault run --toen s3cret`, where `run` has
     `--times`): there is none now;
-  - in the `write:` line of a bundle that ends in a secret with a dash first and a space in it (`-qp-my s3cret`), which
-    kept what follows the space;
+  - in the `write:` line for a bundle typed before the command that ends in a secret with a dash first and a space in it
+    (`"-lp-my s3cret"`): what follows the space was kept;
   - in a `TableOut` cell, now masked as when it is printed.
 - **`Executable("./ls")` ran the system's `ls`:** pathlib drops the `./`, and a name with no folder is looked for on
   `PATH`. A program of the current folder is now held as its whole path. A folder of a program's name (`git/`) no longer

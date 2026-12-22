@@ -5,7 +5,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
-## [0.8.1] - Unreleased
+## [0.8.1] - 2024-06-22
 
 The codebase put in order: names, modules and tests. An app behaves as with 0.8.0, but for these fixes.
 

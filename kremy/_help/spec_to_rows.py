@@ -2,8 +2,8 @@
 What a spec shows in its help (`get_help_display`): the usage line, a row per positional and per flag (grouped by
 the class that owns it), a row per command and per plugin (a disabled one with why).
 """
-from .display import HelpDisplay, HelpRow
-from .wording import Aliases, bracketed_default, bracketed_wording, default_wording, named_aliases, type_wording
+from .help_display import HelpDisplay, HelpRow
+from .type_wording import Aliases, bracketed_default, bracketed_wording, default_wording, named_aliases, type_wording
 from .doc import docstring_parts
 from .._spec import (
     REQUIRED,

@@ -1,5 +1,5 @@
 """
-`kremy._help.wording`: a type and a default as the user meets them, and nothing Python in any help.
+`kremy._help.type_wording`: a type and a default as the user meets them, and nothing Python in any help.
 """
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -14,7 +14,7 @@ import enforced.data_types as dt
 
 from kremy._help import default_wording, type_wording
 from kremy._spec import REQUIRED, UNANNOTATED
-from kremy._printing.wording import duration_wording
+from kremy._printing.result_lines import duration_wording
 from cases.help_cases import display
 
 

@@ -1,7 +1,7 @@
 """
 An annotation read past what it is wrapped in: a type alias (`type Tags = list[str]`), a generic one (`Many[int]`), a
-`NewType`, `Annotated` and `| None`. Every question about an annotation (`kinds`, the help, completion, what a command
-returns) asks here first, so that none of them forgets a wrapper.
+`NewType`, `Annotated` and `| None`. Every question about an annotation (`annotation_kinds`, the help, completion, what
+a command returns) asks here first, so that none of them forgets a wrapper.
 """
 from typing import (
     Annotated,

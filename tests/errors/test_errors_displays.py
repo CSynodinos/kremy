@@ -1,6 +1,6 @@
 """
-`kremy._errors.displays`: what a display of an error holds and how it is drawn (plain, boxed, narrow); nothing Python
-ever shown; `KREMY_DEBUG` and the environment variables kremy reads.
+`kremy._errors.error_displays`: what a display of an error holds and how it is drawn (plain, boxed, narrow); nothing
+Python ever shown; `KREMY_DEBUG` and the environment variables kremy reads.
 """
 from collections.abc import Callable
 import re

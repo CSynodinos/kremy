@@ -317,7 +317,7 @@ def _cell_text(value: object, row: int, column: str) -> str:
         return str(value)                               # a SecretStr's is its mask, as when it is printed
 
     from ._printing.returns import is_worded
-    from ._printing.wording import value_wording_maker
+    from ._printing.result_lines import value_wording_maker
     if is_worded(type(value)):
         return value_wording_maker(value)
     is_table = hasattr(type(value), "__kremy_print__")

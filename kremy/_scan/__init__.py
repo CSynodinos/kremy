@@ -6,12 +6,12 @@ problem wherever it knows how many words the problem took, so every problem of a
 where reading on would be guesswork (a flag it can't place, a word that names no command).
 
 `scan_commandspec` reads a command's words (`command`), `scan_app` a class app's whole line (`app`, a flag before
-the command in `misplaced`); what one word is, `words`; what a word that names no flag meant, `meant`; where a name
-lives in the app, `tree`; what they return, `problems`.
+the command in `early_flags`); what one word is, `words`; what a word that names no flag meant, `unknown_flag`; where a
+name lives in the app, `tree`; what they return, `problems`.
 """
 from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem
 from .words import flag_table, is_switch, looks_like_flag, split_flag_word
-from .meant import closest_name, closest_values
+from .unknown_flag import closest_name, closest_values
 from .command import scan_commandspec
 from .tree import plugin_on_path
 from .app import scan_app

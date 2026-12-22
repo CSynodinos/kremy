@@ -3,11 +3,11 @@ What `Main` knows about a command before anything runs: its positionals, its fla
 
 Built once from the app (`get_function_spec` for a function, `get_method_spec` for a method: `build`), then read by
 the scanner, the value step and the help. For a class app, `command_sequence` holds the words before the command,
-and the flags come from several owners (the app, the group, the command). What a spec is made of is `layers`; how a
-name is typed, `names`; an annotation past its wrappers, `annotations`; what it is to a command line, `kinds`; the
-rules a parameter passes, `validate`; its doc, `docstrings`.
+and the flags come from several owners (the app, the group, the command). What a spec is made of is `model`; how a
+name is typed, `names`; an annotation past its wrappers, `annotations`; what it is to a command line,
+`annotation_kinds`; the rules a parameter passes, `validate`; its doc, `docstrings`.
 """
-from .layers import (
+from .model import (
     DEEPEST,
     FLAG_DOC,
     FLAG_SHORT,
@@ -60,7 +60,7 @@ from .annotations import (
     unwrapped,
     without_alias,
     )
-from .kinds import (
+from .annotation_kinds import (
     Bracketed,
     bracketed,
     bracketed_parts,

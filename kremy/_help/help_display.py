@@ -3,7 +3,7 @@ The help as it is shown (`HelpDisplay`, its rows and sections, every part alread
 drawn: a console into a buffer, a line of what can be typed styled, the usage line, an example's prompts. rich is
 imported only when something is drawn.
 """
-from .wording import fit_choices, fit_words
+from .type_wording import fit_choices, fit_words
 from typing import TYPE_CHECKING, Any, Final
 from dataclasses import dataclass, field
 import re

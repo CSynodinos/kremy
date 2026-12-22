@@ -1,13 +1,13 @@
 """
 The help of a command: what can be typed, and nothing about how the app is written.
 
-`get_help_display` (`spec_to_rows`) reads a spec into a `HelpDisplay` (`display`), every part already worded as the
+`get_help_display` (`spec_to_rows`) reads a spec into a `HelpDisplay` (`help_display`), every part already worded as the
 user meets it (the usage line, the description, a row per positional and per flag, the docstring's sections: `doc`;
-a type and a default: `wording`). The display holds text, not the spec: tests assert on its fields without rendering
-it, and `render()` only lays it out. rich is imported in `render()`, never before, so a command that runs never loads
-it.
+a type and a default: `type_wording`). The display holds text, not the spec: tests assert on its fields without
+rendering it, and `render()` only lays it out. rich is imported in `render()`, never before, so a command that runs
+never loads it.
 """
-from .display import (
+from .help_display import (
     KEPT_SPACE,
     ONION,
     HelpDisplay,
@@ -20,7 +20,7 @@ from .display import (
     usage_grid,
     )
 from .spec_to_rows import get_help_display, usage_line
-from .wording import (
+from .type_wording import (
     CHOICES_SHOWN,
     bracketed_wording,
     choice_values,

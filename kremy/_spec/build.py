@@ -2,10 +2,10 @@
 A command's spec, built from a function (`get_function_spec`) or a method (`get_method_spec`): its positionals and
 flags in signature order, each parameter checked, `flag()`'s short name read from `Annotated`.
 """
-from .layers import FLAG_DOC, FLAG_SHORT, REQUIRED, UNANNOTATED, CommandSpec, Flag, KremyDefinitionError, Positional
+from .model import FLAG_DOC, FLAG_SHORT, REQUIRED, UNANNOTATED, CommandSpec, Flag, KremyDefinitionError, Positional
 from .annotations import metadata_in, without_alias
 from .names import annotation_name, as_written, check_typed_once, describe_object, flag_form, function_label
-from .kinds import flag_kind, is_plain_switch
+from .annotation_kinds import flag_kind, is_plain_switch
 from .validate import check_parameter
 from .docstrings import arg_docs_from_docstring
 from .hiding import hide_and_hide_flags_conflict_check, hidden_flag_names, is_hidden, with_hidden_flags

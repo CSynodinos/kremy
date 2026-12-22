@@ -16,7 +16,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .meant import is_one_word, unknown_flag_problem, would_guess
+from .unknown_flag import is_one_word, unknown_flag_problem, would_guess
 from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, bracketed, without_trailing_underscore
 from itertools import groupby
 from typing import Final

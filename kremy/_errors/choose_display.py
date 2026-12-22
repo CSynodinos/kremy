@@ -2,7 +2,7 @@
 `error_renderer` picks the display by the kind of problem, through `enforced.dispatch`: one version per kind, anything
 unforeseen falling to the base, the app's traceback.
 """
-from .displays import (
+from .error_displays import (
     ErrorDisplay,
     ErrorLine,
     FailDisplay,
@@ -11,7 +11,7 @@ from .displays import (
     RunContext,
     TracebackDisplay,
     )
-from .usage import missing_flags_words, usage_problem_line, word_problem
+from .usage_problems import missing_flags_words, usage_problem_line, word_problem
 from .fixes import (
     apply_edits,
     node_reached,
@@ -19,7 +19,7 @@ from .fixes import (
     values_fix,
     )
 from .hidden_secrets import fix_with_secrets_hidden, words_with_secrets_hidden
-from .values import missing_flags, missing_flags_line, value_problem_line
+from .value_problems import missing_flags, missing_flags_line, value_problem_line
 from .tracebacks import app_traceback, code_place, definition_place
 from .failures import Fail, UsageError
 from .._spec import KremyDefinitionError, Node

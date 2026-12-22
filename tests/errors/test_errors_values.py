@@ -1,6 +1,6 @@
 """
-`kremy._errors.values`: a value problem worded, in the help's words; the hint of a word typed by place; an Enum read
-by its value.
+`kremy._errors.value_problems`: a value problem worded, in the help's words; the hint of a word typed by place; an Enum
+read by its value.
 """
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -19,7 +19,7 @@ from kremy import Main, TextTransform, flag
 from kremy.testing import Runner
 from kremy._values.bind import ValueProblems, bind_parameters
 from kremy._errors import ErrorLine, RunContext, value_problem_line
-from kremy._errors.values import _as_a, _ordinal
+from kremy._errors.value_problems import _as_a, _ordinal
 from kremy._help import type_wording
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import KremyDefinitionError, get_function_spec
@@ -445,7 +445,7 @@ def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
     #* enforced's reason for a duration starts with its own verdict ("not a duration: ..."): kremy's sentence has said
     #* it, so only what follows is kept.
     from datetime import timedelta
-    from kremy._errors.values import _reason_after_verdict
+    from kremy._errors.value_problems import _reason_after_verdict
 
     def wait(*, every: timedelta = timedelta(hours = 1)) -> None: ...
 

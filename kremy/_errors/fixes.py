@@ -2,7 +2,7 @@
 A fix line: the edits a problem's fix makes to the words typed, made at once for every problem of a line, read again
 to be shown only if it reads clean, and quoted for the shell (a placeholder, `<name>`, left as the help writes it).
 """
-from .displays import RunContext
+from .error_displays import RunContext
 from .hidden_secrets import Placeholder, words_with_secrets_hidden
 from .._help import KEPT_SPACE
 from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, bracketed_parts, forms_of

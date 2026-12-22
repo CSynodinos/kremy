@@ -3,10 +3,10 @@ What kremy prints when something goes wrong: a wrong command line (`ErrorDisplay
 (`TracebackDisplay`, 1), the app's `Fail` (`FailDisplay`, 1), an app kremy refuses (`LibTracebackDisplay`, 1). All
 four write to stderr.
 
-`error_renderer` (`renderer`) picks the display by the kind of problem. Each display (`displays`) holds text already
-worded, as `HelpDisplay` does: tests assert on its fields, then on `render()`. A usage problem is worded in `usage`,
-its fix line made in `fixes`, a secret in either hidden by
-`hidden_secrets`; a value problem in `values`; a place in the code and the app's traceback in
+`error_renderer` (`choose_display`) picks the display by the kind of problem. Each display (`error_displays`) holds text
+already worded, as `HelpDisplay` does: tests assert on its fields, then on `render()`. A usage problem is worded in
+`usage_problems`, its fix line made in `fixes`, a secret in either hidden by
+`hidden_secrets`; a value problem in `value_problems`; a place in the code and the app's traceback in
 `tracebacks`. rich is imported only in `render()`.
 
 `Fail` and `UsageError` (`failures`) are what an app raises, so they load with the package, at start-up. Everything
@@ -18,7 +18,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .displays import (
+    from .error_displays import (
         ErrorDisplay,
         ErrorLine,
         FailDisplay,
@@ -29,9 +29,9 @@ if TYPE_CHECKING:
         changed_words,
         )
     from .hidden_secrets import Placeholder
-    from .renderer import error_renderer, traceback_display
-    from .usage import usage_problem_line
-    from .values import value_problem_line
+    from .choose_display import error_renderer, traceback_display
+    from .usage_problems import usage_problem_line
+    from .value_problems import value_problem_line
 
 
 __all__ = [
@@ -54,19 +54,19 @@ __all__ = [
 
 #* Which module each name above comes from, for `__getattr__`.
 _WHERE = {
-    "ErrorDisplay": "displays",
-    "ErrorLine": "displays",
-    "FailDisplay": "displays",
-    "KremyIssueDisplay": "displays",
-    "LibTracebackDisplay": "displays",
-    "RunContext": "displays",
-    "TracebackDisplay": "displays",
-    "changed_words": "displays",
+    "ErrorDisplay": "error_displays",
+    "ErrorLine": "error_displays",
+    "FailDisplay": "error_displays",
+    "KremyIssueDisplay": "error_displays",
+    "LibTracebackDisplay": "error_displays",
+    "RunContext": "error_displays",
+    "TracebackDisplay": "error_displays",
+    "changed_words": "error_displays",
     "Placeholder": "hidden_secrets",
-    "error_renderer": "renderer",
-    "traceback_display": "renderer",
-    "usage_problem_line": "usage",
-    "value_problem_line": "values",
+    "error_renderer": "choose_display",
+    "traceback_display": "choose_display",
+    "usage_problem_line": "usage_problems",
+    "value_problem_line": "value_problems",
     }
 
 

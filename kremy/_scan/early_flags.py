@@ -14,7 +14,7 @@ from .words import (
     switch_bundle,
     value_word_count,
     )
-from .meant import is_one_word, switches_then_value, unknown_flag_problem, would_guess
+from .unknown_flag import is_one_word, switches_then_value, unknown_flag_problem, would_guess
 from .tree import entries_at, glued_anywhere
 from .._spec import AppSpec, GroupSpec
 from typing import NamedTuple

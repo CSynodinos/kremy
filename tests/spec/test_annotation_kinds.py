@@ -1,6 +1,6 @@
 """
-`kremy._spec.kinds`, `names` and `docstrings`: what an annotation is to a command line (a switch, a list, a dict, a
-value), how a name is typed, a docstring's `Args:` section.
+`kremy._spec.annotation_kinds`, `names` and `docstrings`: what an annotation is to a command line (a switch, a list, a
+dict, a value), how a name is typed, a docstring's `Args:` section.
 """
 from enum import Enum
 from typing import Annotated, Literal, Optional
@@ -191,7 +191,7 @@ type _Jobs = Annotated[int, "how many"]
 
 
 def test_a_type_alias_reads_as_what_it_names() -> None:
-    from kremy._spec.kinds import reads_as_int
+    from kremy._spec.annotation_kinds import reads_as_int
 
     assert (reads_as_int(_Count), reads_as_int(_Jobs), reads_as_int(_Label)) == (True, True, False)
 
@@ -231,7 +231,7 @@ def test_the_kinds_read_from_text_are_enforced_s() -> None:
     from fractions import Fraction
     from pathlib import Path, PurePath
     from uuid import UUID
-    from kremy._spec.kinds import reads_from_text
+    from kremy._spec.annotation_kinds import reads_from_text
     kinds = (str, int, float, complex, bytes, Decimal, Fraction, UUID, PurePath, Path, date, datetime, time, timedelta)
     assert all(reads_from_text(kind) for kind in kinds)
     assert not any(reads_from_text(kind) for kind in (dict, object, type(None)))
@@ -243,7 +243,7 @@ def test_a_command_with_stdlib_kinds_reads_them_from_text() -> None:
     from fractions import Fraction
     from pathlib import Path
     from uuid import UUID
-    from kremy._spec.kinds import unreadable_type
+    from kremy._spec.annotation_kinds import unreadable_type
 
     class Day(date):
         pass

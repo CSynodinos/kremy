@@ -130,5 +130,5 @@ def _member_word(member: Enum) -> str:
             return value.decode("utf-8", errors = "backslashreplace")
         case _:
             #* A duration, a date, a path, a collection: the help's wording, whose module loads only for such an Enum.
-            from .._printing.wording import value_wording_maker
+            from .._printing.result_lines import value_wording_maker
             return value_wording_maker(member)

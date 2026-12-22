@@ -3,7 +3,7 @@ What is hidden: kept out of everything kremy shows or offers (the help, the usag
 typed. `hide` marks a group or a command, `hide_flags` the flags of what it decorates; the marks are read here when the
 app is built, and `word_is_displayed` is the one predicate every display and suggestion asks.
 """
-from .layers import REQUIRED, CommandSpec, Flag, GroupSpec, KremyDefinitionError, Positional
+from .model import REQUIRED, CommandSpec, Flag, GroupSpec, KremyDefinitionError, Positional
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Final, TypeVar

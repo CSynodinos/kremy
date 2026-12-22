@@ -14,7 +14,7 @@ from .words import (
     split_flag_word,
     switch_bundle,
     )
-from .meant import closest_name
+from .unknown_flag import closest_name
 from .._spec import (
     AppSpec,
     CommandSpec,

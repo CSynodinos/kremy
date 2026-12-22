@@ -426,7 +426,7 @@ def _expected(kind: object) -> str:
     if origin in (Union, UnionType):
         return " or ".join(dict.fromkeys(_expected(member) for member in args))
     if origin is Literal:
-        from .._help.wording import cut_choices                 # only for a value that is wrong
+        from .._help.type_wording import cut_choices                 # only for a value that is wrong
         values = [json.dumps(value, ensure_ascii = False, default = str) for value in args]
         return values[0] if len(values) == 1 else f"one of {cut_choices(values, join = ' | ')}"
     if origin in _LISTS:

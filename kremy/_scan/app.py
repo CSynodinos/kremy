@@ -15,9 +15,9 @@ from .words import (
     switch_bundle,
     typed_at,
     )
-from .meant import closest_name, switches_then_value
+from .unknown_flag import closest_name, switches_then_value
 from .command import read_command_words, read_known
-from .misplaced import read_past_misplaced
+from .early_flags import read_past_misplaced
 from .tree import broken_plugin, every_entry, glued_anywhere, help_path, owners_of, plugin_on_path
 from .._spec import (
     AppSpec,

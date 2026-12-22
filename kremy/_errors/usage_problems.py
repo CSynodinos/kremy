@@ -2,7 +2,7 @@
 A usage problem worded: its sentence by its kind (`--lod is not a flag of greet.py`), and its fix as a whole command
 line (`fixes`).
 """
-from .displays import ErrorLine, RunContext
+from .error_displays import ErrorLine, RunContext
 from .fixes import (
     Edit,
     Fix,

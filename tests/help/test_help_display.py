@@ -1,6 +1,6 @@
 """
-`kremy._help.display`: the help as drawn: colours off at a fixed width, the usage line's two forms, the width with no
-terminal, an example's Python coloured, the boxes on a terminal.
+`kremy._help.help_display`: the help as drawn: colours off at a fixed width, the usage line's two forms, the width with
+no terminal, an example's Python coloured, the boxes on a terminal.
 """
 from datetime import timedelta
 from pathlib import Path

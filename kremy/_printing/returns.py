@@ -1,7 +1,7 @@
 """
 Whether what a command returns can be printed, read from its return annotation when `Main` builds: a value whose
 text would be its repr (`-> dict[str, int]`, a class with no `__str__` of its own), or a collection holding
-collections (`-> list[list[str]]`), is refused there, with the fix. What is printed, and how, is `wording`'s.
+collections (`-> list[list[str]]`), is refused there, with the fix. What is printed, and how, is `result_lines`'s.
 
 Light on purpose: every app is checked when it builds, and the wording (its `dispatch` versions) loads only when a
 result that isn't text is printed.
@@ -141,7 +141,7 @@ def _evaluate_return_annotation(annotation: object, *, item: bool = False) -> Li
 def print_result(result: object, target: Callable[..., object]) -> None:
     """
     Print what a command returned: nothing for `None`, a `str` as it is, a result with a `__kremy_print__` as it prints
-    itself, anything else by `wording`'s rules, a line at a time (a generator's as it yields).
+    itself, anything else by `result_lines`'s rules, a line at a time (a generator's as it yields).
 
     Raises:
         KremyDefinitionError: A result whose text would be its repr, or a collection holding a collection.
@@ -154,7 +154,7 @@ def print_result(result: object, target: Callable[..., object]) -> None:
     if (print_itself := getattr(type(result), "__kremy_print__", None)) is not None:
         print_itself(result)                            # a result that draws itself (`kremy.display.TableOut`)
         return
-    from .wording import printed_lines
+    from .result_lines import printed_lines
 
     #* Lines made as they are printed are seen as they come, in a pipe too; a collection's are there already, and a
     #* flush for each would only slow it.

@@ -2,7 +2,7 @@
 A refusal met while the app's own module is imported (`flag(short = "vv")`, `@hide` above a property, a class keyword
 kremy doesn't take): no `run` is there yet to show it, so it is given its place and shown by `sys.excepthook`.
 """
-from .renderer import show_uncaught_refusals
+from .choose_display import show_uncaught_refusals
 from .._spec import KremyDefinitionError
 import inspect
 import sys

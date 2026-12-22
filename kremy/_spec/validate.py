@@ -2,7 +2,7 @@
 The rules a parameter must pass to be typed on a command line (`ParameterValidationPipeline`, run by
 `check_parameter`): the first it breaks refuses the app, with the fix.
 """
-from .layers import KremyDefinitionError
+from .model import KremyDefinitionError
 from .names import annotation_name, flag_form
 from .annotations import (
     classes_in,
@@ -13,7 +13,7 @@ from .annotations import (
     union_members,
     unwrapped,
     )
-from .kinds import (
+from .annotation_kinds import (
     bracketed,
     dict_types,
     fixed_tuple,

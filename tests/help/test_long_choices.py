@@ -12,7 +12,7 @@ from kremy import BaseApp, CommandGroup, Main, flag
 from kremy.plugins import PluginCommand
 from kremy.testing import Runner, plain_text, plugin_runner
 from kremy._help import choice_values, type_wording
-from kremy._help.wording import cut_choices, fit_choices, fit_words
+from kremy._help.type_wording import cut_choices, fit_choices, fit_words
 from kremy._scan import closest_values
 
 

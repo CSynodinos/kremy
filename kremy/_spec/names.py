@@ -3,7 +3,7 @@ Names as they are typed and as messages say them: a flag's form (`--dry-run`, `-
 a flag (no two typed alike), an annotation, a function or an object as a refusal names it, a list of names.
 """
 from .annotations import is_secret
-from .layers import Flag, KremyDefinitionError, Positional
+from .model import Flag, KremyDefinitionError, Positional
 from typing import cast, get_origin
 from collections.abc import Callable, Iterable
 

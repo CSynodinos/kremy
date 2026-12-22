@@ -19,7 +19,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
 from kremy._printing.returns import check_return
-from kremy._printing.wording import printed_lines
+from kremy._printing.result_lines import printed_lines
 from cases.app_cases import app_with
 
 

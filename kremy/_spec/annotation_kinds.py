@@ -14,7 +14,7 @@ from .annotations import (
     unwrapped,
     without_alias,
     )
-from .layers import UNANNOTATED, FlagKind
+from .model import UNANNOTATED, FlagKind
 from typing import Annotated, Any, Final, Literal, NamedTuple, Union, cast, get_args, get_origin
 from types import UnionType, get_original_bases
 from enum import Enum

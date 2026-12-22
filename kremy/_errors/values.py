@@ -9,10 +9,13 @@ from .hidden_secrets import value_typed_shown
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
 from .._spec import Positional, bracketed, dict_types, listed, without_trailing_underscore
-from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, named_aliases, type_wording
+from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, cut_choices, named_aliases, type_wording
 from .._scan import closest_values
 from dataclasses import replace
-from typing import Annotated, Any, Final, get_args, get_origin
+from enum import EnumType
+from types import UnionType
+from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, get_args, get_origin
+import re
 
 
 __all__ = [
@@ -53,19 +56,19 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
         #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
         annotation = shape.items[min(problem.item, len(shape.items) - 1) if shape.fixed else 0]
     aliases = named_aliases(spec)
-    wording = type_wording(annotation, aliases = aliases)
+    expected = _expected(annotation, type_wording(annotation, aliases = aliases))
     match problem.kind:
         case "type":
-            sentence = f"{head}: {typed} is not {_as_a(wording)}"
+            sentence = f"{head}: {typed} is not {expected}"
             if (reason := _refusal_of(annotation, problem.text)) is not None:
                 sentence = f"{sentence}: {reason}"          # a checked path's own reason (`it is a folder`)
             elif meant := _meant_values(annotation, problem.text):
                 sentence = f"{sentence}: did you mean {meant}?"
         case "invalid" if problem.reason.startswith("failed check ") and _has_words(annotation):
             #* A check's own source (`failed check x > 0`) is no reason for a user: the type's wording says it.
-            sentence = f"{head}: {typed} is not {_as_a(wording)}"
+            sentence = f"{head}: {typed} is not {expected}"
         case "invalid":
-            beginning = f"{head}: {typed} is not {_as_a(wording)}: "
+            beginning = f"{head}: {typed} is not {expected}: "
             sentence = f"{beginning}{_reason_after_verdict(problem.reason)}"
             marks = _marks_of(annotation, problem.text, len(beginning))
         case "missing":
@@ -176,6 +179,33 @@ def _reason_after_verdict(reason: str) -> str:
     return reason
 
 
+def _expected(annotation: object, wording: str) -> str:
+    """
+    What a value should have been, as the end of `... is not ...`: a choice's values alone, whatever name it has
+    (`one of red | blue`, `auto` when there is one), a type worded by itself, or any other as `_as_a` says it.
+    """
+    if _has_words(annotation) or not _is_a_choice(annotation):
+        return _as_a(wording)
+    values = choice_values(annotation)
+    return values[0] if len(values) == 1 else f"one of {cut_choices(values, join = ' | ')}"
+
+
+def _is_a_choice(annotation: object) -> bool:
+    """Whether every value an annotation takes is one of a choice's (`Literal["auto"] | int` isn't)."""
+    if isinstance(annotation, TypeAliasType):
+        return _is_a_choice(annotation.__value__)
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is Annotated or origin in (list, set, frozenset, tuple):
+        return _is_a_choice(arguments[0])
+    if origin in (Union, UnionType):
+        return all(_is_a_choice(member) for member in arguments if member is not type(None))
+    return origin is Literal or isinstance(annotation, EnumType)
+
+
+#* Said "a" though it starts with a vowel: U as "you" (`UUID`, `URL`, `User`), one, eu.
+_SAID_WITH_A: Final = re.compile(r"U[A-Z]|[Uu](?:ser|se|uid|rl|ri|ni(?!n)|til)|[Oo]ne|[Ee]u")
+
+
 def _as_a(wording: str) -> str:
     """
     A type's wording as the end of `... is not ...`: `one of casual | formal` for a choice, as it is where it has its
@@ -185,7 +215,8 @@ def _as_a(wording: str) -> str:
         return f"one of {wording}"
     if wording.startswith(("a ", "an ", "text ", "text,")) or wording in ("text", "secret text"):
         return wording
-    return f"{'an' if wording[:1].lower() in 'aeiou' else 'a'} {wording}"
+    an = wording[:1].lower() in "aeiou" and _SAID_WITH_A.match(wording) is None
+    return f"{'an' if an else 'a'} {wording}"
 
 
 def _items(count: int) -> str:

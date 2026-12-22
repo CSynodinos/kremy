@@ -7,7 +7,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum, IntFlag, auto
 from itertools import combinations, permutations
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 import random
 
 import pytest
@@ -86,7 +87,8 @@ def test_ordinal(index: int, words: str) -> None:
     ("wording", "said"),
     [("int", "an int"), ("number", "a number"), ("text", "text"), ("secret text", "secret text"),
      ("a port (1-65535)", "a port (1-65535)"), ("eu | us", "one of eu | us"), ("Email[text]", "an Email[text]"),
-     ("PositiveInt[int]", "a PositiveInt[int]")],
+     ("PositiveInt[int]", "a PositiveInt[int]"), ("UUID", "a UUID"), ("URL[text]", "a URL[text]"), ("User", "a User"),
+     ("Universe", "a Universe"), ("Uninstaller", "an Uninstaller"), ("Uncle", "an Uncle"), ("UPath", "a UPath")],
     )
 def test_a_type_as_the_end_of_a_sentence(wording: str, said: str) -> None:
     assert _as_a(wording) == said
@@ -394,3 +396,22 @@ def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
         ),)
     assert _reason_after_verdict("not a duration") == "not a duration"                  # nothing after it: kept
     assert _reason_after_verdict("must be between 1 and 65535") == "must be between 1 and 65535"
+
+
+Colour = Annotated[Literal["red", "blue"], lambda colour: colour != "blue"]
+type Shade = Literal["dark", "light"]
+
+
+@pytest.mark.parametrize(("annotation", "expected"), [
+    (Literal["auto"], "auto"),
+    (Literal["auto"] | None, "auto"),
+    (Colour, "one of red | blue"),
+    (Shade, "one of dark | light"),
+    (Literal["auto"] | int, "one of auto | int"),
+    (UUID, "a UUID"),
+    ])
+def test_a_choice_is_named_by_its_values_alone(annotation: object, expected: str) -> None:
+    def pick(value: str) -> None: ...
+
+    pick.__annotations__["value"] = annotation
+    assert value_lines(pick, ["x"]) == [f'<value>: "x" is not {expected}']

@@ -14,6 +14,9 @@ CALLS: list[tuple[str, dict[str, object]]] = []
 #* Every secret a fuzz test types holds this: it must never be found in what a run writes.
 SECRET_MARK = "S3CR3T"
 
+#* A secret by a name of the app's own: hidden as one annotated `SecretStr` is.
+type Password = SecretStr
+
 
 def tool(
     target: str,
@@ -24,8 +27,8 @@ def tool(
     tags: list[str] = [],
     ratio: float = 0.5,
     verbose: bool = False,
-    key: Annotated[SecretStr, flag(short = "k")] = SecretStr("none"),
-    vault: dict[str, SecretStr] = {},
+    key: Annotated[Password, flag(short = "k")] = SecretStr("none"),
+    vault: dict[str, Password] = {},
     n: int = 0,
     q: bool = False,
     ) -> None:
@@ -96,7 +99,7 @@ class Canary(CommandGroup):
 class Deploy(CommandGroup, groups = [Canary]):
     """Deployments."""
     dry_run: bool = flag(default = False, doc = "Only say what would be done.")
-    signing_key: SecretStr = flag(default = SecretStr("none"), doc = "The key to sign with.")
+    signing_key: SecretStr = flag(default = SecretStr("none"), doc = "The key to sign with.", short = "k")
 
     def run(self, target: str, replicas: int = 1) -> None:
         """
@@ -130,7 +133,7 @@ class Deploy(CommandGroup, groups = [Canary]):
         CALLS.append(("deploy scale", {"sizes": sizes, "pair": pair}))
         return
 
-    def unlock(self, password: SecretStr, *, tries: int = 1) -> None:
+    def unlock(self, password: Password, *, tries: int = 1) -> None:
         """
         Unlock with a password.
 

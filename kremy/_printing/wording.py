@@ -41,7 +41,8 @@ def value_wording_maker(value: object) -> str:
 
 @value_wording_maker.register
 def _(value: str) -> str:
-    return str.__str__(value)
+    #* A secret is never shown, wherever it sits (a list's item, a dict's value) and whatever the annotation says.
+    return "" if isinstance(value, SecretStr) else str.__str__(value)
 
 @value_wording_maker.register
 def _(value: int) -> str:
@@ -81,14 +82,12 @@ def _(value: Path) -> str:
 @value_wording_maker.register
 def _(value: list[object] | tuple[object, ...] | set[object] | frozenset[object]) -> str:
     items = sorted(value, key = str) if isinstance(value, (set, frozenset)) else list(value)
-    return ", ".join(word for item in items if (word := "" if isinstance(item, SecretStr) else value_wording_maker(item)))
+    return ", ".join(word for item in items if (word := value_wording_maker(item)))
 
 @value_wording_maker.register
 def _(value: dict[object, object]) -> str:
     #* A dict flag's default, as it is typed: A=1, B=2 (a secret's value is never shown).
-    return ", ".join(
-        f"{key}={'' if isinstance(item, SecretStr) else value_wording_maker(item)}" for key, item in value.items()
-        )
+    return ", ".join(f"{key}={value_wording_maker(item)}" for key, item in value.items())
 
 
 def duration_wording(duration: timedelta) -> str:

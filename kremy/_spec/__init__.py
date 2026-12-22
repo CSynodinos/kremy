@@ -46,6 +46,7 @@ from .hiding import (
     with_hidden_flags,
     word_is_displayed,
     )
+from .annotations import is_secret, is_transform, is_type_model
 from .kinds import (
     Bracketed,
     bracketed,
@@ -53,8 +54,6 @@ from .kinds import (
     bracketed_parts,
     dict_types,
     flag_kind,
-    is_transform,
-    is_type_model,
     is_one_of,
     reads_as_int,
     transform_input,
@@ -116,6 +115,7 @@ __all__ = [
     "hide_and_hide_flags_conflict_check",
     "indent_of",
     "is_hidden",
+    "is_secret",
     "is_transform",
     "is_type_model",
     "listed",

@@ -33,8 +33,10 @@ SHOP_WORDS = [
     ]
 SHOP_SECRETS = SecretSpots(
     flags = ("--token", "--signing-key"),
+    short = "k",
+    switches = "l",
     positional_after = ("deploy", "unlock"),
-    valued = ("--region", "--token", "--signing-key", "--percent", "--tries"),
+    valued = ("--region", "--token", "--signing-key", "-k", "--percent", "--tries"),
     unvalued = ("--loud", "-l", "--dry-run"),
     )
 #* Lines that reach `deploy unlock`, its password among flags (the app's before the path or after it, the group's and
@@ -67,7 +69,7 @@ def test_any_line_of_a_function_app(argv: list[str]) -> None:
 
 
 @pytest.mark.fuzz
-@given(argv = argv_near(SHOP_WORDS, letters = "l", secret_forms = ["--token", "--signing-key"]))
+@given(argv = argv_near(SHOP_WORDS, letters = "lk", secret_forms = ["--token", "--signing-key", "-k"]))
 @example(argv = ["--token", "S3CR3T", "deploy", "rn"])
 @example(argv = ["deploy", "run", "--token=S3CR3T", "--regin", "us"])
 @example(argv = ["deploy", "canary"])
@@ -75,6 +77,9 @@ def test_any_line_of_a_function_app(argv: list[str]) -> None:
 @example(argv = ["dploy", "unlock", "S3CR3T"])
 @example(argv = ["deploy", "unlck", "S3CR3T", "--tris", "2"])
 @example(argv = ["dploy", "run", "x", "--signing-key", "S3CR3T"])
+@example(argv = ["status", "-kS3CR3T"])                                      # glued to another command's secret flag
+@example(argv = ["-kS3CR3T", "deploy", "run", "x"])
+@example(argv = ["status", "-lkS3CR3T"])
 @example(argv = ["SAS", "--token", "status"])                               # the secret's text is a command's too
 @example(argv = ["--", "--token", "S3CR3T"])                                # after --, no flag: no secret
 @example(argv = ["deploy", "scale", "1,,2", "--pair", "3,x", "--loud"])

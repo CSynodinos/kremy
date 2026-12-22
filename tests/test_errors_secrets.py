@@ -4,11 +4,13 @@ typed in (a flag's own word, after `=`, glued to a short form, a bundle's last l
 does a problem's sentence that quotes the word. The rest of the line is written as it would be.
 """
 from collections.abc import Callable
+from typing import Annotated, Any, NewType, TypedDict
 import sys
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, Main, flag
+from enforced import Check
+from kremy import BaseApp, CommandGroup, JsonIn, Main, TextTransform, flag
 from kremy.models import SecretStr
 from kremy.testing import Runner
 
@@ -401,3 +403,192 @@ def test_a_secret_positional_s_name_misspelled_hides_its_word_typed_by_place() -
         "usage: app <key: secret> [--times <int>]\n"
         "see: app --help\n"
         )
+
+
+type Token = SecretStr
+type Short = Annotated[SecretStr, Check(lambda text: len(text) < 3)]
+type Several[T] = list[T]
+Password = NewType("Password", SecretStr)
+
+
+class Parsed(TextTransform[SecretStr]):
+    """A secret made from the word typed, whose reasons quote it."""
+    @classmethod
+    def transform(cls, raw: str) -> SecretStr:
+        if raw.startswith("hunter"):
+            raise ValueError(f"{raw[:7]} is too well known")
+        if raw != "sesame":
+            raise ValueError("it needs an upper case letter")
+        return SecretStr(raw)
+
+
+class Worded(Parsed):
+    """The same, with its wording."""
+    words = ("token", "an API token")
+
+
+class Login(TypedDict):
+    password: SecretStr
+
+
+def _taking(annotation: Any) -> Callable[..., None]:
+    """A command with one flag, `--token`, of a type, and `--times`."""
+    def go(*, token, times: int = 1) -> None: ...
+
+    go.__annotations__["token"] = annotation
+    return go
+
+
+@pytest.mark.parametrize("annotation", [
+    Token, Short, Password, Parsed, Worded, Token | None, list[Token], Several[SecretStr], tuple[Password, ...],
+    JsonIn[Login], JsonIn[dict[str, Token]],
+    ], ids = str)
+@pytest.mark.parametrize("argv", [
+    ["--token", "hunter2", "--tims", "2"], ["--token=hunter2", "--tims", "2"], ["--tokn", "hunter2"],
+    ["--token", "hunter2", "--times", "x"], ["--token", '{"password": "hunter2"}'],
+    ])
+def test_a_secret_is_hidden_whatever_names_its_type(annotation: Any, argv: list[str]) -> None:
+    result = Runner(Main(_taking(annotation)), program = "app").invoke(argv)
+    assert "hunter2" not in result.output
+    if "--tims" in argv:
+        typed = " ".join(argv).replace("hunter2", "<secret>").replace("--tims", "--times")
+        assert result.stderr.splitlines()[:2] == ["error: --tims is not a flag of app", f"write: app {typed}"]
+
+
+def test_a_dict_of_named_secrets_is_hidden() -> None:
+    result = Runner(Main(_taking(dict[str, Token])), program = "app").invoke("--token hunter2")
+    assert (result.exit_code, result.stderr) == (2, (
+        'error: --token needs KEY=VALUE: "<secret>" has no =\n'
+        "write: app --token <KEY=secret>\n"
+        "usage: app --token <KEY=secret>... [--times <int>]\n"
+        "see: app --help\n"
+        ))
+
+
+def test_a_list_in_brackets_of_named_secrets_is_hidden() -> None:
+    def store(tokens: list[Token]) -> None: ...
+
+    assert _stderr(store, ["hunter2"]) == (
+        "error: <tokens>: the value typed is not a list: write it in brackets, items\n"
+        "split by commas\n"
+        "usage: app <tokens: [secret,...]>\n"
+        "see: app --help\n"
+        )
+
+
+@pytest.mark.parametrize(("annotation", "typed", "problem"), [
+    (Parsed, "hunter2", "the value typed is not secret text: the reason is left out, as it quotes what was typed"),
+    (Parsed, "hunter22", "the value typed is not secret text: the reason is left out, as it quotes what was typed"),
+    (Parsed, "swordfish", "the value typed is not secret text: it needs an upper case letter"),
+    (Worded, "swordfish", "the value typed is not an API token: it needs an upper case letter"),
+    (JsonIn[Login], '{"password": "hunter2"}',
+     "the value typed is not a JSON text: the reason is left out, as it quotes what was typed"),
+    ], ids = str)
+def test_a_reason_that_quotes_a_secret_is_left_out(annotation: Any, typed: str, problem: str) -> None:
+    #* An app's own `transform` writes its reason from what it was given: one that holds none of it is still told.
+    result = Runner(Main(_taking(annotation)), program = "app").invoke(["--token", typed], width = 200)
+    assert result.stderr.splitlines()[0] == f"error: --token: {problem}"
+
+
+@pytest.mark.parametrize(("annotation", "default", "usage", "row"), [
+    (SecretStr, SecretStr("s3cret"), "[--flag <secret>]", "secret text"),
+    (Token, SecretStr("s3cret"), "[--flag <secret>]", "secret text"),
+    (SecretStr, "s3cret", "[--flag <secret>]", "secret text"),  # written as text: the annotation makes it one
+    (Parsed, Parsed("sesame"), "[--flag <secret>]", "secret text"),
+    (SecretStr | None, SecretStr("s3cret"), "[--flag <secret>]", "secret text"),
+    (list[SecretStr], [SecretStr("s3cret")], "[--flag <secret>]...", "repeatable secret text"),
+    (set[Token], {SecretStr("s3cret")}, "[--flag <secret>]...", "repeatable secret text"),
+    (tuple[SecretStr, ...], (SecretStr("s3cret"),), "[--flag <secret>]...", "repeatable secret text"),
+    (dict[str, SecretStr], {"k": SecretStr("s3cret")}, "[--flag <KEY=secret>]...", "repeatable KEY=secret text"),
+    #* The annotation says nothing of a secret: the value is one.
+    (str, SecretStr("s3cret"), "[--flag <text>]", "text"),
+    (Any, SecretStr("s3cret"), "[--flag <text>]", "text"),
+    (list[str], [SecretStr("s3cret")], "[--flag <text>]...", "repeatable text"),
+    (set[str], {SecretStr("s3cret")}, "[--flag <text>]...", "repeatable text"),
+    (tuple[str, ...], (SecretStr("s3cret"),), "[--flag <text>]...", "repeatable text"),
+    (dict[str, str], {"k": SecretStr("s3cret")}, "[--flag <KEY=VALUE>]...", "repeatable KEY=VALUE  (default: k=)"),
+    ], ids = str)
+@pytest.mark.parametrize("ask", ["--help", "--help-all"])
+def test_a_flag_s_secret_default_is_never_in_the_help(
+    ask: str,
+    annotation: Any,
+    default: Any,
+    usage: str,
+    row: str,
+    ) -> None:
+    def go(*, flag = default) -> None: ...
+
+    go.__annotations__["flag"] = annotation
+    result = Runner(Main(go), program = "app").invoke(ask)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, f"usage: app {usage}\n\nFlags\n  --flag  {row}\n", "")
+
+
+@pytest.mark.parametrize(("annotation", "default", "wording"), [
+    (SecretStr, SecretStr("s3cret"), "secret"),
+    (str, SecretStr("s3cret"), "text"),
+    (list[SecretStr], [SecretStr("s3cret")], "[secret,...]"),
+    (list[SecretStr], ["s3cret"], "[secret,...]"),              # written as text: the annotation makes it one
+    (list[Token], [SecretStr("s3cret")], "[secret,...]"),
+    (tuple[str, Token], ("s3cret", SecretStr("s3cret")), "[text,secret]"),
+    (list[str], [SecretStr("s3cret")], "[text,...]"),
+    (list[str], ["s3cret", SecretStr("s3cret")], "[text,...]"),
+    ], ids = str)
+@pytest.mark.parametrize("ask", ["--help", "--help-all"])
+def test_a_positional_s_secret_default_is_never_in_the_help(ask: str, annotation: Any, default: Any, wording: str) -> None:
+    def go(place = default) -> None: ...
+
+    go.__annotations__["place"] = annotation
+    result = Runner(Main(go), program = "app").invoke(ask)
+    row = "secret text" if wording == "secret" else wording
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        0, f"usage: app [<place: {wording}>]\n\nArguments\n  <place>, --place  {row}\n", "",
+        )
+
+
+class First(CommandGroup):
+    """The first."""
+
+    def a(self) -> None:
+        """No secret here."""
+
+
+class Second(CommandGroup):
+    """The second."""
+
+    def b(self, *, key: Annotated[SecretStr, flag(short = "k")] = SecretStr("unset")) -> None:
+        """A secret, by a flag no other command has."""
+
+
+class Two(BaseApp, groups = [First, Second]):
+    """Two groups."""
+
+
+@pytest.mark.parametrize(("argv", "expected"), [
+    (["-ks3cret", "second", "b"], (
+        "error: -k<secret> is not a flag of app\n"
+        "usage: app <command>\n"
+        "see: app --help\n"
+        )),
+    (["first", "a", "-ks3cret"], (
+        'error: -k<secret> is not a flag of "app first a"\n'
+        "usage: app first a\n"
+        "see: app first a --help\n"
+        )),
+    (["first", "a", "-k", "s3cret"], (
+        'error: -k is a flag of "app second b", not of "app first a"\n'
+        "usage: app first a\n"
+        "see: app first a --help\n"
+        )),
+    (["first", "a", "--key=s3cret"], (
+        'error: --key is a flag of "app second b", not of "app first a"\n'
+        "usage: app first a\n"
+        "see: app first a --help\n"
+        )),
+    (["first", "a", "--key", "s3cret"], (
+        'error: --key is a flag of "app second b", not of "app first a"\n'
+        "usage: app first a\n"
+        "see: app first a --help\n"
+        )),
+    ])
+def test_a_secret_typed_for_another_command_s_flag_is_hidden(argv: list[str], expected: str) -> None:
+    assert _stderr(Two, argv) == expected

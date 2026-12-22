@@ -20,23 +20,14 @@ from .._spec import (
     bracketed_annotation,
     bracketed_parts,
     function_label,
+    is_secret,
     without_trailing_underscore,
     )
-from typing import (
-    Annotated,
-    Any,
-    NotRequired,
-    TypedDict,
-    Union,
-    cast,
-    get_args,
-    get_origin,
-    )
+from typing import Any, Final, NotRequired, TypedDict, cast
 from dataclasses import dataclass, replace
-from types import UnionType
 from enforced import InvalidDataError, with_options
-from enforced.data_types import SecretStr
 import inspect
+import re
 
 
 #* Enforced lib configuration that parses text and checks collections' items deeply.
@@ -474,8 +465,11 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
     flag_format = _determine_flag_format(parameter, scanned, place) if by_name else f"<{without_trailing_underscore(name)}>"
     typed = problem.get("input")
     #* A secret is never echoed back, whatever was wrong with it.
-    text = typed if isinstance(typed, str) and not is_secret(parameter.annotation) else None
+    secret = is_secret(parameter.annotation)
+    text = typed if isinstance(typed, str) and not secret else None
     context = problem.get("ctx") or {}
+    #* enforced's own reason where it has one (an invalid value: "must be between 1 and 65535"), else its message.
+    reason = str(context.get("reason") or problem.get("msg", ""))
     return ValueProblem(
         name = name,
         typed_as = flag_format,
@@ -483,10 +477,25 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
         kind = str(problem.get("type", "")),
         text = text,
         expected = str(context.get("expected", "")),
-        #* enforced's own reason where it has one (an invalid value: "must be between 1 and 65535"), else its message.
-        reason = str(context.get("reason") or problem.get("msg", "")),
+        reason = _SECRET_REASON if secret and _quotes(reason, str(typed)) else reason,
         key = key,
         )
+
+
+#* What stands for a reason that holds part of a secret: an app's own `transform` may quote what it was given.
+_SECRET_REASON: Final = "the reason is left out, as it quotes what was typed"
+
+
+def _quotes(reason: str, typed: str) -> bool:
+    """
+    Whether a reason holds what was typed or a part of it, whatever its case: a word of it (`found text ("hunter2")`),
+    or a piece of one of four letters or more (`hunt... is too well known`).
+    """
+    reason, typed = reason.lower(), typed.lower()
+    if typed and typed in reason:
+        return True
+    typed_words = set(re.findall(r"\w\w+", typed))
+    return any(word in typed_words or (len(word) > 3 and word in typed) for word in re.findall(r"\w\w+", reason))
 
 
 def _own_flags(spec: CommandSpec) -> tuple[Flag, ...]:
@@ -497,14 +506,3 @@ def _own_flags(spec: CommandSpec) -> tuple[Flag, ...]:
 def _parameter_order(spec: CommandSpec) -> dict[str, int]:
     """Each parameter's place: the positionals first, then the flags (keyword-only always come after)."""
     return {parameter.name: index for index, parameter in enumerate((*spec.positionals, *spec.flags))}
-
-
-def is_secret(annotation: object) -> bool:
-    """Whether an annotation is, or holds, a `SecretStr` (inside `Annotated`, a union, or a collection's items)."""
-    if annotation is SecretStr or (isinstance(annotation, type) and issubclass(annotation, SecretStr)):
-        return True
-    if get_origin(annotation) is Annotated:
-        return is_secret(get_args(annotation)[0])
-    if get_origin(annotation) in (Union, UnionType) or get_args(annotation):
-        return any(is_secret(member) for member in get_args(annotation))
-    return False

@@ -287,6 +287,13 @@ def test_a_secret_value_is_never_shown() -> None:
     result = Runner(Main(tagged)).invoke("--tokens a=1 --tokens b=2")
     assert (result.exit_code, result.stdout) == (0, "a,b\n")
     assert Runner(Main(tagged)).invoke("--tokens a=1").stdout == "a\n"
+    result = Runner(Main(tagged), program = "app").invoke("--tokens s3cret")
+    assert (result.exit_code, result.stderr) == (2, (
+        'error: --tokens needs KEY=VALUE: "<secret>" has no =\n'
+        "write: app --tokens <KEY=secret>\n"
+        "usage: app [--tokens <KEY=secret>]...\n"
+        "see: app --help\n"
+        ))
 
 
 def test_a_value_problem_with_another_flag_s_problem() -> None:

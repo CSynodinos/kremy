@@ -163,19 +163,19 @@ def bracketed_default(annotation: object, default: object) -> str:
     """
     if not isinstance(default, (list, tuple, set, frozenset)):
         return default_wording(annotation, default)
-    if is_secret(annotation):
+    items = list(cast("Iterable[object]", default))
+    if is_secret(annotation) or any(isinstance(item, SecretStr) for item in items):
         return ""
-    items = cast("Iterable[object]", default)
     shown = [value_wording_maker(item) for item in items]
     return f"[{','.join(sorted(shown) if isinstance(default, (set, frozenset)) else shown)}]"
 
 
 def _class_wording(cls: type, *, short: bool, inner_wording: Callable[[object], str]) -> str:
-    """A class the table doesn't word: a secret, a `TypeModel` or a `Transform` by what is typed."""
-    if is_secret(cls):
-        return _TYPE_WORDS[SecretStr][0 if short else 1]
+    """A class the table doesn't word: by its own words, a secret, a `TypeModel` or a `Transform` by what is typed."""
     if (words := words_of(cls)) is not None:
         return words[0 if short else 1]                         # its own wording (`Worded`)
+    if is_secret(cls):
+        return _TYPE_WORDS[SecretStr][0 if short else 1]
     if is_type_model(cls):
         base = typemodel_base(cls)
         return f"{cls.__name__}[{inner_wording(base)}]" if base is not None else cls.__name__
@@ -333,6 +333,4 @@ def default_wording(annotation: object, default: object) -> str:
     A default as the user would type it (`5m`, never `timedelta(seconds=300)`), or empty when there is nothing to
     show (no default, `None`, a secret).
     """
-    if is_secret(annotation) or isinstance(default, SecretStr):
-        return ""
-    return value_wording_maker(default)
+    return "" if is_secret(annotation) else value_wording_maker(default)

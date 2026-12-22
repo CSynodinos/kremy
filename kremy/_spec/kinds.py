@@ -2,12 +2,13 @@
 What an annotation is to a command line: a switch, a list or a dict flag, a value, a positional typed in brackets
 (`bracketed`); whether text is read as it (`unreadable_type`), and what is typed for a `TypeModel` or a `Transform`.
 """
+from .annotations import is_transform, is_type_model
 from .layers import UNANNOTATED, FlagKind
 from typing import Annotated, Any, Final, Literal, NamedTuple, TypeAliasType, Union, cast, get_args, get_origin
 from types import UnionType, get_original_bases
 from enum import Enum
 from collections.abc import Iterable, Mapping
-from enforced import Transform, TypeModel
+from enforced import Transform
 import inspect
 
 
@@ -24,8 +25,6 @@ __all__ = [
     "is_mapping",
     "is_plain_switch",
     "is_repeated",
-    "is_transform",
-    "is_type_model",
     "is_one_of",
     "reads_from_text",
     "reads_as_int",
@@ -34,20 +33,6 @@ __all__ = [
     "typemodel_base",
     "unreadable_type",
     ]
-
-
-#* TypeModel as a class to test against: enforced types the name as the model's type variable.
-_TYPE_MODEL: Final = cast(type, TypeModel)
-
-
-def is_type_model(cls: type) -> bool:
-    """Whether a class is a `TypeModel` (`Email`, `Port`, an app's own)."""
-    return issubclass(cls, _TYPE_MODEL)
-
-
-def is_transform(cls: type) -> bool:
-    """Whether a class is a `Transform`."""
-    return issubclass(cls, Transform)
 
 
 def typemodel_base(model: type) -> type | None:

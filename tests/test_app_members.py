@@ -253,7 +253,7 @@ def test_a_member_named_like_a_builtin_its_annotations_don_t_use_builds(capsys: 
 
 
 @pytest.mark.skipif(sys.version_info < (3, 14), reason = "annotations are evaluated when the class is made before 3.14")
-def test_another_type_error_in_an_annotation_is_left_as_it_is() -> None:
+def test_another_type_error_in_an_annotation_is_refused_by_its_command() -> None:
     class Shop(BaseApp):
         def open(self) -> str:
             return "open"
@@ -261,8 +261,10 @@ def test_another_type_error_in_an_annotation_is_left_as_it_is() -> None:
         def stock(self, *, count: "int" | None = None) -> str:     # pyright: ignore[reportGeneralTypeIssues]
             return "stock"
 
-    with pytest.raises(TypeError, match = "unsupported operand"):
-        Main(Shop)
+    assert refused(Shop) == (
+        "Shop.stock: an annotation can't be read: TypeError: unsupported operand type(s) for |: 'str' and 'NoneType'. "
+        "Write a type there"
+        )
 
 
 @pytest.mark.skipif(sys.version_info < (3, 14), reason = "annotations are evaluated when made before 3.14")

@@ -9,7 +9,9 @@ from .._spec import (
     Flag,
     KremyDefinitionError,
     LayerSpec,
+    annotation_name,
     arg_docs_from_docstring,
+    as_written,
     check_parameter,
     check_typed_once,
     flag_form,
@@ -17,12 +19,14 @@ from .._spec import (
     hide_and_hide_flags_conflict_check,
     hidden_flag_names,
     is_hidden,
+    markers_in,
+    resolved_hints,
     with_hidden_flags,
     )
 from collections.abc import Callable
-from dataclasses import Field, MISSING, fields
+from dataclasses import Field, InitVar, MISSING, fields
 from types import FunctionType
-from typing import Any, NamedTuple, get_type_hints
+from typing import Annotated, Any, Final, NamedTuple, cast, get_args, get_origin, get_type_hints
 import inspect
 
 
@@ -32,13 +36,18 @@ __all__ = [
     "class_layer",
     "flag_fields",
     "FlagField",
+    "RESERVED_NAME",
     ]
+
+
+#* The refusal of the one name kremy keeps on every object it makes, whatever it is used for.
+RESERVED_NAME: Final = "{0}.kremy: kremy is the library's (self.kremy.root is the app); rename it"
 
 
 class FlagField(NamedTuple):
     """
-    One flag of a class, as every kind of flag set gives it (a dataclass, a `@flags` class; a dataclass parameter and
-    a pydantic model later): what `class_layer` reads, whatever the set is made of.
+    One flag of a class, as every kind of flag set gives it (a dataclass, a `@flags` class): what `class_layer`
+    reads, whatever the set is made of.
 
     Args:
         name (str): The attribute's name.
@@ -71,10 +80,13 @@ def flag_fields(cls: type, hints: dict[str, Any]) -> tuple[FlagField, ...]:
         if private:
             #* The app's own state: never on the command line, and its factory never run before the object is made
             #* (a client it makes would connect when Main builds, --help included). Only "has it a default?" matters.
-            has_default = field.default is not MISSING or field.default_factory is not MISSING
+            #* One kept out of `__init__` needs none: the app gives it its value in `__post_init__`.
+            has_default = (
+                field.default is not MISSING or field.default_factory is not MISSING or not field.init
+                )
             default: object = None if has_default else REQUIRED
         else:
-            default = field_default(field)
+            default = field_default(field, cls)
         found.append(
             FlagField(
                 name = field.name,
@@ -117,6 +129,8 @@ def check_flags_class(cls: type) -> None:
         get_type_hints(cls, include_extras = True)
     except NameError:
         return                                          # defined further down: read again when it is mixed in
+    except Exception:
+        pass                                            # no type at all: refused below, as any class's is
     try:
         check_layer_defaults(class_layer(cls))
     except KremyDefinitionError as refusal:
@@ -147,20 +161,19 @@ def class_layer(cls: type) -> LayerSpec:
     the stand-in `validate_record` checks their values against.
 
     Raises:
-        KremyDefinitionError: An annotation that can't be resolved, a flag refused by the flags' rules, a flag and a
-            method of one name, two flags typed the same.
+        KremyDefinitionError: An annotation that can't be resolved; a flag named `kremy`; an `InitVar` or a public
+            `field(init = False)`; a `flag()` in an annotation; a flag refused by the flags' rules; a flag and a method
+            of one name; two flags typed the same.
     """
     label = cls.__name__
     for base in cls.__mro__[1:]:
         #* A mixin marked above its @flags, where @flags can't see the mark.
         if KremyBase not in base.__mro__:
             _refuse_hidden_flag_set(base)
-    try:
-        hints: dict[str, Any] = get_type_hints(cls, include_extras = True)
-    except NameError as error:
-        raise KremyDefinitionError(
-            f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
-            ) from None
+    hints = resolved_hints(cls, label)
+    if "kremy" in hints:
+        raise KremyDefinitionError(RESERVED_NAME.format(label))
+    _refuse_init_only(cls, hints)
     flags: list[Flag] = []
     for found in flag_fields(cls, hints):
         name = found.name
@@ -178,6 +191,8 @@ def class_layer(cls: type) -> LayerSpec:
             inspect.Parameter.KEYWORD_ONLY,
             default = inspect.Parameter.empty if default is REQUIRED else default,
             )
+        if markers := markers_in(annotation):
+            raise KremyDefinitionError(_marker_in_annotation(found, label, markers[0]))
         check_parameter(label, parameter, annotation)
         form = flag_form(name)
         short = found.short
@@ -203,13 +218,71 @@ def class_layer(cls: type) -> LayerSpec:
     return LayerSpec(cls = cls, flags = shown, check = _flags_signature(cls, shown))
 
 
-def field_default(found: Field[Any]) -> object:
-    """A field's default: its value, what its factory makes (made once, for the help and the check), or `REQUIRED`."""
+def field_default(found: Field[Any], cls: type) -> object:
+    """
+    A field's default: its value, what its factory makes (made once, for the help and the check), or `REQUIRED`.
+
+    Args:
+        found (Field[Any]): The field.
+        cls (type): The class it is read for, as a message names it.
+
+    Raises:
+        KremyDefinitionError: Its factory raised.
+    """
     if found.default is not MISSING:
         return found.default
     if found.default_factory is not MISSING:
-        return found.default_factory()
+        try:
+            return found.default_factory()
+        except Exception as error:
+            raise KremyDefinitionError(
+                f"{cls.__name__}: the default_factory of {found.name} raised {type(error).__name__}: {error}. Main calls "
+                "it, for the help and the check, before any command runs: return a value whatever is missing"
+                ) from error
     return REQUIRED
+
+
+def _refuse_init_only(cls: type, hints: dict[str, Any]) -> None:
+    """
+    Refuse what a dataclass treats apart from its other fields: a value typed for it could never be given.
+
+    Raises:
+        KremyDefinitionError: An `InitVar`; a public `field(init = False)`.
+    """
+    label = cls.__name__
+    for name, annotation in hints.items():
+        if annotation is InitVar or isinstance(annotation, InitVar):
+            inner: object = getattr(cast(object, annotation), "type", str)
+            raise KremyDefinitionError(
+                f"{label}.{name} is an InitVar, which is no attribute of the object, and a flag is one. Write {name}: "
+                f"{annotation_name(inner)}, and read self.{name} in __post_init__"
+                )
+    for field in fields(cls):
+        if not field.init and not field.name.startswith("_"):
+            raise KremyDefinitionError(
+                f"{label}.{field.name} has init = False, so no value typed could reach it. Make it private "
+                f"(_{field.name}) if it is the app's own state, or write it without init to make it a flag"
+                )
+    return
+
+
+def _marker_in_annotation(found: FlagField, label: str, marker: "Field[object]") -> str:
+    """The refusal of a class's flag whose `flag()` is in its `Annotated`, as a signature writes it, with what to write."""
+    if found.default is REQUIRED:
+        default = ""
+    else:
+        written = as_written(found.default, found.annotation)
+        mutable = isinstance(found.default, (list, set, dict))
+        default = "default_factory = ..." if mutable else f"default = {written}"
+    short = str(marker.metadata[FLAG_SHORT])
+    #* The type is written out when the marker is all that was put around it; an alias or more beside it is left to `...`.
+    alone = get_origin(found.annotation) is Annotated and len(get_args(found.annotation)) == 2
+    typed = annotation_name(get_args(found.annotation)[0]) if alone else "..."
+    given = ", ".join(part for part in (default, f'short = "{short}"' if short else "") if part)
+    return (
+        f"{label}.{found.name} has its flag() in its annotation, which is how a signature writes one. On a class it is "
+        f"the value: {found.name}: {typed} = flag({given})"
+        )
 
 
 def _flags_signature(cls: type, flags: tuple[Flag, ...]) -> Callable[..., object]:

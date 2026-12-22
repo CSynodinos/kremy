@@ -27,6 +27,7 @@ from .layers import (
     )
 from .names import (
     annotation_name,
+    as_written,
     check_typed_once,
     command_key,
     describe_object,
@@ -72,7 +73,7 @@ from .kinds import (
     typemodel_base,
     )
 from .validate import check_parameter
-from .build import get_function_spec, get_method_spec
+from .build import get_function_spec, get_method_spec, markers_in, resolved_hints
 from .docstrings import (
     ARG_HEADINGS,
     SECTION_HEADINGS,
@@ -106,6 +107,7 @@ __all__ = [
     "Positional",
     "annotation_name",
     "arg_docs_from_docstring",
+    "as_written",
     "bracketed",
     "bracketed_parts",
     "check_parameter",
@@ -137,9 +139,11 @@ __all__ = [
     "is_one_of",
     "mark_hidden",
     "mark_hidden_flags",
+    "markers_in",
     "metadata_in",
     "readable_annotation",
     "reads_as_int",
+    "resolved_hints",
     "section_heading",
     "transform_input",
     "typemodel_base",

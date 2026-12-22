@@ -3,7 +3,8 @@ A command's spec, built from a function (`get_function_spec`) or a method (`get_
 flags in signature order, each parameter checked, `flag()`'s short name read from `Annotated`.
 """
 from .layers import FLAG_DOC, FLAG_SHORT, REQUIRED, UNANNOTATED, CommandSpec, Flag, KremyDefinitionError, Positional
-from .names import check_typed_once, describe_object, flag_form, function_label
+from .annotations import metadata_in, without_alias
+from .names import annotation_name, as_written, check_typed_once, describe_object, flag_form, function_label
 from .kinds import flag_kind, is_plain_switch
 from .validate import check_parameter
 from .docstrings import arg_docs_from_docstring
@@ -20,6 +21,8 @@ import sys
 __all__ = [
     "get_function_spec",
     "get_method_spec",
+    "markers_in",
+    "resolved_hints",
     ]
 
 
@@ -107,8 +110,40 @@ def _parameters(fn: Callable[..., object]) -> list[inspect.Parameter]:
     if sys.version_info >= (3, 14):
         from annotationlib import Format
 
-        return list(inspect.signature(fn, annotation_format = Format.FORWARDREF).parameters.values())
+        try:
+            return list(inspect.signature(fn, annotation_format = Format.FORWARDREF).parameters.values())
+        except Exception:                               # one that is no type at all: refused in kremy's words
+            original = inspect.unwrap(fn)
+            resolved_hints(original, function_label(original))
+            raise
     return list(inspect.signature(fn).parameters.values())
+
+
+def resolved_hints(owner: Any, label: str) -> dict[str, Any]:
+    """
+    The annotations of a function or a class, resolved.
+
+    Args:
+        owner (Any): The function (unwrapped) or the class.
+        label (str): How a message names it.
+
+    Raises:
+        KremyDefinitionError: One that can't be: a name not found, or text that isn't a type (`"list[str"`). Python
+            doesn't say which one it is, so the message names what it is on, and the reason.
+    """
+    try:
+        return get_type_hints(owner, include_extras = True)
+    except NameError as error:
+        raise KremyDefinitionError(
+            f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
+            ) from None
+    except KremyDefinitionError:
+        raise                                           # a flag() in one, evaluated only now: it says it better
+    except Exception as error:                          # evaluating one runs whatever it says: anything may be raised
+        reason = error.msg if isinstance(error, SyntaxError) else error
+        raise KremyDefinitionError(
+            f"{label}: an annotation can't be read: {type(error).__name__}: {reason}. Write a type there"
+            ) from error
 
 
 def _build_command_spec(
@@ -127,13 +162,7 @@ def _build_command_spec(
     #* Iterating the hints instead would miss every unannotated parameter and include "return".
     original: Any = inspect.unwrap(fn)
     label = function_label(original)
-    try:
-        type_hints: dict[str, Any] = get_type_hints(original, include_extras = True)
-    except NameError as error:
-        #* get_type_hints doesn't say which parameter: the message names the command and the missing name.
-        raise KremyDefinitionError(
-            f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
-            ) from None
+    type_hints = resolved_hints(original, label)
     doc = inspect.cleandoc(original.__doc__ or "")
     docs = arg_docs_from_docstring(doc)
 
@@ -144,6 +173,8 @@ def _build_command_spec(
     for parameter in parameters:
         name: str = parameter.name
         annotation, short = _without_marker(label, name, type_hints.get(name, UNANNOTATED))
+        if _is_marker(parameter.default):
+            raise KremyDefinitionError(_marker_as_default(label, name, annotation, parameter.default))
         check_parameter(label, parameter, annotation)
         if name.startswith("_"):
             continue                                        # private: never on the command line
@@ -211,14 +242,19 @@ def _without_marker(label: str, name: str, annotation: object) -> tuple[object, 
     `bool`, so a switch is still exactly `bool`), and the marker's short name, or empty.
 
     Raises:
-        KremyDefinitionError: Two markers; a marker with a default or a doc, which are the parameter's own there.
+        KremyDefinitionError: Two markers; one inside the type; one with a default or a doc, which are the parameter's
+            own there.
     """
-    if get_origin(annotation) is not Annotated:
-        return annotation, ""
-    inner, *extras = get_args(annotation)
-    markers = [cast("Field[object]", extra) for extra in extras if _is_marker(extra)]
+    markers = markers_in(annotation)
     if not markers:
         return annotation, ""
+    named = without_alias(annotation)
+    inner, *extras = get_args(named) if get_origin(named) is Annotated else (named,)
+    if not all(any(marker is extra for extra in extras) for marker in markers):
+        raise KremyDefinitionError(
+            f"{label}: {name}'s flag() is inside its type, where it marks a part of it. Put it around the whole: "
+            f"{name}: Annotated[..., {_marker_written(markers[0])}]"
+            )
     if len(markers) > 1:
         raise KremyDefinitionError(f"{label}: {name} has two flag() markers. Keep one")
     marker = markers[0]
@@ -239,6 +275,34 @@ def _without_marker(label: str, name: str, annotation: object) -> tuple[object, 
 def _is_marker(extra: object) -> bool:
     """Whether an `Annotated` extra is kremy's `flag()` (a field holding a short name)."""
     return isinstance(extra, Field) and FLAG_SHORT in cast("Field[object]", extra).metadata
+
+
+def markers_in(annotation: object) -> list["Field[object]"]:
+    """Every `flag()` in an annotation's `Annotated`s, however it is named and wrapped."""
+    return [cast("Field[object]", extra) for extra in metadata_in(annotation) if _is_marker(extra)]
+
+
+def _marker_written(marker: "Field[object]") -> str:
+    """A `flag()` as a signature writes it: its short name alone."""
+    short = marker.metadata[FLAG_SHORT]
+    return f'flag(short = "{short}")' if short else "flag()"
+
+
+def _marker_as_default(label: str, name: str, annotation: object, marker: "Field[object]") -> str:
+    """The refusal of `n: int = flag(default = 3)` in a signature: a class's way to write a flag, and what to write."""
+    has_default = marker.default is not MISSING
+    typed = annotation_name(annotation) if annotation is not UNANNOTATED else (
+        type(marker.default).__name__ if has_default and marker.default is not None else "str"
+        )
+    written = f"Annotated[{typed}, {_marker_written(marker)}]" if marker.metadata[FLAG_SHORT] else typed
+    default = f" = {as_written(marker.default, annotation)}" if has_default else (
+        " = ..." if marker.default_factory is not MISSING else ""
+        )
+    doc = "; its doc goes in the docstring's Args:" if marker.metadata[FLAG_DOC] else ""
+    return (
+        f"{label}: {name} = flag(...) is how a class writes a flag, and in a signature the default is the parameter's "
+        f"own. Write {name}: {written}{default}{doc}"
+        )
 
 
 class _Refused(NamedTuple):

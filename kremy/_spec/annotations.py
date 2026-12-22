@@ -139,10 +139,10 @@ def _parts(annotation: object) -> tuple[object, ...]:
     return get_args(annotation) if origin in (Union, UnionType) else (origin, *get_args(annotation))
 
 
-def classes_in(annotation: object) -> Iterator[type]:
+def _every_part(annotation: object) -> Iterator[object]:
     """
-    Every class an annotation names, in the order written, through every wrapper, a union and a generic's arguments. An
-    alias that names itself (`type Json = dict[str, Json] | str`) is read once.
+    An annotation and everything it is made of, in the order written, through every wrapper, a union and a generic's
+    arguments. An alias that names itself (`type Json = dict[str, Json] | str`) is read once.
     """
     aliases: set[object] = set()
     left = [annotation]
@@ -152,23 +152,25 @@ def classes_in(annotation: object) -> Iterator[type]:
             if part in aliases:
                 continue
             aliases.add(part)
-        if isinstance(part, type) and get_origin(part) is None:
-            yield part
-        else:
-            left.extend(reversed(_parts(part)))
+        yield part
+        left.extend(reversed(_parts(part)))
+
+
+def classes_in(annotation: object) -> Iterator[type]:
+    """Every class an annotation names, in the order written, through every wrapper."""
+    return (part for part in _every_part(annotation) if isinstance(part, type) and get_origin(part) is None)
 
 
 def literal_values(annotation: object) -> tuple[object, ...]:
     """Every value of the `Literal`s an annotation holds, in the order written, through every wrapper."""
-    if get_origin(annotation) is Literal:
-        return get_args(annotation)
-    return tuple(value for part in _parts(annotation) for value in literal_values(part))
+    return tuple(value for part in _every_part(annotation) if get_origin(part) is Literal for value in get_args(part))
 
 
 def metadata_in(annotation: object) -> tuple[object, ...]:
     """What every `Annotated` in an annotation holds beside its type, the outermost first, through every wrapper."""
-    own = get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
-    return (*own, *(item for part in _parts(annotation) for item in metadata_in(part)))
+    return tuple(
+        item for part in _every_part(annotation) if get_origin(part) is Annotated for item in get_args(part)[1:]
+        )
 
 
 def recursive_alias(annotation: object, _within: tuple[object, ...] = ()) -> str | None:

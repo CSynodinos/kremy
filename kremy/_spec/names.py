@@ -2,13 +2,15 @@
 Names as they are typed and as messages say them: a flag's form (`--dry-run`, `-n`), a command's key, every form of
 a flag (no two typed alike), an annotation, a function or an object as a refusal names it, a list of names.
 """
+from .annotations import is_secret
 from .layers import Flag, KremyDefinitionError, Positional
-from typing import get_origin
+from typing import cast, get_origin
 from collections.abc import Callable, Iterable
 
 
 __all__ = [
     "annotation_name",
+    "as_written",
     "check_typed_once",
     "command_key",
     "describe_object",
@@ -95,6 +97,22 @@ def annotation_name(annotation: object) -> str:
     if isinstance(annotation, type) and get_origin(annotation) is None:
         return annotation.__name__
     return str(annotation).replace("typing.", "")
+
+
+def as_written(value: object, annotation: object = None) -> str:
+    """
+    A value as a line of code writes it (`3`, `'eu'`, `[1, 2]`), or `...` when only its `repr` could say it (an object's
+    holds an address, so a message could not be asserted whole), or when its annotation makes it a secret.
+    """
+    if is_secret(annotation):
+        return "..."
+    if value is None or type(value) in (str, bytes, int, float, bool):
+        return repr(value)
+    if isinstance(value, (list, tuple, dict)) and type(cast(object, value)) in (list, tuple, dict):
+        whole = cast("list[object] | tuple[object, ...] | dict[object, object]", value)
+        items = [*whole.keys(), *whole.values()] if isinstance(whole, dict) else whole
+        return "..." if any(as_written(item) == "..." for item in items) else repr(whole)
+    return "..."
 
 
 def function_label(fn: Callable[..., object]) -> str:

@@ -3,10 +3,15 @@
 terminal, an example's Python coloured, the boxes on a terminal.
 """
 from datetime import timedelta
+from pathlib import Path
 from typing import Literal
+import io
+import sys
 
 import pytest
 from enforced.data_types import SecretStr
+from kremy import Main
+from kremy.testing import Runner, plain_text
 from help_cases import display
 
 
@@ -319,3 +324,103 @@ def test_a_docstring_section_s_title_is_bold_not_a_box_s_magenta() -> None:
     lines = display(tool).render(width = 60, colour = True).splitlines()
     assert "\x1b[1mReturns\x1b[0m" in lines
     assert "\x1b[1mExamples\x1b[0m" in lines
+
+
+def backup(
+    *,
+    output_folder: Path = Path("/srv/backups/production/nightly/customers/2026-10-17/region-eu"),
+    max_connections: int = 100,
+    quiet: bool = False,
+    ) -> None:
+    """
+    Back it up.
+
+    Args:
+        output_folder (Path): Where to.
+        max_connections (int): How many are open at once.
+        quiet (bool): Say less.
+    """
+
+
+@pytest.mark.parametrize(("width", "flags"), [
+    #* A default longer than its column is folded, whole, at the width of a pipe too.
+    (80, (
+        "Flags\n"
+        "  --output-folder    a path  Where to. (default:\n"
+        "                             /srv/backups/production/nightly/customers/2026-10-1\n"
+        "                             7/region-eu)\n"
+        "  --max-connections  int     How many are open at once. (default: 100)\n"
+        "  --quiet                    Say less.\n"
+        )),
+    #* Too narrow for the docs beside the names: under them.
+    (40, (
+        "Flags\n"
+        "  --output-folder  a path\n"
+        "      Where to. (default:\n"
+        "      /srv/backups/production/nightly/cu\n"
+        "      stomers/2026-10-17/region-eu)\n"
+        "  --max-connections  int\n"
+        "      How many are open at once.\n"
+        "      (default: 100)\n"
+        "  --quiet\n"
+        "      Say less.\n"
+        )),
+    #* Too narrow for a name and its type on one line.
+    (20, (
+        "Flags\n"
+        "  --output-folder\n"
+        "      a path\n"
+        "      Where to.\n"
+        "      (default:\n"
+        "      /srv/backups/p\n"
+        "      roduction/nigh\n"
+        "      tly/customers/\n"
+        "      2026-10-17/reg\n"
+        "      ion-eu)\n"
+        "  --max-connections\n"
+        "      int\n"
+        "      How many are\n"
+        "      open at once.\n"
+        "      (default: 100)\n"
+        "  --quiet\n"
+        "      Say less.\n"
+        )),
+    ])
+def test_nothing_of_the_help_is_cropped(width: int, flags: str) -> None:
+    help_text = Runner(Main(backup), program = "app").invoke("--help", width = width).stdout
+    assert help_text[help_text.index("Flags\n"):] == flags
+
+
+@pytest.mark.parametrize("width", [12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 60, 80])
+@pytest.mark.parametrize("terminal", [False, True])
+def test_the_help_holds_every_word_at_any_width(width: int, terminal: bool) -> None:
+    help_text = plain_text(Runner(Main(backup), program = "app").invoke("--help", width = width, terminal = terminal).stdout)
+    assert "\N{HORIZONTAL ELLIPSIS}" not in help_text
+    letters = "".join(char for char in help_text if char.isalnum() or char in "-/")
+    for word in ("--output-folder", "--max-connections", "--quiet", "/customers/2026-10-17/region-eu", "Sayless"):
+        assert word in letters
+
+
+@pytest.mark.parametrize("width", [40, 41, 42, 43])
+def test_the_usage_line_that_would_wrap_is_shortened(width: int) -> None:
+    #* `usage: app [--first <int>] [--last <int>]` is 42 columns, and the onion before it on a terminal three more.
+    def pick(*, first: int = 1, last: int = 2) -> None: ...
+
+    runner = Runner(Main(pick), program = "app")
+    whole = "usage: app [--first <int>] [--last <int>]"
+    assert runner.invoke("--help", width = width).stdout.splitlines()[0] == (
+        whole if width >= len(whole) else "usage: app [flags]"
+        )
+    drawn = plain_text(runner.invoke("--help", width = width + 2, terminal = True).stdout).splitlines()[0]
+    assert drawn == ("\N{ONION} " + (whole if width + 2 >= len(whole) + 3 else "usage: app [flags]"))
+
+
+def test_the_help_is_written_whatever_the_encoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    def greet() -> None:
+        """Gr\u00fc\u00dfe."""
+
+    written = io.TextIOWrapper(io.BytesIO(), encoding = "ascii")
+    monkeypatch.setattr(sys, "stdout", written)
+    assert Main(greet)(["--help"]) == 0
+    written.flush()
+    assert b"Gr\\xfc\\xdfe." in written.buffer.getvalue()              # type: ignore[attr-defined]

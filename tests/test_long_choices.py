@@ -184,12 +184,12 @@ Arguments
 
 Flags
   --region  region-00 |  Where it goes.
-            region-01 |  (default: regi…
-            ... |
+            region-01 |  (default:
+            ... |        region-00)
             region-39
   --zone    zone-00 |    Which zone.
-            zone-01 |    (default: zone…
-            ... |
+            zone-01 |    (default:
+            ... |        zone-00)
             zone-39
   --wait    int          How long to
                          wait.

@@ -1,7 +1,8 @@
 """
 What must hold of any run of a fuzz app, whatever was typed: it ran (0) or the line was wrong (2), never a traceback;
 a wrong line is told on stderr in kremy's shape; the same line gives the same outcome; a secret is never written back;
-and a `write:` line is one that reads clean, and isn't the line typed.
+and a `write:` line is one that reads clean, and isn't the line typed; for a line that reads clean (its problems are
+values: a word not in brackets, an empty item), one that brings back none of the problems it fixes.
 """
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -67,6 +68,7 @@ def check_run(cli: Main, argv: list[str], *, program: str, secrets: SecretSpots 
                     program = program,
                     shown = shown,
                     )
+                _check_value_fix(cli, argv, fix = line.removeprefix("write: "), program = program, shown = shown)
     for secret in _secrets_typed(argv, secrets):
         assert secret not in result.output, f"the secret {secret!r} was written back: {shown}"
     again = runner.invoke(argv)
@@ -278,4 +280,28 @@ def _check_fix_line(cli: Main, argv: list[str], fix: str, program: str, shown: s
         still = {each.kind for each in (problem, *problem.also)}
         placeholders = any(_PLACEHOLDER.search(word) for word in words)
         assert placeholders and still <= _STILL_TO_CHOOSE, f"the fix {fix!r} doesn't read clean ({still}): {shown}"
+    return
+
+
+def _check_value_fix(cli: Main, argv: list[str], fix: str, program: str, shown: str) -> None:
+    """
+    A fix line for a line that reads clean (its problems are values), with nothing left to choose, is never refused
+    again for what it fixed: run, it gives only problems the line typed had, and fewer.
+    """
+    rescan: Callable[[list[str]], object] = cli._rescan()          # pyright: ignore[reportPrivateUsage]
+    try:
+        rescan(argv)
+    except UsageProblem:
+        return
+    words = split_fix_line(fix)[len(program.split()):]
+    if any(_PLACEHOLDER.search(word) for word in words):
+        return
+    runner = Runner(cli, program = program)
+
+    def errors(line: list[str]) -> list[str]:
+        result = runner.invoke(line, width = 10_000)
+        return [text for text in result.stderr.splitlines() if text.startswith("error: ")]
+
+    before, after = errors(argv), errors(words)
+    assert set(after) <= set(before) and len(after) < len(before), f"the fix {fix!r} gave {after}: {shown}"
     return

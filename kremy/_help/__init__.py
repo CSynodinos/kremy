@@ -22,6 +22,7 @@ from .display import (
 from .spec_to_rows import get_help_display, usage_line
 from .wording import (
     CHOICES_SHOWN,
+    bracketed_wording,
     choice_values,
     default_wording,
     named_aliases,
@@ -36,6 +37,7 @@ __all__ = [
     "HelpDisplay",
     "HelpRow",
     "HelpSection",
+    "bracketed_wording",
     "choice_values",
     "default_wording",
     "drawing_console",

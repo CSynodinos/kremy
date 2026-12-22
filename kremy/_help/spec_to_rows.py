@@ -3,7 +3,7 @@ What a spec shows in its help (`get_help_display`): the usage line, a row per po
 the class that owns it), a row per command and per plugin (a disabled one with why).
 """
 from .display import HelpDisplay, HelpRow
-from .wording import Aliases, default_wording, named_aliases, type_wording
+from .wording import Aliases, bracketed_default, bracketed_wording, default_wording, named_aliases, type_wording
 from .doc import docstring_parts
 from .._spec import (
     REQUIRED,
@@ -13,6 +13,7 @@ from .._spec import (
     GroupSpec,
     Node,
     Positional,
+    bracketed,
     forms_of,
     word_is_displayed,
     without_trailing_underscore,
@@ -190,7 +191,7 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
     if not isinstance(spec, CommandSpec):
         words.append("<command>")
     for positional in spec.positionals:
-        wording = type_wording(positional.annotation, short = True, aliases = aliases, fitted = True)
+        wording = _positional_wording(positional, short = True, aliases = aliases)
         token = f"<{without_trailing_underscore(positional.name)}: {wording}>"
         if positional.variadic:
             words.append(f"[{token}...]")
@@ -226,11 +227,26 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
     shown = f"<{without_trailing_underscore(positional.name)}>" + ("..." if positional.variadic else "")
     return HelpRow(
         name = ", ".join((shown, *reversed(forms_of(positional)))) if positional.form else shown,
-        wording = type_wording(positional.annotation, aliases = aliases, fitted = True),
-        default = default_wording(positional.annotation, positional.default),
+        wording = _positional_wording(positional, short = False, aliases = aliases),
+        default = (
+            bracketed_default(positional.annotation, positional.default) if _in_brackets(positional)
+            else default_wording(positional.annotation, positional.default)
+            ),
         required = positional.default is REQUIRED and not positional.variadic,
         doc = positional.doc,
         )
+
+
+def _in_brackets(positional: Positional) -> bool:
+    """Whether a positional is typed as one word in brackets (`[a,b]`): a collection, never `*args`."""
+    return not positional.variadic and bracketed(positional.annotation) is not None
+
+
+def _positional_wording(positional: Positional, *, short: bool, aliases: Aliases) -> str:
+    """A positional's type as the help words it: in brackets for a collection (`[int,...]`), else `type_wording`'s."""
+    if _in_brackets(positional):
+        return bracketed_wording(positional.annotation, aliases = aliases, fitted = True)
+    return type_wording(positional.annotation, short = short, aliases = aliases, fitted = True)
 
 
 def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:

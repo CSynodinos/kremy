@@ -1,13 +1,14 @@
 """
 A value problem worded, from what enforced refused: the type in the help's words (`--times: "two" is not an int`), a
 required value missing, an item by its place, how a word typed by place came to fill its positional, the values of a
-long choice closest to what was typed.
+long choice closest to what was typed; a positional typed in brackets (`[a,b]`) whose word isn't, or has an empty
+item, or too few or too many.
 """
 from .displays import ErrorLine, RunContext
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
-from .._spec import dict_types, listed, without_trailing_underscore
-from .._help import CHOICES_SHOWN, choice_values, named_aliases, type_wording
+from .._spec import Positional, bracketed, dict_types, listed, without_trailing_underscore
+from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, named_aliases, type_wording
 from .._scan import closest_values
 from typing import Annotated, Any, Final, get_args, get_origin
 
@@ -21,7 +22,9 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     """
     A value problem worded, by enforced's `type`, the type in the help's words: `--times: "two" is not an int`, an
     invalid value with enforced's reason, `--token is required`, an item by its place (`--tag (the second)`), any
-    other kind enforced's message. A secret's text is never shown. No fix line: the value is the user's to choose.
+    other kind enforced's message; a positional typed in brackets: a word not in them (`"a" is not a list`), an empty
+    item, a fixed-length tuple's items too few or too many. A secret's text is never shown. No fix line: the value is
+    the user's to choose (a word not in brackets has one, made for every such word at once: `bracketed_fix`).
     """
     spec = ctx.spec
     assert spec is not None, "a value problem comes from a command that was built"
@@ -35,7 +38,12 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
         #* A dict's value problem names its key, and says what the value is: `--limit cpu: "x" is not an int`.
         head = f"{problem.typed_as} {problem.key}"
         annotation = dict_types(annotation)[1]
-    wording = type_wording(annotation, aliases = named_aliases(spec))
+    shape = bracketed(annotation) if isinstance(parameter, Positional) and not parameter.variadic else None
+    if shape is not None and problem.item is not None and shape.items:
+        #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
+        annotation = shape.items[min(problem.item, len(shape.items) - 1) if shape.fixed else 0]
+    aliases = named_aliases(spec)
+    wording = type_wording(annotation, aliases = aliases)
     match problem.kind:
         case "type":
             sentence = f"{head}: {typed} is not {_as_a(wording)}"
@@ -52,6 +60,17 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             marks = _marks_of(annotation, problem.text, len(beginning))
         case "missing":
             sentence = f"{head} is required"
+        case "brackets":
+            sentence = f"{head}: {typed} is not a list: write it in brackets, items split by commas"
+        case "empty":
+            sentence = f"{head} is empty: write a value there, or remove its comma"
+        case "count":
+            typed_items = problem.typed_items or 0
+            wanted = len(shape.items) if shape is not None else 0
+            shown = bracketed_wording(annotation, aliases = aliases)
+            sentence = (
+                f"{head}: {typed} has {_items(typed_items)}, and it takes {_items(wanted)}: write it as {shown}"
+                )
         case _:
             #* Any other kind enforced gives: its own words, so that nothing is lost.
             sentence = f"{head}: {problem.reason}"
@@ -141,6 +160,13 @@ def _as_a(wording: str) -> str:
     if wording.startswith(("a ", "an ", "text ", "text,")) or wording in ("text", "secret text"):
         return wording
     return f"{'an' if wording[:1].lower() in 'aeiou' else 'a'} {wording}"
+
+
+def _items(count: int) -> str:
+    """A number of items in words: `no item`, `1 item`, `3 items`."""
+    if count == 0:
+        return "no item"
+    return f"{count} item" if count == 1 else f"{count} items"
 
 
 def _ordinal(index: int) -> str:

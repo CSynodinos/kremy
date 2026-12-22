@@ -1,6 +1,6 @@
 """
 A command's own words: `scan_commandspec` reads them, a flag at a time (`read_known`), the words typed by
-place counted against the positionals.
+place counted against the positionals; a positional's bracketed word the shell split at its spaces found whole.
 """
 from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, first_with_rest
 from .words import (
@@ -16,7 +16,7 @@ from .words import (
     value_word_count,
     )
 from .meant import is_one_word, unknown_flag_problem, would_guess
-from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, without_trailing_underscore
+from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, bracketed, without_trailing_underscore
 from itertools import groupby
 from typing import Final
 
@@ -65,6 +65,9 @@ def scan_commandspec(
             )
 
     positionals: list[str] = []
+    positional_at: list[int] = []                       # where each word typed by place is
+    #* Where a positional typed by name has its value: (the word's place, what comes before the value in it).
+    named_at: dict[str, tuple[int, str]] = {}
     flags: dict[str, FlagText] = {}
     named_positionals: dict[str, str] = {}
     flag_forms: dict[str, list[str]] = {}
@@ -82,6 +85,7 @@ def scan_commandspec(
             continue
         if only_positionals or not looks_like_flag(word):
             positionals.append(word)
+            positional_at.append(at)
             continue
         form, value = split_flag_word(word)
         if form in HELP:
@@ -109,6 +113,9 @@ def scan_commandspec(
             problems = problems,
             )
         if after is not None:
+            named = table.get(form)
+            if isinstance(named, Positional) and named.name in named_positionals:
+                named_at[named.name] = (at, f"{word.partition('=')[0]}=") if value is not None else (after - 1, "")
             index = after
             continue
         misread = unknown_flag_problem(
@@ -142,6 +149,15 @@ def scan_commandspec(
         index += taken
 
     if not stopped:
+        _join_split_lists(
+            spec = spec,
+            words = words,
+            positionals = positionals,
+            positional_at = positional_at,
+            named_positionals = named_positionals,
+            named_at = named_at,
+            problems = problems,
+            )
         try:
             _check_positional_count(spec, positionals, named_positionals)
         except UsageProblem as problem:
@@ -385,6 +401,95 @@ def _read_bundle(
                 value = letter,
                 ))
         flags[entry.name] = min(len(switches), _MOST_COUNTED)
+
+
+def _join_split_lists(
+    spec: CommandSpec,
+    words: list[str],
+    positionals: list[str],
+    positional_at: list[int],
+    named_positionals: dict[str, str],
+    named_at: dict[str, tuple[int, str]],
+    problems: list[UsageProblem],
+    ) -> None:
+    """
+    Find a positional's bracketed word the shell split at its spaces (`[1, 2]` typed unquoted is `[1,` and `2]`): a
+    word for a positional typed in brackets that opens one and doesn't close it, then the words typed by place right
+    after it, up to the first that closes it. Each is a `split_list` problem, its fix the pieces joined, and is read
+    as that one word from then on (so it is no "too many" as well).
+
+    Args:
+        spec (CommandSpec): The command.
+        words (list[str]): The words read.
+        positionals (list[str]): The words typed by place: the pieces are joined in it.
+        positional_at (list[int]): Where each of them is in `words`, kept in step.
+        named_positionals (dict[str, str]): The positionals typed by name: a split one's value is joined.
+        named_at (dict[str, tuple[int, str]]): Where each one's value is, and what comes before it in its word.
+        problems (list[UsageProblem]): The line's problems: one added per split word, in the order typed.
+    """
+    split: list[UsageProblem] = []
+
+    def in_brackets(positional: Positional) -> bool:
+        return not positional.variadic and bracketed(positional.annotation) is not None
+
+    def closing(first: str, at: int) -> list[int] | None:
+        #* The places of the words typed by place right after `at` that make one bracketed word with it, or None.
+        if not first.startswith("[") or "]" in first:
+            return None
+        found: list[int] = []
+        place = at + 1
+        while place in positional_at:
+            piece = words[place]
+            found.append(place)
+            if "[" in piece:
+                return None
+            if "]" in piece:
+                return found if piece.endswith("]") and piece.count("]") == 1 else None
+            place += 1
+        return None
+
+    def problem(name: str, at: int, head: str, pieces: list[str]) -> str:
+        joined = pieces[0]
+        for piece in pieces[1:]:
+            #* Next to a comma or a bracket the space was the user's slip; between two words, an item's own.
+            glued = joined.endswith((",", "[")) or piece.startswith((",", "]"))
+            joined = f"{joined}{'' if glued else ' '}{piece}"
+        split.append(UsageProblem(
+            kind = "split_list",
+            word = " ".join(pieces),
+            spec = spec,
+            fix = f"{head}{joined}",
+            at = at,
+            moved = len(pieces),
+            value = name,
+            ))
+        return joined
+
+    by_name = {positional.name: positional for positional in spec.positionals}
+    for name, (at, head) in named_at.items():
+        typed = named_positionals[name]
+        following = closing(typed, at) if in_brackets(by_name[name]) else None
+        if following is None:
+            continue
+        pieces = [typed, *(words[place] for place in following)]
+        named_positionals[name] = problem(name, at, head, pieces)
+        for place in following:
+            removed = positional_at.index(place)
+            del positionals[removed]
+            del positional_at[removed]
+    open_slots = [p for p in spec.positionals if not p.variadic and p.name not in named_positionals]
+    slot = 0
+    while slot < min(len(open_slots), len(positionals)):
+        at = positional_at[slot]
+        following = closing(positionals[slot], at) if in_brackets(open_slots[slot]) else None
+        if following is not None:
+            pieces = [positionals[slot], *(words[place] for place in following)]
+            positionals[slot] = problem(open_slots[slot].name, at, "", pieces)
+            del positionals[slot + 1:slot + 1 + len(following)]
+            del positional_at[slot + 1:slot + 1 + len(following)]
+        slot += 1
+    problems.extend(sorted(split, key = lambda found: found.at))
+    return
 
 
 def _check_positional_count(

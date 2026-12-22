@@ -47,6 +47,10 @@ from .hiding import (
     word_is_displayed,
     )
 from .kinds import (
+    Bracketed,
+    bracketed,
+    bracketed_annotation,
+    bracketed_parts,
     dict_types,
     flag_kind,
     is_transform,
@@ -77,6 +81,7 @@ __all__ = [
     "KremyDefinitionError",
     "LayerSpec",
     "Node",
+    "Bracketed",
     "Positional",
     "annotation_name",
     "arg_docs_from_docstring",
@@ -89,6 +94,9 @@ __all__ = [
     "flag_form",
     "flag_kind",
     "forms_of",
+    "bracketed",
+    "bracketed_annotation",
+    "bracketed_parts",
     "function_label",
     "get_displayed_entries",
     "get_function_spec",

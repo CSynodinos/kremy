@@ -14,6 +14,7 @@ from .displays import (
 from .usage import usage_problem_line, word_problem
 from .fixes import (
     apply_edits,
+    bracketed_fix,
     node_reached,
     reads_clean,
     sentence_with_secrets_hidden,
@@ -89,12 +90,21 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
 
 @error_renderer.register
 def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
-    """Every value enforced refused, a line each (`value_problem_line`), in their order."""
-    return _error_display(
-        problems = tuple(value_problem_line(problem, ctx) for problem in e.problems),
-        spec = e.spec,
-        ctx = ctx
-        )
+    """
+    Every value enforced refused, a line each (`value_problem_line`), in their order. The positionals typed without
+    brackets or with an empty item share one `write:` line, under the last of their lines, that writes each in brackets
+    without its empty items (`bracketed_fix`: only if they are then read without a problem); never for a secret.
+    """
+    lines = [value_problem_line(problem, ctx) for problem in e.problems]
+    fixed = [place for place, problem in enumerate(e.problems) if problem.kind in ("brackets", "empty")]
+    if fixed and all(e.problems[place].text is not None for place in fixed):
+        names = list(dict.fromkeys(e.problems[place].name for place in fixed))
+        fix, typed = bracketed_fix(ctx, e.spec, names)
+        if fix:
+            under = max(place for place, problem in enumerate(e.problems) if problem.name in names)
+            last = lines[under]
+            lines[under] = ErrorLine(last.text, fix, typed, marks = last.marks)
+    return _error_display(problems = tuple(lines), spec = e.spec, ctx = ctx)
 
 @error_renderer.register
 def _(e: Fail, ctx: RunContext) -> KremyIssueDisplay:

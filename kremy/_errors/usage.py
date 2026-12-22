@@ -166,6 +166,14 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             plural = "argument" if len(fixed_positionals) == 1 else "arguments"
             takes = f"takes at most {len(fixed_positionals)} positional {plural} ({names})"
             return f"{command} {takes}: {word} is one too many", Fix()
+        case "split_list":
+            #* Its pieces made one word again; a secret's never shown (the fix line hides its place).
+            secret = isinstance(spec, CommandSpec) and _is_secret_positional(spec, problem.value)
+            shown_list = "the value typed" if secret else word
+            return (
+                f"the shell split {shown_list} at its spaces: write it without them, or in quotes",
+                Fix((Edit(problem.at, problem.moved, (fix,)),)),
+                )
         case "positional_as_flag":
             #* As the scanner found it: the name typed, with either number of dashes, is a positional's.
             assert isinstance(spec, CommandSpec)
@@ -252,6 +260,13 @@ def _holds_secrets(spec: Node, form: str) -> bool:
 
     entry = flag_table(spec).get(form)
     return entry is not None and is_secret(entry.annotation)
+
+
+def _is_secret_positional(spec: CommandSpec, name: str) -> bool:
+    """Whether the positional named `name` holds a secret (`list[SecretStr]`)."""
+    from .._values.bind import is_secret
+
+    return any(positional.name == name and is_secret(positional.annotation) for positional in spec.positionals)
 
 
 def _value_to_choose(problem: UsageProblem, ctx: RunContext, written: str) -> tuple[str, ...]:

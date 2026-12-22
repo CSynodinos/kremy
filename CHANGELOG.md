@@ -5,6 +5,31 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.8.0] - Unreleased
+
+### Added
+
+- **A list as one argument, in brackets:** a positional annotated as a collection (`list`, `tuple`, `set`,
+  `frozenset`, or an abstract one: `Sequence`, `Iterable`, `Collection`, `AbstractSet`...) takes one word,
+  `[a,b,c]`, typed by place or by name, its items split at the commas and each read by its type (`list[int]` takes
+  `[1,2,3]`; an `Enum` or a `Literal` item by its value); `[]` is empty, the spaces around an item are dropped, and
+  an item can't hold a comma. A fixed-length tuple (`tuple[int, str]`), refused before, is typed so too, its items
+  counted. The help shows `<sizes: [int,...]>` (`[int,text]` for a fixed-length tuple), a default as typed
+  (`(default: [a,b])`). A word without its brackets (`a,b`) is refused with a fix line that writes them
+  (`write: app '[a,b]'`), its items read as if it had them (`app a` for a `list[int]` is also `"a" is not an int`);
+  an empty item (`[a,,b]`) with a fix line that leaves it out (`write: app '[a,b]'`); several such problems share
+  one fix line, given only when the values it writes are then read without a problem; an item of the wrong type is
+  refused by its place (`<sizes> (the second): "x" is not an int`), and a list the shell split at its spaces (`[1, 2]` unquoted) is found
+  whole: `the shell split [1, 2] at its spaces: write it without them, or in quotes`, with its fix. Completion offers
+  nothing for such a positional. A flag of a list is unchanged (repeated), and so is `*args`.
+
+### Fixed
+
+- **A positional annotated as a list was accepted, but could never be given:** `def show(load: list)` took one word
+  (`app a b` was "takes at most 1 positional argument"), then refused it (`<load>: "a" is not text`), and the help
+  said `<load: text>`; a `Sequence[str]` positional took the word as its text, a sequence of characters. Such a
+  positional is now typed in brackets (above).
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

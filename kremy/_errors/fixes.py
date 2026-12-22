@@ -4,9 +4,10 @@ to be shown only if it reads clean, and quoted for the shell (a placeholder, `<n
 """
 from .displays import RunContext
 from .._help import KEPT_SPACE
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, forms_of
+from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, bracketed_parts, forms_of
+from .._values.bind import ValueProblems, bind_parameters
 from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 import shlex
 import sys
@@ -14,6 +15,7 @@ import sys
 
 __all__ = [
     "apply_edits",
+    "bracketed_fix",
     "Edit",
     "Fix",
     "node_reached",
@@ -274,12 +276,12 @@ def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positio
                     continue
                 value, value_at = words[position], position
                 position += 1
-            if value and is_secret(entry.annotation) and (secret := _pair_value(entry, value)):
-                found.append(_SecretTyped(value_at, secret))
             #* Typed by name only by its own form, with its value: a form misspelled (`--pasword x`) or without one
             #* (`--password` last) leaves a secret positional's word typed by place its secret, hidden rather than risked.
             if not (word.startswith("--") and split_flag_word(word)[0] not in named_entries):
                 typed_by_name.add(entry.name)
+            if value and is_secret(entry.annotation) and (secret := _pair_value(entry, value)):
+                found.append(_SecretTyped(value_at, secret))
     if read_positionals:
         #* The words typed by place: past the command's own words, a positional's each, in order (`*args` the rest).
         by_place = by_place[len(node.command_sequence):]
@@ -392,6 +394,103 @@ def positional_in_place(
     if "--" in rest and at > rest.index("--") and not any(i > rest.index("--") for i in placed):
         at = rest.index("--")
     return [*head, *rest[:at], value, *rest[at:]]
+
+
+def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple[str, str]:
+    """
+    The fix line for positionals typed without brackets or with an empty item: each one's word written in brackets,
+    its empty items left out (`a,b` as `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as
+    typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
+    and those positionals' values are then read without a problem: a `write:` line is never one that would fail again.
+    Empty when a word can't be found where it was typed, or the line would fail.
+
+    Args:
+        ctx (RunContext): The run, its scanner's record (`ctx.scanned`) included.
+        spec (CommandSpec): The command.
+        names (list[str]): The positionals' names, each typed once by place or by name.
+
+    Returns:
+        tuple[str, str]: The fix line and the line typed, or two empty texts.
+    """
+    scanned = ctx.scanned
+    if scanned is None:
+        return "", ""
+    words = list(ctx.argv)
+    placed = _placed_words(ctx, spec)
+    named, by_place = dict(scanned.named_positionals), dict(scanned.placed_positionals)
+    for name in names:
+        found = _value_word(ctx, spec, name, placed)
+        if found is None:
+            return "", ""
+        at, head, value = found
+        written = f"[{','.join(part for part in bracketed_parts(value)[1] if part.strip())}]"
+        words[at] = f"{head}{written}"
+        if name in named:
+            named[name] = written
+        else:
+            by_place[name] = written
+    if not reads_clean(ctx, words):
+        return "", ""
+    try:
+        bind_parameters(spec, replace(scanned, named_positionals = named, placed_positionals = by_place))
+    except ValueProblems as still:
+        if any(problem.name in names for problem in still.problems):
+            return "", ""
+    typed = list(ctx.argv)
+    return (
+        shell_line(ctx, words_with_secrets_hidden(ctx, spec, words)),
+        shell_line(ctx, words_with_secrets_hidden(ctx, spec, typed)),
+        )
+
+
+def _placed_words(ctx: RunContext, spec: CommandSpec) -> list[int]:
+    """
+    Where the words typed by place are in argv, found as the scanner finds them (what isn't a flag or a flag's value,
+    and what follows `--`), past the command's own words (its path).
+    """
+    table: dict[str, Flag | Positional] = flag_table(spec)
+    placed: list[int] = []
+    position, after_dashes = 0, False
+    while position < len(ctx.argv):
+        typed = ctx.argv[position]
+        if typed == "--" and not after_dashes:
+            after_dashes = True
+            position += 1
+            continue
+        if after_dashes or not looks_like_flag(typed):
+            placed.append(position)
+            position += 1
+            continue
+        entry = table.get(split_flag_word(typed)[0])
+        position += 2 if entry is not None and not is_switch(entry) and "=" not in typed else 1
+    return placed[len(spec.command_sequence):]
+
+
+def _value_word(ctx: RunContext, spec: CommandSpec, name: str, placed: list[int]) -> tuple[int, str, str] | None:
+    """
+    Where a positional's value was typed: (the word's place in argv, what comes before the value in it: `--load=`, or
+    nothing, the value). By name after its form, or by place in its slot; `None` when it isn't found there.
+    """
+    scanned = ctx.scanned
+    assert scanned is not None, "a value problem comes with the scanner's record"
+    if name in scanned.named_positionals:
+        text = scanned.named_positionals[name]
+        forms = scanned.flag_forms.get(name, [])
+        if not forms:
+            return None
+        form = forms[0]
+        for index, typed in enumerate(ctx.argv):
+            if typed == form and index + 1 < len(ctx.argv) and ctx.argv[index + 1] == text:
+                return index + 1, "", text
+            if typed == f"{form}={text}":
+                return index, f"{form}=", text
+        return None
+    slots = list(scanned.placed_positionals)
+    if name not in slots or slots.index(name) >= len(placed):
+        return None
+    at = placed[slots.index(name)]
+    text = scanned.placed_positionals[name]
+    return (at, "", text) if ctx.argv[at] == text else None
 
 
 def _shell_join(words: list[str]) -> str:

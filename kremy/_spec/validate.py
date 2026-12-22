@@ -5,6 +5,7 @@ The rules a parameter must pass to be typed on a command line (`ParameterValidat
 from .layers import KremyDefinitionError
 from .names import annotation_name, flag_form
 from .kinds import (
+    bracketed,
     dict_types,
     fixed_tuple,
     how_bool_appears,
@@ -201,7 +202,14 @@ class ParameterValidationPipeline:
         return
 
     def _refuse_fixed_tuple(self) -> None:
-        """Each word is one value, and a repeated flag only gathers in order: nothing can say "these two words"."""
+        """
+        Each word is one value, and a repeated flag only gathers in order: nothing can say "these two words". A
+        positional typed by place or by name takes it as one word in brackets (`[1,2]`), so it is no flag's problem.
+        """
+        kind = self.parameter.kind
+        one_word = kind in (self.parameter.POSITIONAL_ONLY, self.parameter.POSITIONAL_OR_KEYWORD)
+        if one_word and not is_plain_switch(self.parameter, self.annotation) and bracketed(self.annotation) is not None:
+            return
         if fixed_tuple(self.annotation):
             raise KremyDefinitionError(
                 f"{self.label}: {self.parameter.name} is a fixed-length tuple, and each word on the "

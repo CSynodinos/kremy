@@ -54,6 +54,30 @@ def tool(
     return
 
 
+def lists(
+    counts: list[int],
+    point: tuple[int, str],
+    /,
+    names: set[str] = set(),
+    modes: tuple[Literal["low", "high"], ...] = (),
+    *,
+    q: bool = False,
+    ) -> None:
+    """
+    A function app whose positionals are typed in brackets (`[1,2]`): a list, a fixed-length tuple, a set and a tuple
+    of choices, the last two by place or by name.
+
+    Args:
+        counts: Numbers, in brackets.
+        point: A number and a text, in brackets.
+        names: Texts, in brackets.
+        modes: Choices, in brackets.
+        q: Quiet.
+    """
+    CALLS.append(("lists", {"counts": counts, "point": point, "names": names, "modes": modes, "q": q}))
+    return
+
+
 class Canary(CommandGroup):
     """A canary release."""
     percent: int = flag(default = 10, doc = "How much of the traffic.")
@@ -93,6 +117,17 @@ class Deploy(CommandGroup, groups = [Canary]):
             version: Which one.
         """
         CALLS.append(("deploy rollback", {"version": version}))
+        return
+
+    def scale(self, sizes: list[int], pair: tuple[int, str] = (0, "none")) -> None:
+        """
+        Scale to sizes.
+
+        Args:
+            sizes: The sizes, in brackets.
+            pair: A size and a name, in brackets.
+        """
+        CALLS.append(("deploy scale", {"sizes": sizes, "pair": pair}))
         return
 
     def unlock(self, password: SecretStr, *, tries: int = 1) -> None:

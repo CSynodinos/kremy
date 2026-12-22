@@ -3,12 +3,21 @@ A type and a default as the user meets them (`a duration (30s, 5m, 1h30m)`, `5m`
 types, the values of a choice (a long one cut: `region-00 | region-01 | ... | region-39`), a named `Annotated` type
 by its name.
 """
-from .._spec import UNANNOTATED, Node, dict_types, is_transform, is_type_model, transform_input, typemodel_base
+from .._spec import (
+    UNANNOTATED,
+    Node,
+    bracketed,
+    dict_types,
+    is_transform,
+    is_type_model,
+    transform_input,
+    typemodel_base,
+    )
 from .._values.text_transform import Words, words_of
 from .._values.bind import is_secret
 from .._printing.wording import value_wording_maker
-from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, get_args, get_origin
-from collections.abc import Callable, Sequence
+from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime, timedelta
 from enum import EnumType
 from pathlib import Path
@@ -23,6 +32,8 @@ import sys
 __all__ = [
     "CHOICES_SHOWN",
     "Aliases",
+    "bracketed_default",
+    "bracketed_wording",
     "choice_values",
     "cut_choices",
     "default_wording",
@@ -127,6 +138,36 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
         return _class_wording(annotation, short = short, inner_wording = inner_wording)
     #* Something that is no class (a generic alias kremy doesn't know): never its repr.
     return "value"
+
+
+def bracketed_wording(annotation: object, *, aliases: Aliases = (), fitted: bool = False) -> str:
+    """
+    A positional typed in brackets as the user types it: its items' types in the usage line's words, `[text,...]`
+    for several of one type (`[int,...]`, `[eu|us,...]`), each item's for a fixed-length tuple (`[int,text]`).
+
+    Args:
+        annotation (object): The positional's annotation (`bracketed` reads it as a collection).
+        aliases (Aliases): The names an `Annotated` type may go by (`named_aliases`).
+        fitted (bool): As for `type_wording`: a long choice marked, to be cut to the width.
+    """
+    shape = bracketed(annotation)
+    assert shape is not None, "only a positional typed in brackets is worded so"
+    words = [type_wording(item, short = True, aliases = aliases, fitted = fitted) for item in shape.items]
+    return f"[{','.join(words)}]" if shape.fixed else f"[{words[0]},...]"
+
+
+def bracketed_default(annotation: object, default: object) -> str:
+    """
+    A bracketed positional's default as it is typed (`[]`, `[a,b]`), each item as `default_wording` words it; any
+    other default (`None`) as `default_wording` words it. Empty for a secret.
+    """
+    if not isinstance(default, (list, tuple, set, frozenset)):
+        return default_wording(annotation, default)
+    if is_secret(annotation):
+        return ""
+    items = cast("Iterable[object]", default)
+    shown = [value_wording_maker(item) for item in items]
+    return f"[{','.join(sorted(shown) if isinstance(default, (set, frozenset)) else shown)}]"
 
 
 def _class_wording(cls: type, *, short: bool, inner_wording: Callable[[object], str]) -> str:

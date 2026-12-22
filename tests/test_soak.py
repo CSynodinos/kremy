@@ -23,14 +23,17 @@ from kremy.display import progress, status
 from kremy.testing import Runner
 
 
-def work(times: int = 1, *, fail: bool = False) -> None:
+def work(times: int = 1, words: list[str] = [], *, fail: bool = False) -> None:
     """
     Echo, log, draw a progress bar and a status, and fail when asked.
 
     Args:
         times: How many lines.
+        words: Words to echo, in brackets.
         fail: Fail at the end.
     """
+    for word in words:
+        echo(word)
     for index in progress(range(times), label = "lines"):
         echo(f"line {index}")
         echo(f"detail {index}", verbose = 1)
@@ -42,13 +45,16 @@ def work(times: int = 1, *, fail: bool = False) -> None:
     return
 
 
-#* Each kind of run, in turn: with a log and without, ending well, failing, or a wrong line.
+#* Each kind of run, in turn: with a log and without, ending well, failing, or a wrong line (a value, a word not in
+#* brackets, an empty item, a bracketed word the shell split).
 LINES = [
     ["2", "--log", "soak.log", "-v"],
-    ["1"],
+    ["1", "[a, b]"],
     ["1", "--fail", "--log", "soak.log"],
     ["x", "--log", "soak.log"],
     ["3", "--log", "other/soak.log"],
+    ["1", "a,,b", "--log", "soak.log"],
+    ["1", "[a,", "b]"],
     ]
 
 

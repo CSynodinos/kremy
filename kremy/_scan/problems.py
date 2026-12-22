@@ -38,6 +38,7 @@ type ProblemKind = Literal[
     "too_few",                  # "greet" needs <name>
     "too_many",                 # "greet" takes 1 positional argument (NAME), got 2: a b
     "positional_as_flag",       # --name Ana, where name is a positional typed by place only (before /, or *args)
+    "split_list",               # [1, 2] unquoted: the shell split a positional's bracketed word at its spaces
     "flag_too_early",           # path: a flag that isn't the app's, before or inside the path
     "foreign_flag",             # path: a flag of another branch (--region is a flag of "deploy", not of "status")
     "unknown_command",          # path: a word that names no command or group
@@ -96,8 +97,10 @@ class UsageProblem(Exception):
         line (tuple[str, ...]): The whole line to write, as words, when the fix moves a word (`flag_too_early`).
         owners (tuple[str, ...]): For `foreign_flag`, the commands or groups whose flag it is (`deploy run`).
         start (int): Where the command's own words start in argv (after the path; 0 for a function app).
-        moved (int): For `flag_too_early`, how many words move (the flag, and its value).
-        value (str): For a dict flag's problems, what was typed after the flag (`REGION`), or the key given twice.
+        moved (int): For `flag_too_early`, how many words move (the flag, and its value); for `split_list`, how many
+            words the shell split the one into.
+        value (str): For a dict flag's problems, what was typed after the flag (`REGION`), or the key given twice; for
+            `split_list`, the positional's name.
         also (tuple[UsageProblem, ...]): On a line's first problem, every problem found after it, in the order
             typed: the line raises its first problem, which carries the rest.
     """

@@ -1,9 +1,9 @@
 """
-What an annotation is to a command line: a switch, a list or a dict flag, a value; whether text is read as it
-(`unreadable_type`), and what is typed for a `TypeModel` or a `Transform`.
+What an annotation is to a command line: a switch, a list or a dict flag, a value, a positional typed in brackets
+(`bracketed`); whether text is read as it (`unreadable_type`), and what is typed for a `TypeModel` or a `Transform`.
 """
 from .layers import UNANNOTATED, FlagKind
-from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, NamedTuple, TypeAliasType, Union, cast, get_args, get_origin
 from types import UnionType, get_original_bases
 from enum import Enum
 from collections.abc import Iterable, Mapping
@@ -12,6 +12,10 @@ import inspect
 
 
 __all__ = [
+    "Bracketed",
+    "bracketed",
+    "bracketed_annotation",
+    "bracketed_parts",
     "dict_types",
     "fixed_tuple",
     "flag_kind",
@@ -286,3 +290,89 @@ def fixed_tuple(annotation: object) -> bool:
     if origin in (Union, UnionType):
         return any(fixed_tuple(member) for member in get_args(annotation))
     return False
+
+
+class Bracketed(NamedTuple):
+    """
+    A positional typed as one word in brackets (`[a,b,c]`): what its items are gathered into, and their types.
+
+    Args:
+        collection (type): `list`, `set`, `frozenset` or `tuple`: what enforced reads the items into (an abstract
+            collection as the class it is made of: `Sequence` as a list, `AbstractSet` as a set).
+        items (tuple[object, ...]): Each item's type for a fixed-length tuple (none for `tuple[()]`), else the one
+            type of every item (`str` for a bare collection, whose items are text).
+        fixed (bool): A fixed-length tuple: exactly as many items as `items`.
+    """
+    collection: type
+    items: tuple[object, ...]
+    fixed: bool
+
+
+def bracketed(annotation: object) -> Bracketed | None:
+    """
+    How a positional of this annotation is typed in brackets: a list, a set, a frozenset, a tuple (of any length), or
+    an abstract collection a list or a set is (`Sequence`, `Iterable`, `Collection`, `AbstractSet`), bare or of a
+    type, through `Annotated`, a type alias and `| None`. `None` for anything else (text, a mapping, an `Iterator`).
+    """
+    found = _collection_of(the_mapping(annotation))
+    if found is None:
+        return None
+    collection, args, shape = found
+    if collection is tuple and shape is tuple and args and not (len(args) == 2 and args[1] is Ellipsis):
+        return Bracketed(tuple, args, fixed = True)
+    if collection is tuple and args == () and get_origin(the_mapping(annotation)) is tuple:
+        return Bracketed(tuple, (), fixed = True)               # tuple[()]: no item
+    items = [item for item in args if item is not Ellipsis]
+    return Bracketed(collection, (items[0] if items else str,), fixed = False)
+
+
+def bracketed_parts(text: str) -> tuple[bool, list[str]]:
+    """
+    A bracketed positional's word split at its commas, each part as typed (`[a, b]`: `a` and ` b`; `[]` and `[ ]`
+    none), and whether it is in brackets. One that isn't is split as if it were (`a,b` as `[a,b]`, `[a` as `[a]`): its
+    items are still checked, and its fix line written from them.
+    """
+    word = text.strip()
+    closed = len(word) >= 2 and word.startswith("[") and word.endswith("]")
+    inside = word[1:-1] if closed else word.removeprefix("[").removesuffix("]")
+    return closed, inside.split(",") if inside.strip() else []
+
+
+def bracketed_annotation(annotation: object) -> object:
+    """
+    What a bracketed positional's items are checked against: its annotation, an abstract collection in it made the
+    class it is read as (`Iterable[int]` as `list[int]`, so that each item is read as an int), the rest kept.
+    """
+    if isinstance(annotation, TypeAliasType):
+        return bracketed_annotation(annotation.__value__)
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        inner, *extras = get_args(annotation)
+        return Annotated[bracketed_annotation(inner), *extras]
+    if origin in (Union, UnionType):
+        members = tuple(bracketed_annotation(member) for member in get_args(annotation))
+        return cast(Any, Union)[members]
+    found = _collection_of(annotation)
+    if found is None or not _is_abstract_collection(origin or annotation):
+        return annotation
+    collection, args, _ = found
+    return cast(Any, collection)[args[0]] if args else collection
+
+
+def _collection_of(annotation: object) -> tuple[type, tuple[object, ...], object] | None:
+    """
+    A collection annotation as (the class its items are read into, its arguments, its origin or class), or `None`.
+    An abstract collection is read as a list when a list is one (`Sequence`, `Iterable`), else as a set when a set is
+    one (`AbstractSet`, `MutableSet`); a mapping and any other (`Iterator`) are none.
+    """
+    found: object = get_origin(annotation) or annotation
+    if not isinstance(found, type):
+        return None
+    shape: type = found
+    args = get_args(annotation)
+    if shape in _REPEATED:
+        return shape, args, shape
+    if not _is_abstract_collection(shape) or issubclass(shape, Mapping):
+        return None
+    read_as: type = list if issubclass(list, shape) else set
+    return (read_as, args, found) if issubclass(read_as, shape) else None

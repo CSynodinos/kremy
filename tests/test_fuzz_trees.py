@@ -1,6 +1,7 @@
 """
 Class apps of any shape: groups in groups to four command words, each group with its commands, made as an app is
-written (`class Deploy(CommandGroup, groups = [...])`). Every path runs its own command and no other, every group's help
+written (`class Deploy(CommandGroup, groups = [...])`), each command with a number and a list in brackets. Every path
+runs its own command and no other, every group's help
 lists what is under it, and a path one mistake away is a usage error whose fix reads clean (`fuzzing.oracles`) and,
 with nothing left to choose, runs a command of the app.
 """
@@ -49,19 +50,20 @@ _LEVEL_OF: dict[type, int] = {}
 
 
 def _command(path: str) -> Callable[..., None]:
-    def command(self: object, value: int = 0) -> None:
+    def command(self: object, value: int = 0, items: list[int] = []) -> None:
         """
         Record what reached it.
 
         Args:
             value: A number, typed by place.
+            items: Numbers, in brackets.
         """
         levels: list[int] = []
         layer = self
         while isinstance(layer, CommandGroup):
             levels.append(getattr(layer, f"n{_LEVEL_OF[type(layer)]}"))
             layer = layer.kremy.parent
-        CALLS.append((path, {"value": value, "levels": tuple(levels)}))
+        CALLS.append((path, {"value": value, "items": items, "levels": tuple(levels)}))
         return
 
     return command
@@ -70,7 +72,7 @@ def _command(path: str) -> Callable[..., None]:
 def _build(tree: Tree, word: str, path: tuple[str, ...], base: type) -> type:
     """
     The class of a group (or the app, at no path), its groups built first, as an app is written; a group has a flag of
-    its level, `--n1` to `--n3`, and each command a positional.
+    its level, `--n1` to `--n3`, and each command two positionals, the second in brackets.
     """
     groups = [_build(sub, sub_word, (*path, sub_word), CommandGroup) for sub_word, sub in tree.groups.items()]
 
@@ -111,14 +113,17 @@ def test_every_path_runs_its_command_and_a_near_one_is_fixed(tree: Tree, data: s
     runner = Runner(cli, program = "app")
     commands, groups = _paths(tree)
     for path in commands:
-        #* The command's value by place, and each group's flag on its path, after the path in any order.
+        #* The command's values by place (its items in brackets, now and then), and each group's flag on its path,
+        #* after the path in any order.
         value = data.draw(st.integers(min_value = -9, max_value = 99))
+        items = data.draw(st.one_of(st.none(), st.lists(st.integers(min_value = -9, max_value = 99), max_size = 3)))
         levels = tuple(data.draw(st.integers(min_value = 0, max_value = 99)) for _ in path[:-1])
         flags = data.draw(st.permutations([[f"--n{level}", str(number)] for level, number in enumerate(levels, 1)]))
-        argv = [*path, str(value), *[word for pair in flags for word in pair]]
+        typed_items = [] if items is None else [f"[{','.join(str(item) for item in items)}]"]
+        argv = [*path, str(value), *typed_items, *[word for pair in flags for word in pair]]
         CALLS.clear()
         result = runner.invoke(argv)
-        expected = [(" ".join(path), {"value": value, "levels": levels[::-1]})]
+        expected = [(" ".join(path), {"value": value, "items": items or [], "levels": levels[::-1]})]
         assert (result.exit_code, result.output, CALLS) == (0, "", expected), f"{argv}:\n{result.output}"
     for path in [(), *groups]:
         help_text = runner.invoke([*path, "--help"]).output
@@ -127,12 +132,14 @@ def test_every_path_runs_its_command_and_a_near_one_is_fixed(tree: Tree, data: s
             node = node.groups[word]
         for word in (*node.commands, *node.groups):
             assert f"  {word} " in help_text, f"{word} missing from the help of {path}:\n{help_text}"
-    #* One mistake: a word misspelled, dropped or doubled.
+    #* One mistake: a word misspelled, dropped or doubled; and the items after it now and then, in brackets or not,
+    #* split by the shell, or with an empty one.
     path = list(data.draw(st.sampled_from(commands)))
     at = data.draw(st.integers(min_value = 0, max_value = len(path) - 1))
     word = path[at]
     mistake = data.draw(st.sampled_from([word[1:], word[:-1] + word[-1] * 2, word[1] + word[0] + word[2:], ""]))
-    near = [*path[:at], *([mistake] if mistake else []), *path[at + 1:]]
+    after = data.draw(st.sampled_from([[], ["1", "[2,3]"], ["1", "2,3"], ["1", "[2,", "3]"], ["1", "[2,,3]"]]))
+    near = [*path[:at], *([mistake] if mistake else []), *path[at + 1:], *after]
     result = check_run(cli, near, program = "app")
     fixes = [line.removeprefix("write: ") for line in result.stderr.splitlines() if line.startswith("write: ")]
     if fixes and "<" not in fixes[0]:
@@ -142,7 +149,9 @@ def test_every_path_runs_its_command_and_a_near_one_is_fixed(tree: Tree, data: s
         #* fixed as `gamma delta alpha`: alpha is delta's value, no int): the line reads clean, only a value is wrong.
         errors = [line for line in fixed.stderr.splitlines() if line.startswith("error: ")]
         ran = (fixed.exit_code, len(CALLS)) == (0, 1)
-        refused_a_value = fixed.exit_code == 2 and all(re.match(r"error: (<value>|--n\d): ", line) for line in errors)
+        refused_a_value = fixed.exit_code == 2 and all(
+            re.match(r"error: (<value>|<items>|--n\d)( \(the \w+\))?:? ", line) for line in errors
+            )
         assert ran or refused_a_value, f"{near} was fixed as {fixes[0]}:\n{fixed.output}"
 
 

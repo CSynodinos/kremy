@@ -184,6 +184,66 @@ A key typed twice is refused, since which value was meant is yours to say. Only 
 `defaultdict`), only as a flag (a positional is one word), and a value is one thing, never a list. A command that
 wants to print a `dict` returns `JsonOut(value)`.
 
+### A list as one argument: `[a,b,c]`
+
+A positional annotated as a collection (`list`, `tuple`, `set`, `frozenset`, or an abstract one such as `Sequence` or
+`Iterable`) takes one word in brackets, its items split at the commas, each read as the annotation says; `[]` is
+empty, and the spaces around an item are dropped. Quote the word: a shell reads brackets as a pattern, and splits at
+spaces. A fixed-length tuple (`tuple[int, str]`) takes exactly as many items. There is no escape: an item can't hold
+a comma. A word typed without its brackets, or with an empty item, gets a fix line that writes them, or leaves it out,
+when the items it writes are then read without a problem; a word without brackets is read as if it had them, so its
+items' own problems are said with it.
+
+<!-- file: sizes -->
+```python
+from kremy import run
+
+
+def total(sizes: list[int], unit: str = "MB") -> str:
+    """
+    Add sizes up.
+
+    Args:
+        sizes: The sizes, in brackets.
+    """
+    return f"{sum(sizes)} {unit}"
+
+
+run(total)
+```
+
+```console
+$ sizes '[1,2,3]' GB
+6 GB
+$ sizes --help
+usage: sizes <sizes: [int,...]> [<unit: text>]
+
+Add sizes up.
+
+Arguments
+  <sizes>, --sizes  [int,...]  The sizes, in brackets. (required)
+  <unit>, --unit    text       (default: MB)
+$ sizes 1,2
+error: <sizes>: "1,2" is not a list: write it in brackets, items split by commas
+write: sizes '[1,2]'
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+$ sizes '[1,x]'
+error: <sizes> (the second): "x" is not an int
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+$ sizes '[1,,2]'
+error: <sizes> (the second) is empty: write a value there, or remove its comma
+write: sizes '[1,2]'
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+$ sizes [1, 2]
+error: the shell split [1, 2] at its spaces: write it without them, or in quotes
+write: sizes '[1,2]'
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+```
+
 ### JSON in: `JsonIn[T]`
 
 When one word should carry more than flat pairs (nesting, numbers, lists), the flag or argument is `JsonIn[T]`: JSON

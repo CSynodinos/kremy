@@ -5,7 +5,8 @@ enforced does all the parsing and checking (`coerce = True` for text, `deep = Tr
 options set for every value read), through `validate_record`, which checks a call without making it: kremy calls the
 command itself afterwards, so an `InvalidDataError` raised inside the app's own code is never taken for a wrong
 command line. Every value problem is reported at once, in terms of what the user typed. A default its annotation
-refuses is the developer's mistake: a `KremyDefinitionError`.
+refuses is the developer's mistake: a `KremyDefinitionError`. A positional of a collection is one word in brackets
+(`[a,b,c]`), split into its items here, before enforced reads each.
 """
 from .._scan import FlagText, ScannedCommand
 from .._spec import (
@@ -15,6 +16,9 @@ from .._spec import (
     KremyDefinitionError,
     Flag,
     Positional,
+    bracketed,
+    bracketed_annotation,
+    bracketed_parts,
     function_label,
     without_trailing_underscore,
     )
@@ -28,7 +32,7 @@ from typing import (
     get_args,
     get_origin,
     )
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import UnionType
 from enforced import InvalidDataError, with_options
 from enforced.data_types import SecretStr
@@ -74,12 +78,16 @@ class ValueProblem:
         name (str): The parameter's Python name.
         typed_as (str): How the user typed it: a flag's form (`--steps`), a positional's form when typed by name,
             else its name as the help shows it (`<name>`).
-        item (int | None): For a list flag or `*args`, which word (0 for the first); `None` for a single value.
-        kind (str): enforced's `type` for it: `type`, `invalid`, `missing`, and the rest.
+        item (int | None): For a list flag or `*args`, which word (0 for the first), for a positional typed in
+            brackets which item; `None` for a single value.
+        kind (str): enforced's `type` for it: `type`, `invalid`, `missing`, and the rest; or kremy's own for a
+            positional typed in brackets: `brackets` (the word isn't in brackets), `empty` (an item is empty), `count`
+            (a fixed-length tuple's items are too few or too many).
         text (str | None): What was typed; `None` when nothing was, or for a secret.
         expected (str): What enforced expected, as it names it (`int`, `Port`).
         reason (str): enforced's reason for an invalid value (`must be between 1 and 65535`), else its message.
         key (str | None): For a dict flag, the key whose value it is; `None` for any other.
+        typed_items (int | None): For `count`, how many items were typed; `None` for any other.
     """
     name: str
     typed_as: str
@@ -89,6 +97,7 @@ class ValueProblem:
     expected: str
     reason: str
     key: str | None = None
+    typed_items: int | None = None
 
 
 class ValueProblems(Exception):
@@ -127,6 +136,87 @@ def _problems_of(error: InvalidDataError) -> list[EnforcedProblem]:
     return cast(list[EnforcedProblem], error.errors())
 
 
+@dataclass(frozen = True, slots = True)
+class _BracketedWords:
+    """
+    The positionals typed in brackets, split into their items.
+
+    Args:
+        items (dict[str, list[str] | tuple[str, ...]]): What enforced reads for each, by name: its items, empty ones
+            left out (a tuple's as a tuple, so that its length is checked).
+        places (dict[str, tuple[int, ...]]): Each item's place in the word typed, by name: an item enforced refuses is
+            reported where the user typed it.
+        refused (frozenset[str]): Those whose word kremy refused whole: enforced's problems with them are left out.
+        problems (tuple[ValueProblem, ...]): kremy's own problems with them.
+    """
+    items: dict[str, list[str] | tuple[str, ...]]
+    places: dict[str, tuple[int, ...]]
+    refused: frozenset[str]
+    problems: tuple[ValueProblem, ...]
+
+
+def _split_brackets(spec: CommandSpec, scanned: ScannedCommand) -> _BracketedWords:
+    """
+    Each positional of a collection typed, its word split into items: `[a,b,c]` is `a`, `b`, `c`, each without the
+    spaces around it, `[]` none. No brackets, an empty item, or a fixed-length tuple's items too few or too many is
+    kremy's problem; a word not in brackets is still read as if it were (`a` as `[a]`), so that its items' own problems
+    are reported with it, and a fix line that writes it in brackets is never refused again.
+    """
+    items: dict[str, list[str] | tuple[str, ...]] = {}
+    places: dict[str, tuple[int, ...]] = {}
+    refused: set[str] = set()
+    problems: list[ValueProblem] = []
+    for positional in spec.positionals:
+        shape = bracketed(positional.annotation)
+        if positional.variadic or shape is None:
+            continue
+        text = scanned.named_positionals.get(positional.name)
+        if text is None:
+            text = scanned.placed_positionals.get(positional.name)
+        if text is None:
+            continue
+        by_name = positional.name in scanned.named_positionals
+        typed_as = (
+            _determine_flag_format(positional, scanned, None) if by_name
+            else f"<{without_trailing_underscore(positional.name)}>"
+            )
+        shown = None if is_secret(positional.annotation) else text
+
+        def problem(kind: str, item: int | None = None, typed_items: int | None = None) -> ValueProblem:
+            return ValueProblem(
+                name = positional.name,
+                typed_as = typed_as,
+                item = item,
+                kind = kind,
+                text = shown,
+                expected = "",
+                reason = "",
+                typed_items = typed_items,
+                )
+
+        closed, typed_parts = bracketed_parts(text)
+        if not closed:
+            problems.append(problem("brackets"))
+        parts = [part.strip() for part in typed_parts]
+        empty = [place for place, part in enumerate(parts) if not part]
+        problems.extend(problem("empty", place) for place in empty)
+        if shape.fixed and (empty or len(parts) != len(shape.items)):
+            if not empty:
+                problems.append(problem("count", typed_items = len(parts)))
+            refused.add(positional.name)
+            continue
+        kept = tuple(place for place, part in enumerate(parts) if part)
+        values = [parts[place] for place in kept]
+        items[positional.name] = tuple(values) if shape.collection is tuple else values
+        places[positional.name] = kept
+    return _BracketedWords(
+        items = items,
+        places = places,
+        refused = frozenset(refused),
+        problems = tuple(problems),
+        )
+
+
 #* One of enforced's problems, the class it is declared in (`None`: the command's own parameters), and its error.
 type _Found = tuple[EnforcedProblem, LayerSpec | None, InvalidDataError]
 
@@ -147,11 +237,14 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
         KremyDefinitionError: A default its annotation refuses.
     """
     has_self = _target_has_self(spec)
+    brackets = _split_brackets(spec, scanned)
     #* Every layer checked, every problem gathered before any is reported: one line's problems at once, across the
     #* app, the group and the command.
     found: list[_Found] = []
     try:
-        args, kwargs = _DeepLaxValidator.validate_record(_record_spec(spec, scanned, has_self = has_self))
+        args, kwargs = _DeepLaxValidator.validate_record(
+            _record_spec(spec, scanned, has_self = has_self, brackets = brackets)
+            )
     except InvalidDataError as error:
         found.extend((problem, None, error) for problem in _problems_of(error))
         args, kwargs = (), {}
@@ -161,8 +254,8 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
             layers.append(_validation_layer(layer, scanned))
         except InvalidDataError as error:
             found.extend((problem, layer, error) for problem in _problems_of(error))
-    if found:
-        _raise_problems(found, spec, scanned)
+    if found or brackets.problems:
+        _raise_problems(found, spec, scanned, brackets)
     if has_self:
         args = args[1:]     # the stand-in for self, never checked
     return BoundCall(
@@ -220,10 +313,16 @@ def _validation_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, An
     return dict(kwargs)
 
 
-def _raise_problems(found: list[_Found], spec: CommandSpec, scanned: ScannedCommand) -> None:
+def _raise_problems(
+    found: list[_Found],
+    spec: CommandSpec,
+    scanned: ScannedCommand,
+    brackets: _BracketedWords,
+    ) -> None:
     """
     enforced's problems, of every layer, as kremy reports them: a default its annotation refuses is the developer's;
-    the rest every value typed wrong, at once, in the order of the parameters.
+    the rest every value typed wrong, at once, with kremy's own of the words typed in brackets, in the order of the
+    parameters (an item enforced refused by its place in the word typed).
 
     Raises:
         KremyDefinitionError: A default its annotation refuses.
@@ -239,11 +338,16 @@ def _raise_problems(found: list[_Found], spec: CommandSpec, scanned: ScannedComm
                 )
             refusal.about = layer.cls if layer is not None else None
             raise refusal
-    value_problems: list[ValueProblem] = []
+    value_problems: list[ValueProblem] = list(brackets.problems)
     for problem, _, error in found:
         value_problem = _read_enforced_problem(problem, spec, scanned)
         if value_problem is None:
             raise error     #! loc names no parameter: not a value typed but kremy's own bug, re-raised whole
+        if value_problem.name in brackets.refused:
+            continue        # its word is refused whole: what enforced made of a stand-in says nothing
+        places = brackets.places.get(value_problem.name)
+        if places is not None and value_problem.item is not None and value_problem.item < len(places):
+            value_problem = replace(value_problem, item = places[value_problem.item])
         value_problems.append(value_problem)
     order = _parameter_order(spec)
     value_problems.sort(key = lambda problem: (order[problem.name], -1 if problem.item is None else problem.item))
@@ -262,15 +366,28 @@ def _target_has_self(spec: CommandSpec) -> bool:
 
 
 def _record(spec: CommandSpec) -> dict[str, object]:
-    """Each positional's and own flag's annotation by name, `Any` for an unannotated one (the text, unchecked)."""
-    parameters: list[Positional | Flag] = [*spec.positionals, *_own_flags(spec)]
-    return {
-        parameter.name: Any if parameter.annotation is UNANNOTATED else parameter.annotation
-        for parameter in parameters
-        }
+    """
+    Each positional's and own flag's annotation by name, `Any` for an unannotated one (the text, unchecked); a
+    positional typed in brackets as its items are read (`bracketed_annotation`: `Iterable[int]` as `list[int]`).
+    """
+    record: dict[str, object] = {}
+    for parameter in (*spec.positionals, *_own_flags(spec)):
+        annotation = parameter.annotation
+        if annotation is UNANNOTATED:
+            annotation = Any
+        elif isinstance(parameter, Positional) and not parameter.variadic and bracketed(annotation) is not None:
+            annotation = bracketed_annotation(annotation)
+        record[parameter.name] = annotation
+    return record
 
 
-def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) -> dict[str, Any]:
+def _record_spec(
+    spec: CommandSpec,
+    scanned: ScannedCommand,
+    *,
+    has_self: bool,
+    brackets: _BracketedWords,
+    ) -> dict[str, Any]:
     """
     What `validate_record` checks: the target, the record, and the positionals and typed flags as text.
 
@@ -278,6 +395,8 @@ def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) 
         spec (CommandSpec): The command.
         scanned (ScannedCommand): What was typed.
         has_self (bool): The target takes `self` first: a stand-in (`None`) is given for it, and not checked.
+        brackets (_BracketedWords): The positionals typed in brackets, split: their items are given instead of the
+            word (an empty collection for one refused whole, which holds its place).
     """
     #* A list flag's texts are a list: enforced converts it to the list, set or tuple the flag is annotated as. Only
     #* the command's own: a class's flags are checked for its object (`_validation_layer`).
@@ -299,13 +418,18 @@ def _record_spec(spec: CommandSpec, scanned: ScannedCommand, *, has_self: bool) 
         if text is None:
             by_place = False            # its default: Python fills it, so every one after is passed by name
             continue
+        value: object = text
+        if positional.name in brackets.items:
+            value = brackets.items[positional.name]
+        elif positional.name in brackets.refused:
+            value = []
         #* After a switch made of a plain parameter (it holds the place), or after a default left, by name. One before
         #* / is never left out with another after it: by place only, it is filled first.
         by_place = by_place and not positional.by_name
         if by_place:
-            args.append(text)
+            args.append(value)
         else:
-            kwargs[positional.name] = text
+            kwargs[positional.name] = value
     return {
         "object_name": spec.target,
         "record": _record(spec),

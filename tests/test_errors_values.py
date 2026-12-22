@@ -15,7 +15,7 @@ import pytest
 from enforced import Check
 from enforced.data_types import SecretStr
 
-from kremy import Main
+from kremy import Main, TextTransform
 from kremy._values.bind import ValueProblems, bind_parameters
 from kremy._errors import ErrorLine, RunContext, value_problem_line
 from kremy._errors.values import _as_a, _ordinal
@@ -415,3 +415,19 @@ def test_a_choice_is_named_by_its_values_alone(annotation: object, expected: str
 
     pick.__annotations__["value"] = annotation
     assert value_lines(pick, ["x"]) == [f'<value>: "x" is not {expected}']
+
+
+class Even(TextTransform[int]):
+    """An even number."""
+
+    @classmethod
+    def transform(cls, raw: str) -> int:
+        article = "an" if raw == "1" else "a"
+        raise ValueError(f"not {article} even number: write 2")
+
+
+@pytest.mark.parametrize("typed", ["1", "3"])
+def test_a_reason_s_own_verdict_is_left_out(typed: str) -> None:
+    def pick(value: Even) -> None: ...
+
+    assert value_lines(pick, [typed]) == [f'<value>: "{typed}" is not an Even[text]: write 2']

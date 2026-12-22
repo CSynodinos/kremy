@@ -494,15 +494,3 @@ def test_a_secret_typed_another_way_is_hidden(
     assert result.exit_code == 2
     assert stderr.partition("usage: ")[0] == problems
     assert "s3cret" not in stderr and "1234" not in stderr
-
-
-def _refuse(text: SecretStr) -> bool:
-    raise ValueError(f"{text.get_secret_value()} is too short")
-
-
-def checked(key: Annotated[SecretStr, _refuse], *, times: int = 1) -> None:
-    """Store a checked key."""
-
-
-def test_a_reason_that_repeats_the_secret_is_left_out() -> None:
-    assert "s3cret" not in _stderr(checked, ["s3cret"])

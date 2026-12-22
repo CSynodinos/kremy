@@ -47,6 +47,14 @@ def test_any_other_exception_goes_to_the_hook_it_replaced(hooked: list[BaseExcep
     assert hooked == [other]
 
 
+def test_a_refusal_that_knows_no_class_keeps_its_traceback(hooked: list[BaseException]) -> None:
+    _refusal()
+    refusal = KremyDefinitionError("raised by hand")
+    assert refusal.about is None
+    sys.excepthook(KremyDefinitionError, refusal, None)
+    assert hooked == [refusal]
+
+
 def test_the_hook_is_installed_once(hooked: list[BaseException]) -> None:
     _refusal()
     first = sys.excepthook

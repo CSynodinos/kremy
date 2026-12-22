@@ -49,8 +49,6 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
         #* A dict's value problem names its key, and says what the value is: `--limit cpu: "x" is not an int`.
         head = f"{problem.typed_as} {problem.key}"
         annotation = dict_types(annotation)[1]
-    if problem.kind == "invalid" and problem.text is None and _reason_quotes_it(problem, ctx):
-        problem = replace(problem, kind = "type")       # a check's own reason that repeats the secret
     shape = bracketed(annotation) if isinstance(parameter, Positional) and not parameter.variadic else None
     if shape is not None and problem.item is not None and shape.items:
         #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
@@ -89,22 +87,6 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
     return ErrorLine(f"{sentence} {hint}" if hint else sentence, marks = marks)
-
-
-def _reason_quotes_it(problem: ValueProblem, ctx: RunContext) -> bool:
-    """Whether a refusal's reason repeats what was typed for a secret (`s3cret is too short`, a `transform`'s own)."""
-    scanned = ctx.scanned
-    if scanned is None:
-        return False
-    typed = scanned.flags.get(problem.name)
-    texts = [
-        *([typed] if isinstance(typed, str) else typed.values() if isinstance(typed, dict) else ()),
-        *(typed if isinstance(typed, list) else ()),
-        *(texts[problem.name] for texts in (scanned.named_positionals, scanned.placed_positionals) if problem.name in texts),
-        ]
-    #* An item of `*args`, or of a word in brackets, alone too.
-    words = [*texts, *(part.strip() for text in texts for part in text.strip("[]").split(",")), *scanned.positionals]
-    return any(word and word in problem.reason for word in words)
 
 
 def _meant_values(annotation: object, text: str | None) -> str:

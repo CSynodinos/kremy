@@ -92,7 +92,7 @@ def _(e: ValueProblems, ctx: RunContext) -> KremyIssueDisplay:
     """
     Every value enforced refused, a line each (`value_problem_line`), in their order, the required flags not typed in
     one. The positionals typed without brackets or with an empty item share one `write:` line, under the last of their
-    lines, that writes each in brackets without its empty items (`values_fix`: only if they are then read without a
+    lines, that writes each in brackets without its empty items (`values_fix`: only if the line is then read without a
     problem); never for a secret. The flags not typed are in it too, or in one of their own when nothing else is wrong.
     """
     missing = [problem for problem in e.problems if problem.kind == "missing"]

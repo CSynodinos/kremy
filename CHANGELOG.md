@@ -30,7 +30,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   (`(default: [a,b])`). A word without its brackets (`a,b`) is refused with a fix line that writes them
   (`write: app '[a,b]'`), its items read as if it had them (`app a` for a `list[int]` is also `"a" is not an int`);
   an empty item (`[a,,b]`) with a fix line that leaves it out (`write: app '[a,b]'`); several such problems share
-  one fix line, given only when the values it writes are then read without a problem; an item of the wrong type is
+  one fix line, given only when the line it writes is then read without a problem; an item of the wrong type is
   refused by its place (`<sizes> (the second): "x" is not an int`), and a list the shell split at its spaces (`[1, 2]` unquoted) is found
   whole: `the shell split [1, 2] at its spaces: write it without them, or in quotes`, with its fix. Completion offers
   nothing for such a positional. A flag of a list is unchanged (repeated), and so is `*args`.
@@ -77,7 +77,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   `mycli needs <name> and --token <text>`, then `write: mycli <name> --token <text>` (was `--token is required`, after
   the arguments were typed, with no line).
 - **The help wraps** what a narrow terminal has no room for (defaults, choices, docs), where it cropped them to an
-  ellipsis; on a very narrow one a doc goes under its name. The usage line shortens to `[flags]` with the box counted.
+  ellipsis (a long choice of wide characters too); on a very narrow one a doc goes under its name. The usage line shortens to `[flags]` with the box counted.
 - An app's message (`Fail`, `UsageError`) keeps its lines and tabs; **breaking:** any other control character in it, ANSI
   colours included, is written escaped (`\x1b`), never sent to the terminal.
 - A returned list or tuple is written at once; only an iterator is flushed line by line.
@@ -132,7 +132,8 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 - **`--n1_000` for the flag `-n`** is told as `-n5` typed with two dashes is, with its fix (`-n 1_000`).
 - **A secret could be shown in an error** when it was a passphrase typed without quotes, started with a dash
   (`-s3cret` in a secret's place), or was glued to its flag (`--token:s3cret`, `--tokens3cret`): now `<secret>` in the
-  sentence, the `write:` line and everywhere else.
+  sentence, the `write:` line and everywhere else. `-pq s3cret`, with a switch `-q`, has no `write:` line: it can't be
+  told which of the two is the secret.
 - A `write:` line cut a value that holds ` or `, and didn't quote a program whose path has a space.
 - `status` and `progress` read a label in brackets (`[1/3]`) as rich markup.
 - `echo` in a program with no console (`pythonw`) raised.

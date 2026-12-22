@@ -189,7 +189,7 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
     without brackets or with an empty item: each one's word written in brackets,
     its empty items left out (`a,b` as `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as
     typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
-    and those positionals' values are then read without a problem: a `write:` line is never one that would fail again.
+    and every value typed is then read without a problem: a `write:` line is never one that would fail again.
     Empty when a word can't be found where it was typed, or the line would fail.
 
     Args:

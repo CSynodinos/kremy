@@ -23,8 +23,12 @@ class KremyEnv(StrEnum):
         DEBUG: `KREMY_DEBUG`. Set, every display that hides something shows it whole: kremy's own frames in the
             traceback of the app's exception (`TracebackDisplay`), the Python traceback of a refusal
             (`LibTracebackDisplay`). For whoever works on an app, or on kremy.
+        COMPLETE: `KREMY_COMPLETE`. Set to a shell (`bash`, `zsh`, `fish`), the app prints that shell's
+            completion script; set to `<shell>_complete` by that script, it answers what to offer at the word being
+            typed. Either way no command runs.
     """
     DEBUG = "KREMY_DEBUG"
+    COMPLETE = "KREMY_COMPLETE"
 
 
 def env_flag(variable: KremyEnv) -> bool:

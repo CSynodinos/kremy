@@ -46,6 +46,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final, Literal, NoReturn, cast
 from enforced import validate
+import os
 import sys
 
 if TYPE_CHECKING:
@@ -248,6 +249,19 @@ class Main:
                 exception (its traceback on stderr), 130 for Ctrl-C. `sys.exit` in the app exits as anywhere.
         """
         words = sys.argv[1:] if argv is None else list(argv)
+        #* A completion request (`KremyEnv.COMPLETE`, read by its name: a run never loads `_kremy_env`) is answered
+        #* from the spec: the app is never run, no layer entered, no level set.
+        if request := os.environ.get("KREMY_COMPLETE"):
+            from .._completion.request import answer
+            code = answer(
+                request,
+                self._app if self._app is not None else self._spec,
+                version = self._version is not None,
+                program = program_name() or self._fallback_name(),
+                )
+            if argv is None:
+                sys.exit(code)
+            return code
         previous = set_level(0)
         try:
             code = self._run(words)

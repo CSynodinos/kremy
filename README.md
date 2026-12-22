@@ -288,6 +288,8 @@ tables](https://csynodinos.github.io/kremy/output/).
 - [**Class apps**](https://csynodinos.github.io/kremy/class-apps/): naming the app once, mixins, set-up and tear-down, groups inside groups,
   hidden commands and flags.
 - [**Plugins**](https://csynodinos.github.io/kremy/plugins/): commands and groups from other installed packages, through entry points.
+- [**Shell completion**](https://csynodinos.github.io/kremy/completion/): TAB completes commands, flags and choices in bash,
+  zsh and fish, one line in the shell's start-up file.
 - [**Testing**](https://csynodinos.github.io/kremy/testing/): `kremy.testing.Runner` runs an app in the test's process and hands back its exit
   code and output; a plugin is tested the same way.
 

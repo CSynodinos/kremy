@@ -167,7 +167,7 @@ def test_an_unreadable_flag_is_said_once_and_off(
 
 def test_the_environment_variables_kremy_reads() -> None:
     #* one place lists them all
-    assert {member.value for member in KremyEnv} == {"KREMY_DEBUG"}
+    assert {member.value for member in KremyEnv} == {"KREMY_DEBUG", "KREMY_COMPLETE"}
 
 
 def test_the_words_a_fix_corrects_are_bold_on_a_terminal() -> None:

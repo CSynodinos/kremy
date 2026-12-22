@@ -62,7 +62,15 @@ from .kinds import (
     )
 from .validate import check_parameter
 from .build import get_function_spec, get_method_spec
-from .docstrings import ARG_HEADINGS, arg_docs_from_docstring, indent_of
+from .docstrings import (
+    ARG_HEADINGS,
+    SECTION_HEADINGS,
+    arg_docs_from_docstring,
+    docstring_paragraphs,
+    docstring_summary,
+    indent_of,
+    section_heading,
+    )
 
 
 __all__ = [
@@ -70,8 +78,10 @@ __all__ = [
     "FLAG_DOC",
     "FLAG_SHORT",
     "REQUIRED",
+    "SECTION_HEADINGS",
     "UNANNOTATED",
     "AppSpec",
+    "Bracketed",
     "BrokenPlugin",
     "CommandSpec",
     "DEEPEST",
@@ -81,22 +91,23 @@ __all__ = [
     "KremyDefinitionError",
     "LayerSpec",
     "Node",
-    "Bracketed",
     "Positional",
     "annotation_name",
     "arg_docs_from_docstring",
+    "bracketed",
+    "bracketed_annotation",
+    "bracketed_parts",
     "check_parameter",
     "check_typed_once",
     "command_key",
     "describe_object",
     "dict_types",
+    "docstring_paragraphs",
+    "docstring_summary",
     "every_command",
     "flag_form",
     "flag_kind",
     "forms_of",
-    "bracketed",
-    "bracketed_annotation",
-    "bracketed_parts",
     "function_label",
     "get_displayed_entries",
     "get_function_spec",
@@ -112,6 +123,7 @@ __all__ = [
     "mark_hidden",
     "mark_hidden_flags",
     "reads_as_int",
+    "section_heading",
     "transform_input",
     "typemodel_base",
     "with_hidden_flags",

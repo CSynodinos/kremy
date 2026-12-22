@@ -1,0 +1,31 @@
+#compdef mycli
+
+_mycli_kremy_complete() {
+    local line listing joined="${(pj:\n:)${(@Q)words[2,CURRENT]}}"
+    local -a parts described plain
+    for line in "${(@f)$(_KREMY_COMPLETE_WORDS=$joined KREMY_COMPLETE=zsh_complete 'mycli' 2> /dev/null)}"; do
+        parts=("${(@ps:\t:)line}")
+        case $parts[1] in
+            plain)
+                #* `_describe` reads `value:description`: a `:` in the value is escaped
+                if [[ -n $parts[3] ]]; then
+                    described+=("${parts[2]//:/\\:}:$parts[3]")
+                else
+                    plain+=("$parts[2]")
+                fi ;;
+            file) listing=file ;;
+            dir) listing=dir ;;
+        esac
+    done
+    (( $#described )) && _describe -V values described
+    (( $#plain )) && compadd -V values -a plain
+    [[ $listing == file ]] && _files
+    [[ $listing == dir ]] && _files -/
+    return 0
+}
+
+if [[ $zsh_eval_context[-1] == loadautofunc ]]; then
+    _mycli_kremy_complete "$@"
+else
+    compdef _mycli_kremy_complete 'mycli'
+fi

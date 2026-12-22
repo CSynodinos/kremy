@@ -18,6 +18,8 @@
 # The fuzz and soak tests (tests/test_fuzz_*.py, tests/test_soak.py) run in every suite above at their small budget
 # (Hypothesis's ci profile, a few hundred soak rounds); the fuzz-and-soak job runs them harder, on Linux and 3.14
 # (--fuzz deep, --soak 5000), and keeps no Hypothesis database between runs: a failure prints its smallest case.
+# The completion scripts (tests/test_completion_scripts.py) run in their real shells where the suite runs: fish and zsh
+# installed on Linux, bash there already (none on Windows). A shell that is missing skips its tests, saying so.
 # The start-up guards (tests/test_startup_budget.py) run in every suite: what a run may import, and ceilings about ten
 # times a developer's figures, which a slow or Windows runner passes. Left out for now: the examples (examples/ isn't in
 # the repository; python examples is run by hand) and the start-up figures themselves (tests/import_time.py measures
@@ -50,6 +52,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: ${{ matrix.python-version == '3.15' }}
       - run: pip install -e ".[dev]"
+      - name: The shells completion is tested in
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y fish zsh
 
       - name: Suite
         if: matrix.os != 'ubuntu-latest' || matrix.python-version == '3.13' || matrix.python-version == '3.15'
@@ -93,6 +98,9 @@ jobs:
         with:
           python-version: "3.14t"
       - run: pip install -e . pytest hypothesis
+      - name: The shells completion is tested in
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y fish zsh
 
       - name: The GIL is off, and stays off once kremy is imported
         run: >-

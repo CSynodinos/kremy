@@ -2,9 +2,8 @@
 A docstring's parts for the help, all of it but `Args:`: the summary, the description and the Google sections.
 """
 from .display import HelpSection
-from .._spec import ARG_HEADINGS, indent_of
+from .._spec import ARG_HEADINGS, docstring_paragraphs, docstring_summary, indent_of, section_heading
 from typing import Final
-from collections.abc import Iterable
 import textwrap
 
 
@@ -25,8 +24,8 @@ def docstring_parts(doc: str) -> tuple[str, str, tuple[HelpSection, ...]]:
     head: list[str] = []
     parts: list[tuple[str, list[str]]] = []
     for line in doc.splitlines():
-        heading = line.rstrip()[:-1] if line.rstrip().endswith(":") and indent_of(line) == 0 else ""
-        if heading in _SECTION_HEADINGS:
+        heading = section_heading(line)
+        if heading:
             parts.append((heading, []))
         elif not parts:
             head.append(line)
@@ -35,46 +34,22 @@ def docstring_parts(doc: str) -> tuple[str, str, tuple[HelpSection, ...]]:
             if line.strip() and indent_of(line) == 0 and parts[-1][0]:
                 parts.append(("", []))
             parts[-1][1].append(line)
-    paragraphs = _paragraphs(head)
     sections: list[HelpSection] = []
     for title, lines in parts:
         if title in ARG_HEADINGS:
             continue                                        # its entries are the rows' docs
         verbatim = title in _VERBATIM_HEADINGS
         body = textwrap.dedent("\n".join(lines)).strip("\n")
-        text = body.rstrip() if verbatim else "\n\n".join(_paragraphs(body.splitlines()))
+        text = body.rstrip() if verbatim else "\n\n".join(docstring_paragraphs(body.splitlines()))
         if text:
             sections.append(HelpSection(title = title, text = text, verbatim = verbatim))
     return (
-        paragraphs[0] if paragraphs else "",
-        "\n\n".join(paragraphs[1:]),
+        docstring_summary(doc),
+        "\n\n".join(docstring_paragraphs(head)[1:]),
         tuple(sections),
         )
 
 
-#* Google style's section headings (a line at the margin ending in `:`); any other such line is text.
-_SECTION_HEADINGS: Final = frozenset({
-    *ARG_HEADINGS, "Attributes", "Example", "Examples", "Keyword Args", "Keyword Arguments", "Methods", "Note",
-    "Notes", "Other Parameters", "Raises", "References", "Return", "Returns", "See Also", "Todo", "Warning",
-    "Warnings", "Warns", "Yield", "Yields",
-    })
 #* Shown as written: a command line in an example must stay copyable.
 _VERBATIM_HEADINGS: Final = frozenset({"Example", "Examples"})
 
-
-def _paragraphs(lines: Iterable[str]) -> list[str]:
-    """
-    Lines split at blank ones into paragraphs: one whose lines are all at the margin joined into one line (rich
-    wraps it), one with an indented line kept as written (a list, a code block).
-    """
-    paragraphs: list[list[str]] = [[]]
-    for line in lines:
-        if line.strip():
-            paragraphs[-1].append(line.rstrip())
-        elif paragraphs[-1]:
-            paragraphs.append([])
-    return [
-        " ".join(part.strip() for part in paragraph) if all(indent_of(part) == 0 for part in paragraph)
-        else "\n".join(paragraph)
-        for paragraph in paragraphs if paragraph
-        ]

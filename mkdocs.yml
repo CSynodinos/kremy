@@ -52,6 +52,7 @@ nav:
   - When it goes wrong: errors.md
   - Version, verbose output and logs: output.md
   - Plugins: plugins.md
+  - Shell completion: completion.md
   - Testing: testing.md
   - Changelog: changelog.md
 

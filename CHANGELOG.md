@@ -9,6 +9,18 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 
 ### Added
 
+- **Shell completion** in bash, zsh and fish, with nothing to write in the app: TAB offers the commands and
+  groups of the path typed so far with their summaries as the help shows them, after a `-` the flags valid there (every
+  layer's down to the command; short ones after a lone `-`), `--help` and `--version`, every choice of a `Literal` or
+  an `Enum` in full, and files or folders for the path types; any other value is left to the shell's own files. It is
+  dynamic: each TAB asks the app, so a plugin installed is completed at once. The user adds one line to the shell's
+  start-up file:
+  `eval "$(KREMY_COMPLETE=bash mycli)"` in `~/.bashrc`, the same with `zsh` in `~/.zshrc` (after `compinit`), and
+  `KREMY_COMPLETE=fish mycli | source` in `config.fish`; kremy never writes to those files. Never offered: a hidden command, group or flag, a private method, a
+  disabled plugin, a flag already typed (unless it repeats). Only `--flag value` is completed, not `--flag=value`. An
+  app run as `python3 app.py` or `python3 -m mytool` can't be completed (the shell completes `python3`):
+  `KREMY_COMPLETE=bash python3 app.py` is refused, with the fix, to install it as a command (`[project.scripts]`).
+  A new page of the site, "Shell completion".
 - **A list as one argument, in brackets:** a positional annotated as a collection (`list`, `tuple`, `set`,
   `frozenset`, or an abstract one: `Sequence`, `Iterable`, `Collection`, `AbstractSet`...) takes one word,
   `[a,b,c]`, typed by place or by name, its items split at the commas and each read by its type (`list[int]` takes

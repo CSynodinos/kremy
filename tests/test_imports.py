@@ -109,6 +109,34 @@ def test_the_help_loads_rich(tmp_path: Path, word: str) -> None:
     assert out.startswith("usage: ")
 
 
+def test_a_completion_request_loads_no_rich(tmp_path: Path) -> None:
+    #* A TAB is answered from the spec: neither the help nor an error display, and kremy's completion only then.
+    script = tmp_path / "app.py"
+    script.write_text(_APP.replace('"kremy._errors.renderer")', '"kremy._errors.renderer", "kremy._completion")'))
+    env = {**_env(), "KREMY_COMPLETE": "bash_complete", "_KREMY_COMPLETE_WORDS": "Ana\n-"}
+    done = subprocess.run(
+        args = [sys.executable, str(script)],
+        capture_output = True,
+        text = True,
+        timeout = 60,
+        env = env,
+        )
+    assert (done.returncode, done.stderr.strip()) == (0, "loaded: kremy._completion")
+
+
+def test_a_command_that_runs_loads_no_completion(tmp_path: Path) -> None:
+    script = tmp_path / "app.py"
+    script.write_text(_APP.replace('"kremy._errors.renderer")', '"kremy._errors.renderer", "kremy._completion")'))
+    done = subprocess.run(
+        args = [sys.executable, str(script), "Ana"],
+        capture_output = True,
+        text = True,
+        timeout = 60,
+        env = _env(),
+        )
+    assert (done.returncode, done.stderr.strip()) == (0, "loaded: -")
+
+
 _CLASS_APP = '''
 import sys
 from kremy import BaseApp, CommandGroup, Main, flag

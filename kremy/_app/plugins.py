@@ -1,9 +1,6 @@
 """
-Plugins: `CommandGroup` classes from other packages, found through entry points.
-
-All loading goes through one function, `load_plugins`, so that a cache of each plugin's names and flags can stand in
-front of it without changing the contract. What it loads is checked by `build_app_spec` as anything in `Main`'s list
-is: a class, or a factory of one, called once.
+Plugins: `PluginGroup` and `PluginCommand` classes from other packages, found through entry points. What is loaded here
+is checked by `build_app_spec`: a class, or a factory of one, called once.
 
 An app names its plugins' group by its name alone: `class App(BaseApp, plugins = "mycli")` reads `mycli.plugins`; an
 app that names none reads no entry points, and never imports this module.
@@ -51,7 +48,7 @@ def _load(entry_point: EntryPoint) -> Plugin:
     plugin = Plugin(name = entry_point.name, distribution = distribution, loaded = None, version = version)
     try:
         loaded = entry_point.load()
-    except Exception as error:
+    except (Exception, SystemExit) as error:            # a module that ends the program would end the app with it
         reason = f"can't be loaded ({entry_point.value}): {type(error).__name__}: {error}"
         return replace(plugin, broken = f"{plugin.label} {reason}. Fix it, or uninstall its distribution")
     return replace(plugin, loaded = loaded)

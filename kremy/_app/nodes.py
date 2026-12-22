@@ -63,7 +63,7 @@ def resolve_item_type(item: object, place: str) -> GroupClass:
         KremyDefinitionError: Not a group (a plugin among them: it comes from an entry point), a factory that raised,
             or one that returned anything else.
     """
-    made, label = _made(item, place, "a CommandGroup")
+    made, label = _made(item, place, "a CommandGroup", raised = Exception)
     if _is_class_of(made, PluginGroup, PluginCommand):
         kind = "PluginGroup" if _is_class_of(made, PluginGroup) else "PluginCommand"
         raise KremyDefinitionError(
@@ -88,7 +88,7 @@ def resolve_plugin_type(item: object, place: str) -> PluginClass:
         KremyDefinitionError: Not a plugin class (a plain `CommandGroup` among them), a factory that raised, or one
             that returned anything else.
     """
-    made, label = _made(item, place, "a PluginGroup or PluginCommand class")
+    made, label = _made(item, place, "a PluginGroup or PluginCommand class", raised = (Exception, SystemExit))
     if _is_class_of(made, PluginGroup, PluginCommand):
         return cast("PluginClass", made)
     if _is_class_of(made, CommandGroup):
@@ -105,9 +105,21 @@ def _is_class_of(made: object, *kinds: type) -> bool:
     return isinstance(made, type) and issubclass(made, kinds)
 
 
-def _made(item: object, place: str, wanted: str) -> tuple[object, str | None]:
+def _made(
+    item: object,
+    place: str,
+    wanted: str,
+    raised: type[BaseException] | tuple[type[BaseException], ...],
+    ) -> tuple[object, str | None]:
     """
     What an item stands for: a class as it is, with no factory; anything else callable called once, with its label.
+
+    Args:
+        item (object): What was given.
+        place (str): How a message names where it was given.
+        wanted (str): What it should be, as a message says it.
+        raised (type[BaseException] | tuple[type[BaseException], ...]): What a factory may raise and be refused for: a
+            plugin's `sys.exit` too, which must not end the app.
 
     Raises:
         KremyDefinitionError: Nothing callable, or a factory that raised.
@@ -119,7 +131,7 @@ def _made(item: object, place: str, wanted: str) -> tuple[object, str | None]:
     label = function_label(item)
     try:
         return item(), label
-    except Exception as error:
+    except raised as error:
         raise KremyDefinitionError(f"{place}: {label}() raised {type(error).__name__}: {error}") from error
 
 

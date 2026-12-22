@@ -107,20 +107,18 @@ def flag(
     """
     if target is not MISSING:
         if isinstance(target, type):
-            refusal = KremyDefinitionError(
-                f"flag declares one flag; a class of flags is written @flags: @flags above class {target.__name__}"
+            raise _refused(
+                f"flag declares one flag; a class of flags is written @flags: @flags above class {target.__name__}",
+                about = target,
                 )
-            refusal.about = target
-            _show_when_uncaught(refusal)
-            raise refusal
         raise TypeError("flag() takes every argument by keyword: flag(default = ...)")
     factory = MISSING if default_factory is None else default_factory
     if default is not MISSING and factory is not MISSING:
-        raise KremyDefinitionError("flag() takes a default or a default_factory, not both. Give one of them")
+        raise _refused("flag() takes a default or a default_factory, not both. Give one of them")
     if short and not (len(short) == 1 and short.isascii() and short.isalpha()):
-        raise KremyDefinitionError(f'flag(short = "{short}"): a short name is one letter, typed with one dash: short = "v"')
+        raise _refused(f'flag(short = "{short}"): a short name is one letter, typed with one dash: short = "v"')
     if short == "h":
-        raise KremyDefinitionError('flag(short = "h"): -h is kremy\'s, for the help. Choose another letter')
+        raise _refused('flag(short = "h"): -h is kremy\'s, for the help. Choose another letter')
     meta = {
         FLAG_DOC: doc, FLAG_SHORT: short,
         }
@@ -158,7 +156,7 @@ def flags[C: type](cls: C) -> C:
         KremyDefinitionError: As above, about the class (its line is the one shown).
     """
     if not _is_class(cls):
-        raise KremyDefinitionError("@flags goes above a class: @flags above class Retries")
+        raise _refused("@flags goes above a class: @flags above class Retries")
     try:
         _refuse_flags_class(cls)
         own_doc = vars(cls).get("__doc__")
@@ -168,30 +166,20 @@ def flags[C: type](cls: C) -> C:
 
         check_flags_class(cls)
     except KremyDefinitionError as refusal:
-        _show_when_uncaught(refusal)
-        raise
+        from ._errors.at_import import shown_at_import
+
+        raise shown_at_import(refusal)
     type.__setattr__(cls, _FLAGS, True)
     return cls
 
 
-def _show_when_uncaught(refusal: KremyDefinitionError) -> None:
-    """
-    A refusal raised as a module is imported shows as `run` shows one, if nothing catches it. Its place is read now: once
-    the module has failed, Python no longer tells where its classes are.
-    """
-    import inspect
-    from ._errors.renderer import show_uncaught_refusals
+def _refused(message: str, about: type | None = None) -> KremyDefinitionError:
+    """A refusal met while the app's module is imported, shown as `run` shows one when nothing catches it."""
+    from ._errors.at_import import shown_at_import      # only once something is refused: a run never pays for it
 
-    about = refusal.about
-    if about is not None and refusal.at is None:
-        try:
-            file, line = inspect.getsourcefile(about), inspect.getsourcelines(about)[1]
-        except (OSError, TypeError):
-            file, line = None, 0
-        if file is not None:
-            refusal.at = (file, line, about.__qualname__)
-    show_uncaught_refusals()
-    return
+    refusal = KremyDefinitionError(message)
+    refusal.about = about
+    return shown_at_import(refusal)
 
 
 def _is_class(value: object) -> bool:
@@ -210,7 +198,7 @@ def _refuse_flags_class(cls: type[object]) -> None:
         refusal.about = cls
         return refusal
 
-    if issubclass(cls, (BaseApp, CommandGroup)):
+    if issubclass(cls, KremyBase):
         raise refuse(
             f"{name} is a kremy class, and @flags is for the plain class whose flags it mixes in: remove @flags"
             )
@@ -284,7 +272,7 @@ class KremyContext(Generic[RootT, ParentT]):
 
     def find[T](self, kind: type[T]) -> T:
         """
-        Find the nearest object in the tree that fits the type exactly.
+        The nearest object above that is exactly of this class (one of a subclass is not).
 
         Args:
             kind (type[T]): The class of the group, or of the app, to find.
@@ -294,14 +282,15 @@ class KremyContext(Generic[RootT, ParentT]):
 
         Example:
             ```python
-            class App(BaseApp):
+            class Canary(CommandGroup["App"]):
+                def start(self) -> str:
+                    return self.kremy.find(Deploy).region
+
+            class Deploy(CommandGroup["App"], groups = [Canary]):
+                region: str = "eu"
+
+            class App(BaseApp, groups = [Deploy]):
                 ...
-            
-            class Subsystem(CommandGroup[Deploy]):
-            
-            class Deploy(CommandGroup[App], groups = [Subsystem]):
-                ...
-            
             ```
 
         Raises:
@@ -371,7 +360,7 @@ def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str)
         KremyDefinitionError: For the first one.
     """
     if keywords:
-        raise KremyDefinitionError(f"{cls.__name__}: {next(iter(keywords))} is not a class keyword of {kind}; {takes}")
+        raise _refused(f"{cls.__name__}: {next(iter(keywords))} is not a class keyword of {kind}; {takes}", about = cls)
     return
 
 
@@ -486,13 +475,11 @@ class PluginGroup(CommandGroup[RootT, None]):
         if cls.__module__ != __name__:
             _refuse_keywords(cls, "PluginGroup", keywords, "it takes name = ...")
             if groups is not None:
-                refusal = KremyDefinitionError(
+                raise _refused(
                     f"{cls.__name__} is a PluginGroup, which holds no other group: remove groups = [...], and give each "
-                    "group it listed an entry point of its own"
+                    "group it listed an entry point of its own",
+                    about = cls,
                     )
-                refusal.about = cls
-                _show_when_uncaught(refusal)
-                raise refusal
         super().__init_subclass__(name = name)
         return
 
@@ -567,8 +554,11 @@ def declared_generic(cls: type) -> tuple[object, object] | None:
     the app), `(App, Deploy)` for `CommandGroup[App, Deploy]`, the text `"App"` (or a `ForwardRef`) for a name written
     as text, resolved by `Main`. Read through templates: `ShopGroup = CommandGroup[Shop, AppParent]` gives
     `(Shop, None)` for `class Deploy(ShopGroup)` and `(Shop, Deploy)` for `class Canary(ShopGroup[Deploy])`, and a
-    class template's own parameter as the subclass gave it. A parameter left free is its default (`Any` for the root,
-    `None` for the parent). `None` when the class has no generic at all (`class Deploy(CommandGroup)`).
+    class template's own parameter as the subclass gave it.
+
+    `None` in the pair means two things: for the root, that nothing is said of it (`Any`, or a parameter left free); for
+    the parent, that the class goes directly under the app (`Any` stays `Any`: nothing is said). `None` instead of the
+    pair: the class has no generic at all (`class Deploy(CommandGroup)`).
     """
     from types import get_original_bases
     from typing import TypeVar as AnyTypeVar, get_args, get_origin          # typing's: typing_extensions' make one too

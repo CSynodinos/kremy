@@ -4,11 +4,19 @@ shell's listing of files or folders for a path, nothing for a switch or a `dict`
 other type (its default, never a guess). Nothing imported to compare with: the standard library's classes and kremy's
 path types are told by name (`is_one_of`).
 """
-from .._spec import UNANNOTATED, is_one_of, is_transform, transform_input
-from collections.abc import Iterable, Mapping
+from .._spec import (
+    COLLECTIONS,
+    UNANNOTATED,
+    is_abstract_collection,
+    is_mapping,
+    is_one_of,
+    is_transform,
+    transform_input,
+    union_members,
+    unwrapped,
+    )
 from enum import Enum, EnumType
-from types import UnionType
-from typing import Annotated, Any, Final, Literal, NamedTuple, TypeAliasType, Union, cast, get_args, get_origin
+from typing import Any, Final, Literal, NamedTuple, cast, get_args, get_origin
 
 
 __all__ = [
@@ -34,30 +42,25 @@ _NOTHING: Final = Values()
 #* kremy's folder types (`kremy.models`), and every path, by the names along a class's MRO.
 _DIRS: Final = (("kremy", "Dir"), ("kremy", "ExistingDir"))
 _PATHS: Final = (("pathlib", "PurePath"), ("os", "PathLike"))
-#* What holds several values, each one word: completed by its items.
-_COLLECTIONS: Final[tuple[type, ...]] = (list, set, frozenset, tuple)
 
 
 def values_of(annotation: object) -> Values:
     """
-    What a value of this annotation is completed with: through a type alias and `Annotated`, a collection by its
+    What a value of this annotation is completed with: past its wrappers (an alias, `Annotated`), a collection by its
     items, a union by each of its members (the choices' words joined once each, `None` left out), a `Transform` by
     what it takes.
 
     Args:
         annotation (object): A flag's or a positional's annotation, or `UNANNOTATED`.
     """
+    annotation = unwrapped(annotation)
     if annotation is UNANNOTATED or annotation is Any or annotation is object:
         return _FILES
-    if isinstance(annotation, TypeAliasType):
-        return values_of(annotation.__value__)
     origin = get_origin(annotation)
-    if origin is Annotated:
-        return values_of(get_args(annotation)[0])
     if origin is Literal:
         return Values(words = tuple(dict.fromkeys(str(value) for value in get_args(annotation))))
-    if origin in (Union, UnionType):
-        return _union_values([member for member in get_args(annotation) if member is not type(None)])
+    if members := union_members(annotation):
+        return _union_values(members)
     if origin is not None:
         return _generic_values(origin, get_args(annotation))
     if not isinstance(annotation, type):
@@ -65,7 +68,7 @@ def values_of(annotation: object) -> Values:
     return _class_values(annotation)
 
 
-def _union_values(members: list[object]) -> Values:
+def _union_values(members: tuple[object, ...]) -> Values:
     """A union's values: every member's words once each, in order, and the first listing a member asks for."""
     found = [values_of(member) for member in members]
     words = tuple(dict.fromkeys(word for values in found for word in values.words))
@@ -75,9 +78,9 @@ def _union_values(members: list[object]) -> Values:
 
 def _generic_values(origin: object, args: tuple[object, ...]) -> Values:
     """A generic's values: a mapping's none, a collection's its items', any other its class's."""
-    if _is_mapping(origin):
+    if is_mapping(origin):
         return _NOTHING
-    if any(origin is collection for collection in _COLLECTIONS) or _is_abstract_collection(origin):
+    if any(origin is collection for collection in COLLECTIONS) or is_abstract_collection(origin):
         items = [item for item in args if item is not Ellipsis]
         return values_of(items[0]) if items else _FILES
     return _class_values(origin) if isinstance(origin, type) else _FILES
@@ -85,7 +88,7 @@ def _generic_values(origin: object, args: tuple[object, ...]) -> Values:
 
 def _class_values(cls: type) -> Values:
     """A class's values: an `Enum`'s words, a path's listing, a `Transform`'s by what it takes, else the files."""
-    if cls is bool or _is_mapping(cls):
+    if cls is bool or is_mapping(cls):
         return _NOTHING
     if isinstance(cls, EnumType):
         return Values(words = enum_words(cast("type[Enum]", cls)))
@@ -97,16 +100,6 @@ def _class_values(cls: type) -> Values:
         taken = transform_input(cls)
         return values_of(taken) if taken is not None else _FILES
     return _FILES
-
-
-def _is_mapping(origin: object) -> bool:
-    """Whether a class, or a generic's origin, is a mapping (`dict`, `Mapping`, ...): a pair typed per word."""
-    return isinstance(origin, type) and issubclass(origin, Mapping)
-
-
-def _is_abstract_collection(origin: object) -> bool:
-    """Whether a generic's origin is one of `collections.abc`'s collections (`Sequence`, `Iterable`, ...)."""
-    return isinstance(origin, type) and issubclass(origin, Iterable) and origin.__module__ == "collections.abc"
 
 
 def enum_words(enum: type[Enum]) -> tuple[str, ...]:

@@ -1,53 +1,48 @@
 """
 What an annotation is to a command line: a switch, a list or a dict flag, a value, a positional typed in brackets
-(`bracketed`); whether text is read as it (`unreadable_type`), and what is typed for a `TypeModel` or a `Transform`.
+(`bracketed`); whether text is read as it (`unreadable_type`, `nested_collection`), and what is typed for a `TypeModel`
+or a `Transform`. Each reads the annotation past its wrappers (`annotations`).
 """
+from .annotations import (
+    COLLECTIONS,
+    classes_in,
+    is_abstract_collection,
+    is_mapping,
+    is_transform,
+    is_type_model,
+    union_members,
+    unwrapped,
+    without_alias,
+    )
 from .layers import UNANNOTATED, FlagKind
-from typing import Annotated, Any, Final, Literal, NamedTuple, TypeAliasType, Union, cast, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, NamedTuple, Union, cast, get_args, get_origin
 from types import UnionType, get_original_bases
 from enum import Enum
-from collections.abc import Iterable, Mapping
-from enforced import Transform, TypeModel
+from collections.abc import Collection, Iterable
+from enforced import Transform
 import inspect
 
 
 __all__ = [
     "Bracketed",
     "bracketed",
-    "bracketed_annotation",
     "bracketed_parts",
     "dict_types",
     "fixed_tuple",
     "flag_kind",
     "how_bool_appears",
     "is_dict",
-    "is_mapping",
+    "is_one_of",
     "is_plain_switch",
     "is_repeated",
-    "is_transform",
-    "is_type_model",
-    "is_one_of",
-    "reads_from_text",
+    "nested_collection",
+    "readable_annotation",
     "reads_as_int",
-    "the_mapping",
+    "reads_from_text",
     "transform_input",
     "typemodel_base",
     "unreadable_type",
     ]
-
-
-#* TypeModel as a class to test against: enforced types the name as the model's type variable.
-_TYPE_MODEL: Final = cast(type, TypeModel)
-
-
-def is_type_model(cls: type) -> bool:
-    """Whether a class is a `TypeModel` (`Email`, `Port`, an app's own)."""
-    return issubclass(cls, _TYPE_MODEL)
-
-
-def is_transform(cls: type) -> bool:
-    """Whether a class is a `Transform`."""
-    return issubclass(cls, Transform)
 
 
 def typemodel_base(model: type) -> type | None:
@@ -70,20 +65,11 @@ def reads_as_int(annotation: object) -> bool:
     `Annotated` or alias over one (`PositiveInt`), or one of them or `None` in a union (`int | None`). A `bool`, an
     `IntEnum` and a union of two types that aren't `None` don't.
     """
-    if isinstance(annotation, TypeAliasType):
-        return reads_as_int(annotation.__value__)
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return reads_as_int(get_args(annotation)[0])
-    if origin in (Union, UnionType):
-        members = [member for member in get_args(annotation) if member is not type(None)]
-        return len(members) == 1 and reads_as_int(members[0])
-    if annotation is int:
-        return True
-    if isinstance(annotation, type) and is_type_model(annotation):
-        made_from = typemodel_base(annotation)
+    inner = unwrapped(annotation)
+    if isinstance(inner, type) and is_type_model(inner):
+        made_from = typemodel_base(inner)
         return made_from is not None and reads_as_int(made_from)
-    return False
+    return inner is int
 
 
 def transform_input(transform: type) -> object | None:
@@ -100,51 +86,58 @@ def unreadable_type(annotation: object) -> object | None:
     The part of an annotation no text can be read as, or `None` when a command line can type it.
 
     Read from text: `reads_from_text`, an `Enum`, a `Literal`, no annotation, `Any` or `object` (the text as it
-    is), a `TypeModel` by what it is made from, a `Transform` by what it takes; through `Annotated` and a type alias;
-    a collection by its items; a union when any member but `None` is. Any other class is refused (`dict`, an app's
-    own class).
+    is), a `TypeModel` by what it is made from, a `Transform` by what it takes; a collection by its items; a union
+    when any member but `None` is. Any other class is refused (`dict`, an app's own class), and so is a collection
+    that a list or a set of items is not (`Iterator`).
     """
-    if annotation is UNANNOTATED or annotation is Any or annotation is object or annotation is type(None):
+    inner = unwrapped(annotation)
+    if inner in (UNANNOTATED, Any, object, None, type(None)):
         return None                                     # object takes any value, text included, as Any does
-    if isinstance(annotation, TypeAliasType):
-        return unreadable_type(annotation.__value__)
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return unreadable_type(get_args(annotation)[0])
+    if members := union_members(inner):
+        found = [unreadable_type(member) for member in members]
+        return None if any(item is None for item in found) else found[0]
+    origin = get_origin(inner)
     if origin is Literal:
         return None
-    if origin in (Union, UnionType):
-        members = [member for member in get_args(annotation) if member is not type(None)]
-        found = [unreadable_type(member) for member in members]
-        return None if any(item is None for item in found) else (found[0] if found else None)
-    if origin in _REPEATED or _is_abstract_collection(origin):
+    if _collection_of(inner) is not None:
         #* A list or a set, or an abstract one (Sequence[str], Iterable[Path]): read by its items, each one word.
-        items = [item for item in get_args(annotation) if item is not Ellipsis]
+        items = [item for item in get_args(inner) if item is not Ellipsis]
         return next((found for item in items if (found := unreadable_type(item)) is not None), None)
     if origin is not None:
         #* Another generic (dict[str, str], a class's own generic): read as its class.
-        return unreadable_type(origin) and annotation
-    if not isinstance(annotation, type):
+        return unreadable_type(origin) and inner
+    if not isinstance(inner, type):
         return None                                     # something kremy doesn't know: left to enforced
-    if _is_read_from_text(annotation) or _is_abstract_collection(annotation):
-        return None                                     # an abstract collection: its items text
-    if is_transform(annotation):
-        taken = transform_input(annotation)
-        return None if taken is None or unreadable_type(taken) is None else annotation
-    if is_type_model(annotation):
-        made_from = typemodel_base(annotation)
-        return None if made_from is None or unreadable_type(made_from) is None else annotation
-    return annotation
+    cls = cast("type[object]", inner)
+    if reads_from_text(cls) or issubclass(cls, Enum):
+        return None
+    if is_transform(cls):
+        taken = transform_input(cls)
+        return None if taken is None or unreadable_type(taken) is None else cls
+    if is_type_model(cls):
+        made_from = typemodel_base(cls)
+        return None if made_from is None or unreadable_type(made_from) is None else cls
+    return cls
 
 
-def _is_read_from_text(cls: type) -> bool:
-    """Whether text is read as a class: one of `READABLE_FROM_TEXT`, an `Enum`, or a bare collection (of text)."""
-    return cls in _REPEATED or reads_from_text(cls) or issubclass(cls, Enum)
-
-
-def _is_abstract_collection(cls: object) -> bool:
-    """Whether a class is one of `collections.abc`'s collections (`Sequence`, `Iterable`, ...)."""
-    return isinstance(cls, type) and issubclass(cls, Iterable) and cls.__module__ == "collections.abc"
+def nested_collection(annotation: object, *, item: bool = False) -> object | None:
+    """
+    The collection (or mapping) an annotation holds where only one value is typed, or `None`: an item of another one
+    (`list[int]` in `list[list[int]]`), and with `item`, the annotation itself (an item of `*args`, a dict's value). A
+    union holds one when every member does (`list[int] | str` is typed as text).
+    """
+    inner = unwrapped(annotation)
+    if members := union_members(inner):
+        found = [nested_collection(member, item = True) for member in members]
+        return None if any(member is None for member in found) else found[0]
+    if is_mapping(inner):
+        return inner if item else None
+    if _collection_of(inner) is None:
+        return None
+    if item:
+        return inner
+    items = [each for each in get_args(inner) if each is not Ellipsis]
+    return next((found for each in items if (found := nested_collection(each, item = True)) is not None), None)
 
 
 #* What enforced reads from text (its coercions from str); an Enum member is read by its value's. The standard
@@ -196,100 +189,58 @@ def is_plain_switch(parameter: inspect.Parameter, annotation: object) -> bool:
 
 
 def how_bool_appears(annotation: object) -> Literal["bool", "annotated", "union"] | None:
-    """How `bool` appears in an annotation: exactly, inside `Annotated`, in a union; `None` when it doesn't."""
-    if annotation is bool:
+    """
+    How `bool` appears in an annotation: exactly (by a name given to it too), inside `Annotated`, in a union; `None`
+    when it doesn't.
+    """
+    inner = without_alias(annotation)
+    if inner is bool:
         return "bool"
-    stripped = annotation
-    while get_origin(stripped) is Annotated:
-        stripped = get_args(stripped)[0]
-    if stripped is bool:
+    while get_origin(inner) is Annotated:
+        inner = without_alias(get_args(inner)[0])
+    if inner is bool:
         return "annotated"
-    if get_origin(stripped) in (Union, UnionType) and any(how_bool_appears(member) for member in get_args(stripped)):
-        return "union"
-    return None
+    return "union" if any(how_bool_appears(member) for member in union_members(inner)) else None
 
 
 def flag_kind(annotation: object) -> FlagKind:
     """A switch for exactly `bool`, a dict for a `dict`, a list for a collection (`is_repeated`), else a value."""
-    if annotation is bool:
+    if how_bool_appears(annotation) == "bool":
         return "switch"
-    if is_dict(the_mapping(annotation)):
+    if is_dict(unwrapped(annotation)):
         return "dict"
     return "list" if is_repeated(annotation) else "value"
 
 
-def the_mapping(annotation: object) -> object:
-    """An annotation without its `Annotated`, its alias and its `| None`: what a flag's value is read as."""
-    while True:
-        if isinstance(annotation, TypeAliasType):
-            annotation = annotation.__value__
-        elif get_origin(annotation) is Annotated:
-            annotation = get_args(annotation)[0]
-        elif get_origin(annotation) in (Union, UnionType):
-            members = [member for member in get_args(annotation) if member is not type(None)]
-            if len(members) != 1:
-                return annotation
-            annotation = members[0]
-        else:
-            return annotation
-
-
 def is_dict(annotation: object) -> bool:
-    """Whether an annotation, as `the_mapping` leaves it, is exactly `dict`, bare or with its types."""
+    """Whether an annotation, as `unwrapped` leaves it, is exactly `dict`, bare or with its types."""
     return annotation is dict or get_origin(annotation) is dict
-
-
-def is_mapping(annotation: object) -> bool:
-    """Whether a flag's value is read as a mapping: a `dict`, or any other (`Mapping`, `defaultdict`, `OrderedDict`)."""
-    mapping = the_mapping(annotation)
-    origin = get_origin(mapping) or mapping
-    return isinstance(origin, type) and issubclass(origin, Mapping)
 
 
 def dict_types(annotation: object) -> tuple[object, object]:
     """A `dict` flag's key and value types (`str` and `str` for a bare `dict`), as annotated."""
-    args = get_args(the_mapping(annotation))
+    args = get_args(unwrapped(annotation))
     return (args[0], args[1]) if len(args) == 2 else (str, str)
-
-
-#* Several of one type: a repeated flag gathers into any of them.
-_REPEATED: Final[tuple[type, ...]] = (list, set, frozenset, tuple)
 
 
 def is_repeated(annotation: object) -> bool:
     """
-    Whether a flag is repeated to gather several values: a list, set, frozenset or `tuple[X, ...]`, bare or of a type,
-    or one of them `| None`, inside `Annotated` too. A fixed-length tuple is not (it is refused).
+    Whether a flag is repeated to gather several values: a list, set, frozenset or `tuple[X, ...]`, or an abstract
+    collection a list or a set is (`Sequence`, `Iterable`, `AbstractSet`), bare or of a type, through any wrapper. A
+    fixed-length tuple is not (it is refused).
     """
-    while get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-    if isinstance(annotation, type) and annotation in _REPEATED:
-        return True
-    origin = get_origin(annotation)
-    if origin is tuple:
-        return fixed_tuple(annotation) is False
-    if origin in _REPEATED:
-        return True
-    if origin in (Union, UnionType):
-        members = [member for member in get_args(annotation) if member is not type(None)]
-        return len(members) == 1 and len(get_args(annotation)) == 2 and is_repeated(members[0])
-    return False
+    shape = bracketed(annotation)
+    return shape is not None and not shape.fixed
 
 
 def fixed_tuple(annotation: object) -> bool:
     """
-    Whether an annotation is, or holds, a fixed-length tuple (`tuple[int, str]`, `tuple[()]`), inside `Annotated` or
-    a union too; `tuple[X, ...]` and a bare `tuple` are not.
+    Whether an annotation is, or holds, a fixed-length tuple (`tuple[int, str]`, `tuple[()]`), through any wrapper and
+    in a union too; `tuple[X, ...]` and a bare `tuple` are not.
     """
-    while get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-    origin = get_origin(annotation)
-    if origin is tuple:
-        items = get_args(annotation)
-        return not (len(items) == 2 and items[1] is Ellipsis)
-    if origin in (Union, UnionType):
-        return any(fixed_tuple(member) for member in get_args(annotation))
-    return False
+    inner = unwrapped(annotation)
+    shape = bracketed(inner)
+    return shape.fixed if shape is not None else any(fixed_tuple(member) for member in union_members(inner))
 
 
 class Bracketed(NamedTuple):
@@ -312,16 +263,15 @@ def bracketed(annotation: object) -> Bracketed | None:
     """
     How a positional of this annotation is typed in brackets: a list, a set, a frozenset, a tuple (of any length), or
     an abstract collection a list or a set is (`Sequence`, `Iterable`, `Collection`, `AbstractSet`), bare or of a
-    type, through `Annotated`, a type alias and `| None`. `None` for anything else (text, a mapping, an `Iterator`).
+    type, through any wrapper. `None` for anything else (text, a mapping, an `Iterator`).
     """
-    found = _collection_of(the_mapping(annotation))
+    inner = unwrapped(annotation)
+    found = _collection_of(inner)
     if found is None:
         return None
-    collection, args, shape = found
-    if collection is tuple and shape is tuple and args and not (len(args) == 2 and args[1] is Ellipsis):
-        return Bracketed(tuple, args, fixed = True)
-    if collection is tuple and args == () and get_origin(the_mapping(annotation)) is tuple:
-        return Bracketed(tuple, (), fixed = True)               # tuple[()]: no item
+    collection, args = found
+    if get_origin(inner) is tuple and not (len(args) == 2 and args[1] is Ellipsis):
+        return Bracketed(tuple, args, fixed = True)             # none for tuple[()]
     items = [item for item in args if item is not Ellipsis]
     return Bracketed(collection, (items[0] if items else str,), fixed = False)
 
@@ -338,41 +288,43 @@ def bracketed_parts(text: str) -> tuple[bool, list[str]]:
     return closed, inside.split(",") if inside.strip() else []
 
 
-def bracketed_annotation(annotation: object) -> object:
+def readable_annotation(annotation: object) -> object:
     """
-    What a bracketed positional's items are checked against: its annotation, an abstract collection in it made the
-    class it is read as (`Iterable[int]` as `list[int]`, so that each item is read as an int), the rest kept.
+    What the items typed for a collection are checked against: its annotation, an abstract collection in it beside the
+    class its items are read into (`Sequence[int]` as `list[int] | Sequence[int]`): each item is then read as an int,
+    and a default of another class (`range(3)`) is still one.
     """
-    if isinstance(annotation, TypeAliasType):
-        return bracketed_annotation(annotation.__value__)
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        inner, *extras = get_args(annotation)
-        return Annotated[bracketed_annotation(inner), *extras]
-    if origin in (Union, UnionType):
-        members = tuple(bracketed_annotation(member) for member in get_args(annotation))
-        return cast(Any, Union)[members]
-    found = _collection_of(annotation)
-    if found is None or not _is_abstract_collection(origin or annotation):
+    if not any(is_abstract_collection(cls) for cls in classes_in(annotation)):
         return annotation
-    collection, args, _ = found
-    return cast(Any, collection)[args[0]] if args else collection
+    named = without_alias(annotation)
+    if get_origin(named) is Annotated:
+        inner, *extras = get_args(named)
+        return Annotated[readable_annotation(inner), *extras]
+    if get_origin(named) in (Union, UnionType):
+        return cast(Any, Union)[tuple(readable_annotation(member) for member in get_args(named))]
+    found = _collection_of(named)
+    if found is None:
+        return annotation
+    collection, args = found
+    #* enforced never reads an Iterable's items (it may be read once only): a Collection's, which a default is too.
+    whole: Any = named if issubclass(cast(type, get_origin(named) or named), Collection) else Collection
+    if args:
+        return cast(Any, Union)[cast(Any, collection)[args[0]], named if whole is named else whole[args[0]]]
+    return cast(Any, Union)[collection, whole]
 
 
-def _collection_of(annotation: object) -> tuple[type, tuple[object, ...], object] | None:
+def _collection_of(annotation: object) -> tuple[type, tuple[object, ...]] | None:
     """
-    A collection annotation as (the class its items are read into, its arguments, its origin or class), or `None`.
-    An abstract collection is read as a list when a list is one (`Sequence`, `Iterable`), else as a set when a set is
-    one (`AbstractSet`, `MutableSet`); a mapping and any other (`Iterator`) are none.
+    A collection's annotation, unwrapped, as the class its items are read into and its arguments, or `None`. An
+    abstract collection is read as a list when a list is one (`Sequence`, `Iterable`), else as a set when a set is one
+    (`AbstractSet`, `MutableSet`); a mapping and any other (`Iterator`) are none.
     """
-    found: object = get_origin(annotation) or annotation
-    if not isinstance(found, type):
+    shape = get_origin(annotation) or annotation
+    if not isinstance(shape, type):
         return None
-    shape: type = found
-    args = get_args(annotation)
-    if shape in _REPEATED:
-        return shape, args, shape
-    if not _is_abstract_collection(shape) or issubclass(shape, Mapping):
+    if shape in COLLECTIONS:
+        return shape, get_args(annotation)
+    if not is_abstract_collection(shape) or is_mapping(shape):
         return None
     read_as: type = list if issubclass(list, shape) else set
-    return (read_as, args, found) if issubclass(read_as, shape) else None
+    return (read_as, get_args(annotation)) if issubclass(read_as, shape) else None

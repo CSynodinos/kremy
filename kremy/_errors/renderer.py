@@ -161,9 +161,9 @@ def _error_display(problems: tuple[ErrorLine, ...], spec: Node, ctx: RunContext)
 def show_uncaught_refusals() -> None:
     """
     Make a refusal raised while a module is imported (`@flags` above a class with a method) show as `run` shows one,
-    when nothing catches it: `sys.excepthook` draws a `KremyDefinitionError` that knows its class, and leaves every
-    other exception to the hook it replaced. Installed once, by the decorator that is about to raise, so a program
-    with no refusal never has it.
+    when nothing catches it: `sys.excepthook` draws a `KremyDefinitionError` that knows its class or its line, and leaves
+    every other exception to the hook it replaced. Installed once, by what is about to raise (`shown_at_import`), so a
+    program with no refusal never has it.
     """
     global _hooked
     if _hooked:
@@ -172,14 +172,14 @@ def show_uncaught_refusals() -> None:
     previous = sys.excepthook
 
     def hook(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
-        if isinstance(error, KremyDefinitionError) and error.about is not None:
+        if isinstance(error, KremyDefinitionError) and (error.about is not None or error.at is not None):
             from .._kremy_env import KremyEnv, env_flag
             from .._run.program import program_name
 
             context = RunContext(
                 argv = tuple(sys.argv[1:]),
                 program = program_name(),
-                target = error.about,
+                target = error.about if error.about is not None else kind,     # with no class it has its line (`at`)
                 debug = env_flag(KremyEnv.DEBUG),
                 )
             print(error_renderer(error, context).render(), end = "", file = sys.stderr)

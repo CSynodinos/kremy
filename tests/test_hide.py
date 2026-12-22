@@ -458,6 +458,16 @@ def test_an_app_whose_commands_are_all_hidden_is_refused() -> None:
         )
 
 
+def test_an_app_whose_commands_are_all_hidden_beside_a_broken_plugin_still_builds() -> None:
+    class Odd(BaseApp):
+        @hide
+        def go(self) -> str:
+            return ""
+
+    broken = Plugin(name = "cache", distribution = "", loaded = None, broken = "it can't be loaded")
+    assert [plugin.reason for plugin in build_app_spec(Odd, plugins = [broken]).broken] == ["it can't be loaded"]
+
+
 def test_a_hidden_group_whose_commands_are_all_hidden_is_not_told_to_hide_itself() -> None:
     @hide
     class Odd(CommandGroup[App]):

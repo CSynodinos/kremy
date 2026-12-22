@@ -3,18 +3,18 @@ How a value is written for a user, the same everywhere: a default in the help (`
 and what a command returns, printed.
 
 What a command returns is printed by one rule: nothing for `None`, a `str` as it is, a value kremy words (a number,
-a path, an `Enum`, a duration, a date) worded so, a list, tuple, set or generator one item per line (a generator's
+a path, an `Enum`, a duration, a date) worded so, a list, a set, a generator, a `map` one item per line (an iterator's
 as they come), anything else by its own `__str__`. A value whose text would be its repr is refused, with the fix,
 when it is returned (`returns` refuses it when `Main` builds, where the return annotation says so).
 """
-from .returns import NO_LINE, REPR, is_worded
+from .returns import NO_LINE, REPR, is_printed_by_lines, is_worded
 from .._spec import REQUIRED, KremyDefinitionError, describe_object, function_label
 from collections.abc import Callable, Iterable, Iterator
 from datetime import date, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 from types import GeneratorType
-from typing import Final, cast
+from typing import cast
 from enforced import dispatch
 from enforced.data_types import SecretStr
 
@@ -38,7 +38,8 @@ def value_wording_maker(value: object) -> str:
 
 @value_wording_maker.register
 def _(value: str) -> str:
-    return str.__str__(value)
+    #* A secret is never shown, wherever it sits (a list's item, a dict's value) and whatever the annotation says.
+    return "" if isinstance(value, SecretStr) else str.__str__(value)
 
 @value_wording_maker.register
 def _(value: int) -> str:
@@ -78,14 +79,12 @@ def _(value: Path) -> str:
 @value_wording_maker.register
 def _(value: list[object] | tuple[object, ...] | set[object] | frozenset[object]) -> str:
     items = sorted(value, key = str) if isinstance(value, (set, frozenset)) else list(value)
-    return ", ".join(word for item in items if (word := "" if isinstance(item, SecretStr) else value_wording_maker(item)))
+    return ", ".join(word for item in items if (word := value_wording_maker(item)))
 
 @value_wording_maker.register
 def _(value: dict[object, object]) -> str:
     #* A dict flag's default, as it is typed: A=1, B=2 (a secret's value is never shown).
-    return ", ".join(
-        f"{key}={'' if isinstance(item, SecretStr) else value_wording_maker(item)}" for key, item in value.items()
-        )
+    return ", ".join(f"{key}={value_wording_maker(item)}" for key, item in value.items())
 
 
 def duration_wording(duration: timedelta) -> str:
@@ -104,10 +103,6 @@ def duration_wording(duration: timedelta) -> str:
     return sign + ("".join(parts) or "0s")
 
 
-#* What is printed one item per line.
-_COLLECTIONS: Final[tuple[type, ...]] = (list, tuple, set, frozenset)
-
-
 def printed_lines(result: object, target: Callable[..., object]) -> Iterator[str]:
     """
     The lines a command's result is printed as, one at a time (a generator's as it yields them).
@@ -124,27 +119,17 @@ def printed_lines(result: object, target: Callable[..., object]) -> Iterator[str
     if isinstance(result, str):
         yield result
         return
-    if not _is_lines(result):
+    if not is_printed_by_lines(type(result)):
         yield _line(result, label, f"returned {_described(result)}")
         return
-    kind = "generator" if _is_generator(result) else type(result).__name__
     collection = cast(Iterable[object], result)
-    unordered = _is_unordered(result)
+    kind = "generator" if type(result) is GeneratorType else type(result).__name__
+    unordered = _is_unordered(collection)
     items: Iterable[object] = sorted(collection, key = str) if unordered else collection
     for item in items:
         if _is_collection(item):
             raise KremyDefinitionError(f"{label} returned a {kind} holding {_described(item)}: {NO_LINE}")
         yield _line(item, label, f"returned a {kind} holding {_described(item)}")
-
-
-def _is_lines(value: object) -> bool:
-    """Whether a result is printed one item per line: a list, tuple, set or generator."""
-    return isinstance(value, (*_COLLECTIONS, GeneratorType))
-
-
-def _is_generator(value: object) -> bool:
-    """Whether a result is a generator (its items printed as it yields them)."""
-    return isinstance(value, GeneratorType)
 
 
 def _is_unordered(value: object) -> bool:
@@ -154,7 +139,8 @@ def _is_unordered(value: object) -> bool:
 
 def _is_collection(value: object) -> bool:
     """Whether a value is printed as several lines, or would be (a mapping, a table): never one line of a collection."""
-    return isinstance(value, (*_COLLECTIONS, GeneratorType, dict)) or hasattr(type(value), "__kremy_print__")
+    cls: type[object] = type(value)
+    return is_printed_by_lines(cls) or issubclass(cls, dict) or hasattr(cls, "__kremy_print__")
 
 
 def _line(value: object, label: str, what: str) -> str:

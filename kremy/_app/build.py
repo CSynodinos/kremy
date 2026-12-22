@@ -17,7 +17,7 @@ from .nodes import (
     resolve_item_type,
     resolve_plugin_type,
     )
-from .members import check_shadowed_builtins, collect_cls_members
+from .members import check_class_can_be_made, check_shadowed_builtins, collect_cls_members
 from .flag_fields import class_layer
 from .checks import check_command_placement, check_unique_along_path
 from .._spec import (
@@ -51,12 +51,13 @@ __all__ = [
 @dataclass(frozen = True, slots = True)
 class Plugin:
     """
-    A plugin found through an entry point, loaded: what `Main` adds after its list.
+    A plugin found through an entry point, loaded: what is added to the app after its own groups.
 
     Args:
         name (str): The entry point's name (`cache`).
         distribution (str): The distribution it comes from (`mycli_cache`), or empty when unknown.
-        loaded (object): What the entry point loaded: a `CommandGroup` class, or a factory of one.
+        loaded (object): What the entry point loaded: a `PluginGroup` or `PluginCommand` class, or a factory of
+            one.
         version (str): The distribution's version (`0.3.1`), or empty when unknown: a message names it, so the user
             knows what to pin or uninstall.
         broken (str): Why it could not be loaded, or empty: the plugin is then disabled, and `loaded` is `None`.
@@ -120,6 +121,13 @@ def build_app_spec(
         raise
 
 
+def _check_class(cls: type) -> None:
+    """What any class of the app must pass before its members are read."""
+    check_shadowed_builtins(cls)
+    check_class_can_be_made(cls)
+    return
+
+
 def _run_build_step[T](cls: type, step: Callable[[], T]) -> T:
     """
     Run one step of building the app for `cls`, and return what it returns.
@@ -153,7 +161,7 @@ def _build(
 
     #* 1. The app, then each class it lists by the rules of its kind and against where it is placed, in the order
     #* listed (a factory called as its turn comes), each group's own list built with it.
-    _run_build_step(app, lambda: check_shadowed_builtins(app))
+    _run_build_step(app, lambda: _check_class(app))
     if is_hidden(app):
         raise KremyDefinitionError(
             f"{app.__name__} is the app, and the app is where the help starts: remove @hide (@hide_flags hides "
@@ -296,7 +304,7 @@ def _build_node(
         parent (type | None): The group that lists it, or `None` at the top.
     """
     _run_build_step(cls, lambda: _refuse_too_deep(cls.__name__, path, placing.app, placing.depth))
-    _run_build_step(cls, lambda: check_shadowed_builtins(cls))
+    _run_build_step(cls, lambda: _check_class(cls))
     _run_build_step(cls, lambda: check_command_placement(cls, placing.app, parent, plugin = placing.plugin))
 
     def nested(layers: tuple[LayerSpec, ...], owners: dict[str, str]) -> dict[str, CommandSpec | GroupSpec]:
@@ -439,7 +447,7 @@ def _add_plugin(
     _run_build_step(cls, lambda: _note_placed(own, cls, plugin.label))
     node: CommandSpec | GroupSpec
     if is_plugin_command(cls):
-        _run_build_step(cls, lambda: check_shadowed_builtins(cls))
+        _run_build_step(cls, lambda: _check_class(cls))
         _run_build_step(cls, lambda: check_command_placement(cls, app, None, plugin = True))
         node = _run_build_step(cls, lambda: plugin_command(cast("type[PluginCommand[Any]]", cls), (name,), (app_layer,)))
     else:

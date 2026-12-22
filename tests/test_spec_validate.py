@@ -35,6 +35,7 @@ def bool_annotated(*, verbose: Annotated[bool, "a note"] = False) -> None: ...
 def switch_no_default(*, verbose: bool) -> None: ...
 def switch_true(*, cache: bool = True) -> None: ...
 def switch_no_true(*, no_cache: bool = True) -> None: ...
+def switch_only_no(*, no_: bool = True) -> None: ...
 def switch_none(*, verbose: bool = None) -> None: ...  # type: ignore[assignment]
 def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
 
@@ -114,6 +115,11 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
             switch_no_true,
             "switch_no_true: no_cache is a switch, and a switch's default must be False (typing it always sets True): "
             "cache: bool = False",
+            ),
+        (
+            switch_only_no,                                 # nothing is left once its no_ is taken off
+            "switch_only_no: no_ is a switch, and a switch's default must be False (typing it always sets True): "
+            "no_no_: bool = False",
             ),
         (
             switch_none,

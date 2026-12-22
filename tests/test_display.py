@@ -13,6 +13,7 @@ from enforced import InvalidDataError
 
 from kremy import KremyDefinitionError, Main
 from kremy.display import TableOut, progress, status
+from kremy.models import SecretStr
 from kremy.testing import Runner, plain_text
 
 
@@ -58,6 +59,10 @@ def test_a_cell_is_worded_as_a_result_is() -> None:
         [["a", None, timedelta(seconds = 90), True, 1.5, Decimal("1.50")]], columns = ["a", "b", "c", "d", "e", "f"],
         )
     assert str(table) == "a\tb\tc\td\te\tf\na\t\t1m30s\tTrue\t1.5\t1.50"
+
+
+def test_a_secret_in_a_cell_is_masked_as_when_it_is_printed() -> None:
+    assert str(TableOut([["web", SecretStr("hunter2")]], columns = ["name", "key"])) == "name\tkey\nweb\t**********"
 
 
 def test_a_tab_or_a_line_break_in_a_cell_becomes_a_space() -> None:

@@ -17,26 +17,17 @@ from .._spec import (
     Flag,
     Positional,
     bracketed,
-    bracketed_annotation,
     bracketed_parts,
     function_label,
+    is_secret,
+    readable_annotation,
     without_trailing_underscore,
     )
-from typing import (
-    Annotated,
-    Any,
-    NotRequired,
-    TypedDict,
-    Union,
-    cast,
-    get_args,
-    get_origin,
-    )
+from typing import Any, Final, NotRequired, TypedDict, cast
 from dataclasses import dataclass, replace
-from types import UnionType
 from enforced import InvalidDataError, with_options
-from enforced.data_types import SecretStr
 import inspect
+import re
 
 
 #* Enforced lib configuration that parses text and checks collections' items deeply.
@@ -239,7 +230,7 @@ def brackets_are_read(spec: CommandSpec, name: str, text: str) -> bool:
     try:
         _DeepLaxValidator.validate_record({
             "object_name": stand_in,
-            "record": {"value": bracketed_annotation(annotation)},
+            "record": {"value": readable_annotation(annotation)},
             "kwargs": {"value": brackets.items[name]},
             })
     except (InvalidDataError, KremyDefinitionError):
@@ -337,7 +328,7 @@ def _validation_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, An
         }
     _, kwargs = _DeepLaxValidator.validate_record({
         "object_name": layer.check,
-        "record": {flag.name: Any if flag.annotation is UNANNOTATED else flag.annotation for flag in layer.flags},
+        "record": {flag.name: _checked_against(flag) for flag in layer.flags},
         "kwargs": typed,
         })
     return dict(kwargs)
@@ -397,18 +388,17 @@ def _target_has_self(spec: CommandSpec) -> bool:
 
 def _record(spec: CommandSpec) -> dict[str, object]:
     """
-    Each positional's and own flag's annotation by name, `Any` for an unannotated one (the text, unchecked); a
-    positional typed in brackets as its items are read (`bracketed_annotation`: `Iterable[int]` as `list[int]`).
+    Each positional's and own flag's annotation by name, as its value is read (`_checked_against`).
     """
     record: dict[str, object] = {}
     for parameter in (*spec.positionals, *_own_flags(spec)):
-        annotation = parameter.annotation
-        if annotation is UNANNOTATED:
-            annotation = Any
-        elif isinstance(parameter, Positional) and not parameter.variadic and bracketed(annotation) is not None:
-            annotation = bracketed_annotation(annotation)
-        record[parameter.name] = annotation
+        record[parameter.name] = _checked_against(parameter)
     return record
+
+
+def _checked_against(entry: Positional | Flag) -> object:
+    """The annotation enforced reads a value by: as its items are read (`Iterable[int]`), `Any` where there is none."""
+    return Any if entry.annotation is UNANNOTATED else readable_annotation(entry.annotation)
 
 
 def _record_spec(
@@ -512,8 +502,11 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
     flag_format = _determine_flag_format(parameter, scanned, place) if by_name else f"<{without_trailing_underscore(name)}>"
     typed = problem.get("input")
     #* A secret is never echoed back, whatever was wrong with it.
-    text = typed if isinstance(typed, str) and not is_secret(parameter.annotation) else None
+    secret = is_secret(parameter.annotation)
+    text = typed if isinstance(typed, str) and not secret else None
     context = problem.get("ctx") or {}
+    #* enforced's own reason where it has one (an invalid value: "must be between 1 and 65535"), else its message.
+    reason = str(context.get("reason") or problem.get("msg", ""))
     return ValueProblem(
         name = name,
         typed_as = flag_format,
@@ -521,10 +514,25 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
         kind = str(problem.get("type", "")),
         text = text,
         expected = str(context.get("expected", "")),
-        #* enforced's own reason where it has one (an invalid value: "must be between 1 and 65535"), else its message.
-        reason = str(context.get("reason") or problem.get("msg", "")),
+        reason = _SECRET_REASON if secret and _quotes(reason, str(typed)) else reason,
         key = key,
         )
+
+
+#* What stands for a reason that holds part of a secret: an app's own `transform` may quote what it was given.
+_SECRET_REASON: Final = "the reason is left out, as it quotes what was typed"
+
+
+def _quotes(reason: str, typed: str) -> bool:
+    """
+    Whether a reason holds what was typed or a part of it, whatever its case: a word of it (`found text ("hunter2")`),
+    or a piece of one of four letters or more (`hunt... is too well known`).
+    """
+    reason, typed = reason.lower(), typed.lower()
+    if typed and typed in reason:
+        return True
+    typed_words = set(re.findall(r"\w\w+", typed))
+    return any(word in typed_words or (len(word) > 3 and word in typed) for word in re.findall(r"\w\w+", reason))
 
 
 def _own_flags(spec: CommandSpec) -> tuple[Flag, ...]:
@@ -535,14 +543,3 @@ def _own_flags(spec: CommandSpec) -> tuple[Flag, ...]:
 def _parameter_order(spec: CommandSpec) -> dict[str, int]:
     """Each parameter's place: the positionals first, then the flags (keyword-only always come after)."""
     return {parameter.name: index for index, parameter in enumerate((*spec.positionals, *spec.flags))}
-
-
-def is_secret(annotation: object) -> bool:
-    """Whether an annotation is, or holds, a `SecretStr` (inside `Annotated`, a union, or a collection's items)."""
-    if annotation is SecretStr or (isinstance(annotation, type) and issubclass(annotation, SecretStr)):
-        return True
-    if get_origin(annotation) is Annotated:
-        return is_secret(get_args(annotation)[0])
-    if get_origin(annotation) in (Union, UnionType) or get_args(annotation):
-        return any(is_secret(member) for member in get_args(annotation))
-    return False

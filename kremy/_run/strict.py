@@ -3,10 +3,10 @@ The test runner's strict mode: what a command returns, checked against its retur
 command has run (a generator's items as they are printed). Only a run inside `kremy.testing.Runner(..., strict = True)`
 checks: an app run from a terminal never pays for it, nor fails by it.
 """
+from .._spec import union_members, unwrapped
 from collections.abc import Callable, Generator, Iterable, Iterator
 from contextvars import ContextVar
-from types import UnionType
-from typing import Annotated, Final, Union, cast, get_args, get_origin
+from typing import Final, Union, cast, get_args, get_origin
 import collections.abc
 
 
@@ -63,9 +63,8 @@ def _item_types(annotation: object) -> object | None:
     The type of each item an annotation allows a command to yield (`Iterator[JsonOut[T]]` gives `JsonOut[T]`; a union
     with two, both), or `None` when it names no iterator.
     """
-    if get_origin(annotation) is Annotated:
-        return _item_types(get_args(annotation)[0])
-    members = get_args(annotation) if get_origin(annotation) in (Union, UnionType) else (annotation,)
+    inner = unwrapped(annotation)
+    members = [unwrapped(member) for member in union_members(inner) or (inner,)]
     items = [get_args(member)[0] for member in members if get_origin(member) in _ITERATORS and get_args(member)]
     if not items:
         return None

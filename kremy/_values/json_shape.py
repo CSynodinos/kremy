@@ -3,7 +3,7 @@ What JSON a type takes (`JsonIn[T]`): the types no JSON is ever read as refused 
 made a float where one is asked for, what enforced finds wrong in a value, and that worded for the person who typed it.
 """
 from .text_transform import Words
-from .._spec import KremyDefinitionError
+from .._spec import KremyDefinitionError, without_alias
 from collections.abc import (
     Collection,
     Iterable,
@@ -125,17 +125,12 @@ def type_label(out: object) -> str:
 
 
 def _bare(out: object) -> object:
-    """A type past what only names or marks it: a type alias, `Annotated`, a `TypedDict` key's `NotRequired`."""
+    """A type past what only names or marks it: a type alias, a `NewType`, `Annotated`, a `TypedDict` key's `NotRequired`."""
     while True:
-        origin = get_origin(out)
-        if isinstance(out, TypeAliasType):
-            out = out.__value__
-        elif isinstance(origin, TypeAliasType):
-            out = origin.__value__[get_args(out)]
-        elif origin in (Annotated, Required, NotRequired):
-            out = get_args(out)[0]
-        else:
+        out = without_alias(out)
+        if get_origin(out) not in (Annotated, Required, NotRequired):
             return out
+        out = get_args(out)[0]
 
 
 def _fields(out: object) -> dict[str, object]:

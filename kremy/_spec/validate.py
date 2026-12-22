@@ -4,20 +4,28 @@ The rules a parameter must pass to be typed on a command line (`ParameterValidat
 """
 from .layers import KremyDefinitionError
 from .names import annotation_name, flag_form
+from .annotations import (
+    classes_in,
+    is_mapping,
+    is_type_model,
+    literal_values,
+    recursive_alias,
+    union_members,
+    unwrapped,
+    )
 from .kinds import (
     bracketed,
     dict_types,
     fixed_tuple,
     how_bool_appears,
     is_dict,
-    is_mapping,
     is_plain_switch,
-    is_repeated,
+    nested_collection,
     reads_from_text,
-    the_mapping,
+    typemodel_base,
     unreadable_type,
     )
-from typing import Annotated, Final, Literal, TypeAliasType, get_args, get_origin
+from typing import Any, Final, cast, get_args
 from enum import Enum
 from enforced import validate
 import inspect
@@ -55,22 +63,12 @@ def _unreadable_enum_member(annotation: object) -> tuple[str, str, object] | Non
     (the `Enum`'s name, the member's name, its value); `None` when every member can be typed. A member is read from
     the text of its value, whatever its type (`"1"` is `Level.ONE`).
     """
-    if isinstance(annotation, TypeAliasType):
-        return _unreadable_enum_member(annotation.__value__)
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return _unreadable_enum_member(get_args(annotation)[0])
-    if origin is not None:
-        #* A union's members, a collection's items: the first unreadable one found, in the order written.
-        return next(
-            (found for member in get_args(annotation) if (found := _unreadable_enum_member(member)) is not None),
-            None,
-            )
-    if isinstance(annotation, type) and issubclass(annotation, Enum):
-        for member in annotation:
-            value: object = member.value
-            if not reads_from_text(type(value)):
-                return annotation.__name__, member.name, member.value
+    for cls in classes_in(annotation):
+        if issubclass(cls, Enum):
+            for member in cls:
+                value: object = member.value
+                if not reads_from_text(type(value)):
+                    return cls.__name__, member.name, member.value
     return None
 
 
@@ -104,12 +102,15 @@ class ParameterValidationPipeline:
             self._check_private()
             return
         self._refuse_double_underscore()
+        self._refuse_recursive_alias()
         self._refuse_fixed_tuple()
         self._refuse_help_form()
         self._refuse_unreadable_enum()
         if is_mapping(self.annotation):
             self._check_mapping()
         else:
+            self._refuse_nested_collection()
+            self._refuse_unreadable_literal()
             self._refuse_unreadable_type()
         self._refuse_unsupported_type()
         as_switch = is_plain_switch(self.parameter, self.annotation)
@@ -218,6 +219,60 @@ class ParameterValidationPipeline:
                 )
         return
 
+    def _refuse_recursive_alias(self) -> None:
+        """A type that names itself (`type Tree = list[Tree] | str`) nests with no end, and a word is one value."""
+        if (alias := recursive_alias(self.annotation)) is not None:
+            variadic = self.parameter.kind is self.parameter.VAR_POSITIONAL
+            taken = f"list[{alias}]" if variadic else alias
+            raise KremyDefinitionError(
+                f"{self.label}: {self.parameter.name} is {_article(alias)} {alias}, a type that names itself, and each "
+                f"word on the command line is one value. Take it as JSON: {self.parameter.name}: JsonIn[{taken}]"
+                )
+        return
+
+    def _refuse_nested_collection(self) -> None:
+        """A collection where one value is typed (an item of a list, of `*args`): the app would refuse every one."""
+        name = self.parameter.name
+        variadic = self.parameter.kind is self.parameter.VAR_POSITIONAL
+        nested = nested_collection(self.annotation, item = variadic)
+        if nested is None:
+            return
+        shown = annotation_name(nested)
+        if union_members(unwrapped(self.annotation)):
+            raise KremyDefinitionError(
+                f"{self.label}: {name} is one of several collections ({annotation_name(self.annotation)}), and nothing "
+                f"typed says which. Write one of them: {name}: {shown}"
+                )
+        whole = f"list[{_json_type(self.annotation)}]" if variadic else _json_type(self.annotation)
+        raise KremyDefinitionError(
+            f"{self.label}: each item of {name} is {_article(shown)} {shown}, and an item typed on a command line is one "
+            f"value, never a collection. Take it as JSON: {name}: JsonIn[{whole}]"
+            )
+
+    def _refuse_unreadable_literal(self) -> None:
+        """A `Literal` of an `Enum` member or of bytes: enforced reads no text as one."""
+        for value in literal_values(self.annotation):
+            if isinstance(value, Enum):
+                enum = type(value).__name__
+                same: object = cast(object, value.value)
+                if isinstance(same, (str, int)) and not isinstance(same, Enum):
+                    fix = f"Use the Enum itself, {enum}, or the member's value: Literal[{same!r}]"
+                elif reads_from_text(type(cast(object, same))):
+                    fix = f"Use the Enum itself: {enum}"
+                else:
+                    fix = f"Give it a value of text or a number, and use the Enum itself: {enum}"
+                raise KremyDefinitionError(
+                    f"{self.label}: {self.parameter.name} has {enum}.{value.name} in a Literal, and no text is read as "
+                    f"an Enum member there. {fix}"
+                    )
+            if isinstance(value, bytes):
+                text = value.decode("utf-8", errors = "backslashreplace")
+                raise KremyDefinitionError(
+                    f"{self.label}: {self.parameter.name} has {value!r} in a Literal, and no text is read as bytes "
+                    f"there. Write it as text: Literal[{text!r}]"
+                    )
+        return
+
     def _refuse_help_form(self) -> None:
         """Nothing typed by name may be `--help` or `-h`; before `/` or `*args`, `h` and `help` are typed by place."""
         kind = self.parameter.kind
@@ -258,7 +313,7 @@ class ParameterValidationPipeline:
 
     def _refuse_unsupported_type(self) -> None:
         """A type that can't work where the app runs (`kremy.models.Pipe` on Windows): refused with its own reason."""
-        for cls in _classes_in(self.annotation):
+        for cls in classes_in(self.annotation):
             unsupported = getattr(cls, "__kremy_unsupported__", None)
             if unsupported is not None and (reason := unsupported()) is not None:
                 raise KremyDefinitionError(
@@ -272,7 +327,7 @@ class ParameterValidationPipeline:
         text each. Any other mapping (`Mapping`, `defaultdict`), and a `dict` that isn't a flag, are refused.
         """
         name = self.parameter.name
-        mapping = the_mapping(self.annotation)
+        mapping = unwrapped(self.annotation)
         if not is_dict(mapping):
             shown = annotation_name(mapping)
             raise KremyDefinitionError(
@@ -293,8 +348,8 @@ class ParameterValidationPipeline:
                 f"{self.label}: {name}'s keys are text, as typed on a command line. Write dict[str, "
                 f"{annotation_name(value)}]"
                 )
-        if is_repeated(value) or is_mapping(value):
-            items = [item for item in get_args(value) if item is not Ellipsis]
+        if nested_collection(value, item = True) is not None:
+            items = [item for item in get_args(unwrapped(value)) if item is not Ellipsis]
             suggested = annotation_name(items[-1]) if items and not is_mapping(value) else "str"
             raise KremyDefinitionError(
                 f"{self.label}: {name}'s values are {annotation_name(value)}, and KEY=VALUE has one value per key. Use "
@@ -311,18 +366,24 @@ class ParameterValidationPipeline:
         return
 
 
-def _classes_in(annotation: object) -> list[type]:
-    """Every class an annotation names: through `Annotated`, a type alias, a union and a generic's arguments."""
-    if isinstance(annotation, TypeAliasType):
-        return _classes_in(annotation.__value__)
-    if isinstance(annotation, type) and get_origin(annotation) is None:
-        return [annotation]
-    origin = get_origin(annotation)
-    if origin is Literal:
-        return []
-    arguments = get_args(annotation)[:1] if origin is Annotated else get_args(annotation)
-    found = [origin] if isinstance(origin, type) else []
-    return found + [cls for argument in arguments for cls in _classes_in(argument)]
+def _json_type(annotation: object) -> str:
+    """
+    A type as its value is written in JSON, for a `JsonIn[...]`: a collection a list, a mapping an object, what is
+    written as text (a path, a date) `str`.
+    """
+    inner = unwrapped(annotation)
+    if members := union_members(inner):
+        return " | ".join(dict.fromkeys(_json_type(member) for member in members))
+    if is_mapping(inner):
+        return f"dict[str, {_json_type(dict_types(inner)[1])}]"
+    if nested_collection(inner, item = True) is not None:
+        items = [_json_type(item) for item in get_args(inner) if item is not Ellipsis]
+        return f"list[{' | '.join(dict.fromkeys(items)) or 'str'}]"
+    if inner is Any or inner is object:
+        return "object"
+    if isinstance(inner, type) and is_type_model(inner):
+        inner = typemodel_base(inner)
+    return {int: "int", float: "float", bool: "bool"}.get(cast(Any, inner), "str")
 
 
 def _article(shown: str) -> str:

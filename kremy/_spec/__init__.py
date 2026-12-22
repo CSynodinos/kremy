@@ -4,8 +4,8 @@ What `Main` knows about a command before anything runs: its positionals, its fla
 Built once from the app (`get_function_spec` for a function, `get_method_spec` for a method: `build`), then read by
 the scanner, the value step and the help. For a class app, `command_sequence` holds the words before the command,
 and the flags come from several owners (the app, the group, the command). What a spec is made of is `layers`; how a
-name is typed, `names`; what an annotation is, `kinds`; the rules a parameter passes, `validate`; its doc,
-`docstrings`.
+name is typed, `names`; an annotation past its wrappers, `annotations`; what it is to a command line, `kinds`; the
+rules a parameter passes, `validate`; its doc, `docstrings`.
 """
 from .layers import (
     DEEPEST,
@@ -27,6 +27,7 @@ from .layers import (
     )
 from .names import (
     annotation_name,
+    as_written,
     check_typed_once,
     command_key,
     describe_object,
@@ -46,22 +47,33 @@ from .hiding import (
     with_hidden_flags,
     word_is_displayed,
     )
+from .annotations import (
+    COLLECTIONS,
+    classes_in,
+    is_abstract_collection,
+    is_mapping,
+    is_secret,
+    is_transform,
+    is_type_model,
+    metadata_in,
+    union_members,
+    unwrapped,
+    without_alias,
+    )
 from .kinds import (
     Bracketed,
     bracketed,
-    bracketed_annotation,
     bracketed_parts,
     dict_types,
     flag_kind,
-    is_transform,
-    is_type_model,
     is_one_of,
+    readable_annotation,
     reads_as_int,
     transform_input,
     typemodel_base,
     )
 from .validate import check_parameter
-from .build import get_function_spec, get_method_spec
+from .build import get_function_spec, get_method_spec, markers_in, resolved_hints
 from .docstrings import (
     ARG_HEADINGS,
     SECTION_HEADINGS,
@@ -75,6 +87,7 @@ from .docstrings import (
 
 __all__ = [
     "ARG_HEADINGS",
+    "COLLECTIONS",
     "FLAG_DOC",
     "FLAG_SHORT",
     "REQUIRED",
@@ -94,11 +107,12 @@ __all__ = [
     "Positional",
     "annotation_name",
     "arg_docs_from_docstring",
+    "as_written",
     "bracketed",
-    "bracketed_annotation",
     "bracketed_parts",
     "check_parameter",
     "check_typed_once",
+    "classes_in",
     "command_key",
     "describe_object",
     "dict_types",
@@ -115,18 +129,28 @@ __all__ = [
     "hidden_flag_names",
     "hide_and_hide_flags_conflict_check",
     "indent_of",
+    "is_abstract_collection",
     "is_hidden",
+    "is_mapping",
+    "is_secret",
     "is_transform",
     "is_type_model",
     "listed",
     "is_one_of",
     "mark_hidden",
     "mark_hidden_flags",
+    "markers_in",
+    "metadata_in",
+    "readable_annotation",
     "reads_as_int",
+    "resolved_hints",
     "section_heading",
     "transform_input",
     "typemodel_base",
+    "union_members",
+    "unwrapped",
     "with_hidden_flags",
+    "without_alias",
     "without_trailing_underscore",
     "word_is_displayed",
     ]

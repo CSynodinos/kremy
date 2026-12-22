@@ -188,6 +188,29 @@ def test_the_flags_of_each_level_are_headed_by_the_path_that_reaches_it() -> Non
         ]), "")
 
 
+def test_a_nested_group_s_help_lists_its_flags_the_innermost_first() -> None:
+    assert _out("deploy canary --help") == (0, "\n".join([
+        "usage: shop deploy canary <command> [flags]",
+        "",
+        "Send a release to part of the servers first.",
+        "",
+        "Commands",
+        "  start      Start a canary.",
+        "  promote    Widen a canary.",
+        "",
+        "Flags",
+        "  --percent  int  How much of the traffic. (default: 10)",
+        "",
+        "deploy flags",
+        "  --region  text  Where to deploy. (default: eu)",
+        "",
+        "Global flags",
+        "  --user         text  Who ships. (default: ana)",
+        "  -v, --verbose        Print more: -v, -vv, -vvv or --verbose, each one more.",
+        "",
+        ]), "")
+
+
 # ── a wrong line at every level ─────────────────────────────────────────────────────────────
 
 def _problem(argv: str, *lines: str) -> None:
@@ -320,6 +343,14 @@ def test_past_the_deepest_kremy_reads_only_flattening_helps() -> None:
     assert _refused(Shop, [inner], depth = 8) == (
         "go is 9 levels below Shop (g1 g2 g3 g4 g5 g6 g7 g8 go); the limit is 8: flatten it"
         )
+    #* The same tree without g1: eight words, the most there can be, so a higher depth is still a fix.
+    shorter: type = type("G8", (CommandGroup,), {"go": go})
+    for level in range(7, 1, -1):
+        shorter = type(f"G{level}", (CommandGroup,), {}, groups = [shorter])
+    assert _refused(Shop, [shorter], depth = 7) == (
+        "go is 8 levels below Shop (g2 g3 g4 g5 g6 g7 g8 go); the limit is 7: flatten it, or set Main(Shop, depth = 8)"
+        )
+    assert Runner(Main(app_with(Shop, [shorter]), depth = 8)).invoke("g2 g3 g4 g5 g6 g7 g8 go").stdout == "deep\n"
 
 
 def test_depth_one_is_the_app_s_own_commands_only() -> None:
@@ -556,6 +587,23 @@ def test_a_protocol_parent_is_any_group_that_fits_it() -> None:
     assert _refused(Shop, [Fits]) == (
         "Fits's generic puts it under a group that fits HasRegion, and it is in Shop's groups, directly under the app: "
         "list it in that group's groups = [...], or write class Fits(CommandGroup[Shop])"
+        )
+
+
+def test_a_parent_lacking_two_members() -> None:
+    class Placed(Protocol):
+        region: str
+        zone: str
+
+    class Lacks(CommandGroup[Shop, Placed]):
+        def go(self) -> None: ...
+
+    class Bare(CommandGroup, groups = [Lacks]):
+        def go(self) -> None: ...
+
+    assert _refused(Shop, [Bare]) == (
+        "Lacks's generic names Placed as its parent, which needs region and zone: Bare, the group it is in, doesn't "
+        "have them"
         )
 
 
@@ -806,3 +854,11 @@ def test_a_generic_naming_a_parent_that_is_no_class_is_refused_below_a_group() -
         "Odd's generic names typing.Literal['deploy'] as its parent, which is no class: "
         "class Odd(CommandGroup[Shop, Above])"
         )
+
+
+def test_a_nested_group_s_flags_are_its_own_then_each_group_s_above_it_then_the_app_s() -> None:
+    from kremy._spec import GroupSpec
+
+    canary = build_app_spec(app_with(Shop, [Deploy]), depth = 4).node(("deploy", "canary"))
+    assert isinstance(canary, GroupSpec)
+    assert [flag.name for flag in canary.flags] == ["percent", "region", "user"]

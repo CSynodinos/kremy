@@ -10,6 +10,7 @@ from kremy._app import build_app_spec
 from kremy._help import build_help_display
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome
 
 NOTE = "(hidden) marks what the help leaves out without --help-all."
 
@@ -197,8 +198,7 @@ def test_a_command_with_nothing_hidden_anywhere_has_no_note() -> None:
         def go(self) -> str:
             return ""
 
-    result = Runner(Main(Open), program = "app").invoke("go --help-all")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "\n".join([
+    assert outcome(Open, "go --help-all") == (0, "\n".join([
         "usage: app go [--verbose]",
         "",
         "Global flags",
@@ -213,8 +213,7 @@ def test_a_function_app_s_help_all_lists_its_hidden_flag() -> None:
         """Say hello."""
         return name
 
-    result = Runner(Main(greet), program = "app").invoke("--help-all")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "\n".join([
+    assert outcome(greet, "--help-all") == (0, "\n".join([
         "usage: app <name: text> [--loud]",
         "",
         "Say hello.",

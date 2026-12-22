@@ -17,12 +17,13 @@ import threading
 import pytest
 from enforced import InvalidDataError
 
-from kremy import BaseApp, CommandGroup, Fail, KremyDefinitionError, Main, UsageError, echo, flag
+from kremy import BaseApp, CommandGroup, Fail, Main, UsageError, echo, flag
 from kremy.display import TableOut, progress, status
 from kremy.models import SecretStr
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner, plugin_runner
 import kremy.log
+from helpers import outcome, refusal
 
 
 @pytest.fixture(autouse = True)
@@ -54,8 +55,7 @@ app = Runner(Main(greet, log = True), program = "app")
 # ── what is logged ───────────────────────────────────────────────────────────
 
 def test_what_echo_prints_is_logged_and_print_and_the_result_are_not() -> None:
-    result = app.invoke("Ana --log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (
+    assert outcome(app, "Ana --log app.log") == (
         0, "greeting Ana\nprinted, and never logged\nHello Ana\n", "a note on stderr\n",
         )
     assert _log_text() == "INFO kremy.log.stdout: greeting Ana\nERROR kremy.log.stderr: a note on stderr\n"
@@ -203,8 +203,7 @@ telling = Runner(Main(told, verbosity = True, log = True), program = "app")
 
 
 def test_a_verbose_message_is_logged_at_info_and_log_only_is_not_printed() -> None:
-    result = telling.invoke("-v --log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", "with -v\nan error\n")
+    assert outcome(telling, "-v --log app.log") == (0, "always\n", "with -v\nan error\n")
     assert _log_text() == (
         "INFO kremy.log.stdout: always\n"
         "INFO kremy.log.stderr: with -v\n"
@@ -215,8 +214,7 @@ def test_a_verbose_message_is_logged_at_info_and_log_only_is_not_printed() -> No
 
 
 def test_a_message_whose_level_is_not_reached_is_neither_printed_nor_logged() -> None:
-    result = telling.invoke("--log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", "an error\n")
+    assert outcome(telling, "--log app.log") == (0, "always\n", "an error\n")
     assert _log_text() == (
         "INFO kremy.log.stdout: always\n"
         "ERROR kremy.log.stderr: an error\n"
@@ -225,8 +223,7 @@ def test_a_message_whose_level_is_not_reached_is_neither_printed_nor_logged() ->
 
 
 def test_log_only_without_a_log_does_nothing() -> None:
-    result = telling.invoke("-v")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", "with -v\nan error\n")
+    assert outcome(telling, "-v") == (0, "always\n", "with -v\nan error\n")
 
 
 # ── errors and exits ─────────────────────────────────────────────────────────
@@ -371,8 +368,7 @@ def test_a_log_that_fails_to_write_is_ignored_and_the_run_goes_on() -> None:
         echo("still running", err = True)
         return "done"
 
-    result = Runner(Main(work, log = True), program = "app").invoke("--log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "done\n", "still running\n")
+    assert outcome(Main(work, log = True), "--log app.log") == (0, "done\n", "still running\n")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason = "a file open can't be deleted on Windows")
@@ -382,8 +378,7 @@ def test_a_log_deleted_during_the_run_is_ignored() -> None:
         echo("still running")
         return "done"
 
-    result = Runner(Main(work, log = True), program = "app").invoke("--log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "still running\ndone\n", "")
+    assert outcome(Main(work, log = True), "--log app.log") == (0, "still running\ndone\n", "")
 
 
 def test_the_help_lists_the_flag() -> None:
@@ -405,9 +400,7 @@ def test_the_help_lists_the_flag() -> None:
 def test_a_flag_named_log_is_refused_with_the_fix() -> None:
     def work(*, log: bool = False) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as refused:
-        Main(work, log = True)
-    assert str(refused.value) == (
+    assert refusal(lambda: Main(work, log = True)) == (
         "work: log would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, or leave "
         "the log off"
         )
@@ -419,9 +412,7 @@ def test_an_app_s_flag_named_log_is_refused() -> None:
 
         def status(self) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as refused:
-        Main(Shop, log = True)
-    assert str(refused.value) == (
+    assert refusal(lambda: Main(Shop, log = True)) == (
         "Shop: log would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, or leave "
         "the log off"
         )

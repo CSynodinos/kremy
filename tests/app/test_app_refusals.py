@@ -16,6 +16,7 @@ from kremy.testing import Runner
 from kremy._app import Plugin, build_app_spec
 from enforced.data_types import SecretStr
 from cases.app_cases import app_with, refused
+from helpers import refusal
 
 
 class Base(BaseApp):
@@ -95,15 +96,11 @@ _AS_DEFAULT = (
     (_default_secret, _AS_DEFAULT.format("_default_secret", "t", "t: SecretStr = ...")),
     ])
 def test_a_marker_in_the_wrong_place_of_a_signature(function: object, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(function)                                                                  # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: Main(function)) == message  # type: ignore[arg-type]
 
 
 def test_a_marker_s_default_factory_in_a_signature() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(_factory)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(_factory)) == (
         "_factory: n's flag() takes no default in a signature: the parameter's own is it (n: ... = <default>)"
         )
 
@@ -441,9 +438,7 @@ def test_flags_above_a_plugin_command() -> None:
     class Notify(PluginCommand):
         def __call__(self) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        flags(Notify)
-    assert str(caught.value) == (
+    assert refusal(lambda: flags(Notify)) == (
         "Notify is a kremy class, and @flags is for the plain class whose flags it mixes in: remove @flags"
         )
 

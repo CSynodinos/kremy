@@ -13,9 +13,10 @@ import json
 import pytest
 from enforced.data_types import Port, SecretStr
 
-from kremy import BaseApp, CommandGroup, JsonOut, KremyDefinitionError, Main
+from kremy import BaseApp, CommandGroup, JsonOut, Main
 from kremy.testing import Runner, plain_text
 from cases.app_cases import app_with
+from helpers import refusal
 
 
 class Colour(Enum):
@@ -144,9 +145,7 @@ _CONVERT = "Convert it first: text, a number, a bool, None, a list, a dict, or a
                           "and the infinities are no JSON). Write None or text in its place"),
     ])
 def test_what_json_can_t_hold_is_refused_where_it_is_made(value: object, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        JsonOut(value)
-    assert str(caught.value) == message
+    assert refusal(lambda: JsonOut(value)) == message
 
 
 @pytest.mark.parametrize(("value", "where"), [
@@ -156,9 +155,7 @@ def test_what_json_can_t_hold_is_refused_where_it_is_made(value: object, message
     ({"a: b": {("c: d", 2): 3}}, "a: b"),
     ])
 def test_a_key_that_isn_t_text_is_refused(value: object, where: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        JsonOut(value)
-    assert str(caught.value) == (
+    assert refusal(lambda: JsonOut(value)) == (
         f"JsonOut can't write {where}: a key is text or a number, and this one is a tuple. Make it text"
         )
 
@@ -166,9 +163,7 @@ def test_a_key_that_isn_t_text_is_refused(value: object, where: str) -> None:
 def test_a_value_inside_itself_is_refused() -> None:
     loop: list[object] = []
     loop.append(loop)
-    with pytest.raises(KremyDefinitionError) as caught:
-        JsonOut(loop)
-    assert str(caught.value) == (
+    assert refusal(lambda: JsonOut(loop)) == (
         "JsonOut can't write the value: the value contains itself at [0]. Write a copy without the loop"
         )
 
@@ -220,9 +215,7 @@ def test_there_is_no_reveal_secrets() -> None:
 def test_a_bare_dict_s_fix_names_json_out() -> None:
     def counts() -> dict[str, int]: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(counts)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(counts)) == (
         "counts returns dict[str, int], which can't be printed: its text would be its repr. Return a str (or "
         "something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )

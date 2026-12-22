@@ -10,10 +10,11 @@ from typing import Annotated, Any
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
-from kremy._app import build_app_spec, read_flag_fields
+from kremy._app import read_flag_fields
 from kremy._spec import UNANNOTATED
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import refusal
 
 
 @flags
@@ -238,9 +239,7 @@ def test_flag_above_a_class_says_flags() -> None:
 
 
 def test_flags_above_something_that_is_no_class() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        flags(print)                                            # type: ignore[type-var]
-    assert str(caught.value) == "@flags goes above a class: @flags above class Retries"
+    assert refusal(lambda: flags(print)) == "@flags goes above a class: @flags above class Retries"  # type: ignore[type-var]
 
 
 def test_flag_given_anything_else_by_place_is_a_type_error() -> None:

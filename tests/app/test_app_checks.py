@@ -112,7 +112,6 @@ def test_a_flag_spelled_with_a_dash_clashes_too() -> None:
 
 
 def test_a_private_factory_never_runs_when_main_builds() -> None:
-    from dataclasses import field
 
     made: list[str] = []
 

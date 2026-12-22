@@ -15,12 +15,12 @@ from kremy._spec import (
     REQUIRED,
     UNANNOTATED,
     CommandSpec,
-    KremyDefinitionError,
     Flag,
     Positional,
     build_function_spec,
     build_method_spec,
     )
+from helpers import refusal
 
 
 def greet(name: str, times: int = 1, /, *extra: str, loud: bool = False, tags: list[str], _cache: dict = {}) -> str:
@@ -191,9 +191,7 @@ def _builtin() -> Callable[..., object]:
     ids = ["lambda", "partial", "builtin", "bound method", "callable object", "class"],
     )
 def test_not_a_function_is_refused(given: object, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(given)  # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: build_function_spec(given)) == message  # type: ignore[arg-type]
 
 
 def test_method_whole_spec() -> None:
@@ -275,9 +273,7 @@ class Odd:
     ids = ["bound method", "builtin", "staticmethod without parameters", "keyword-only first"],
     )
 def test_not_a_method_is_refused(given: object, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_method_spec(given, path = ("x",))  # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: build_method_spec(given, path = ("x",))) == message  # type: ignore[arg-type]
 
 
 def test_string_annotations_are_resolved() -> None:
@@ -319,15 +315,11 @@ class Maker:
 
 
 def test_classmethod_is_named_as_one() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_method_spec(Maker.make, path = ("make",))
-    assert str(caught.value) == (
+    assert refusal(lambda: build_method_spec(Maker.make, path = ("make",))) == (
         "build_method_spec takes the function in the class, got the classmethod Maker.make: a command method takes "
         "self first: def make(self, ...)"
         )
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(Maker.make)
-    assert str(caught.value) == (
+    assert refusal(lambda: build_function_spec(Maker.make)) == (
         "Main takes a function written with def or async def, got the classmethod Maker.make: write a def that "
         "calls it"
         )

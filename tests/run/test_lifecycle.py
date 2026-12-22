@@ -9,9 +9,10 @@ import sys
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, Fail, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, Fail, Main, flag
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import refusal
 
 
 events: list[str] = []
@@ -152,15 +153,11 @@ def test_half_a_pair_is_refused_when_main_builds() -> None:
 
         def go(self) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(Opens)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(Opens)) == (
         "Opens has __enter__ but no __exit__: kremy enters an object it makes, and leaves it when the command ends. "
         "Write def __exit__(self, *exc: object) -> None"
         )
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(app_with(App, [Closes]))
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(app_with(App, [Closes]))) == (
         "Closes has __aexit__ but no __aenter__: kremy enters an object it makes, and leaves it when the command "
         "ends. Write async def __aenter__(self) -> Self"
         )

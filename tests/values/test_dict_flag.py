@@ -13,6 +13,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._spec import build_function_spec, dict_types, flag_kind
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import refusal
 
 
 def deploy(
@@ -410,6 +411,4 @@ def test_a_class_flag_refused_when_written() -> None:
 
         def go(self) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(Bad)
-    assert str(caught.value) == "Bad: counts's keys are text, as typed on a command line. Write dict[str, str]"
+    assert refusal(lambda: Main(Bad)) == "Bad: counts's keys are text, as typed on a command line. Write dict[str, str]"

@@ -15,6 +15,7 @@ from kremy._app import Plugin, build_app_spec
 from kremy.plugins import PluginGroup
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome
 
 
 made: list[str] = []                                # entered and left, in order
@@ -763,8 +764,7 @@ deep = Runner(Main(app_with(Deep, [Tools]), version = "1.0"), program = "deep")
     ("tools report later --version", "deep 1.0\n"),             # --version anywhere on a nested path
     ])
 def test_results_versions_and_hidden_things_at_depth(argv: str, printed: str) -> None:
-    result = deep.invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(deep, argv) == (0, printed, "")
 
 
 def test_a_nested_group_is_entered_around_its_command() -> None:
@@ -774,8 +774,7 @@ def test_a_nested_group_is_entered_around_its_command() -> None:
 
 
 def test_the_help_of_a_nested_group_lists_neither_a_hidden_group_nor_a_hidden_flag() -> None:
-    result = deep.invoke("tools --help")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "\n".join([
+    assert outcome(deep, "tools --help") == (0, "\n".join([
         "usage: deep tools <command>",
         "",
         "Tools.",

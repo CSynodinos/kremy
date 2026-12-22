@@ -130,7 +130,6 @@ def test_a_refusal_rendered() -> None:
 
 
 def test_a_refusal_with_debug_has_its_traceback() -> None:
-    from kremy._errors import display_for
 
     def wait(*, seconds: int = "ten") -> None: ...  # type: ignore[assignment]
 

@@ -18,6 +18,7 @@ from enforced.data_types import Port, SecretStr
 from kremy._values.bind import BoundCall, ValueProblem, ValueProblems, bind_parameters
 from kremy._scan import scan_commandspec
 from kremy._spec import CommandSpec, KremyDefinitionError, build_function_spec, build_method_spec
+from helpers import refusal
 
 
 def bind(fn: Callable[..., object], argv: list[str]) -> BoundCall:
@@ -363,9 +364,7 @@ def test_the_reason_is_kept_whole() -> None:
 def test_bad_default_is_a_definition_error() -> None:
     def command(*, n: int = "many") -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        bind(command, [])
-    assert str(caught.value) == (
+    assert refusal(lambda: bind(command, [])) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -461,9 +460,7 @@ def test_unannotated_variadic_is_text() -> None:
 def test_bad_default_of_a_positional() -> None:
     def command(n: int = "many", /) -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        bind(command, [])
-    assert str(caught.value) == (
+    assert refusal(lambda: bind(command, [])) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -473,9 +470,7 @@ def test_bad_default_of_a_method_names_its_class() -> None:
         def show(self, *, port: int = "http") -> None: ...  # type: ignore[assignment]
 
     spec = build_method_spec(Status.show, path = ("status", "show"))
-    with pytest.raises(KremyDefinitionError) as caught:
-        bind_parameters(spec, scan_commandspec(spec, []))
-    assert str(caught.value) == (
+    assert refusal(lambda: bind_parameters(spec, scan_commandspec(spec, []))) == (
         "Status.show: the default of port doesn't fit its annotation: expected type: 'int', got type 'str'. Fix "
         "the default"
         )

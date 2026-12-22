@@ -3,7 +3,7 @@
 builtin.
 """
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import sys
 
@@ -11,8 +11,9 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._app import build_app_spec
-from kremy._spec import CommandSpec, GroupSpec
+from kremy._spec import GroupSpec
 from cases.app_cases import App, Deploy, app_with, refused
+from helpers import refusal
 
 
 def _app_with(**members: object) -> type:
@@ -282,9 +283,7 @@ def test_a_name_an_annotation_can_t_find_is_refused_by_its_command() -> None:
     class Shelf(BaseApp):                                   # a member named like a builtin: read first
         def list(self, *, count: Missing = 1) -> None: ...      # pyright: ignore[reportUndefinedVariable]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(solo)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(solo)) == (
         "solo: an annotation can't be resolved: name 'Missing' is not defined. Import it where solo is defined"
         )
     assert refused(Shop) == (

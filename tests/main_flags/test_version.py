@@ -15,6 +15,7 @@ from kremy._help import build_help_display
 from kremy._spec import AppSpec
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import refusal
 
 
 def greet(name: str, /, *, loud: bool = False) -> str:
@@ -295,9 +296,7 @@ def test_a_run_never_reads_the_distribution(capsys: pytest.CaptureFixture[str]) 
           "installed package; got the class int"),
     ])
 def test_a_version_refused(version: object, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(greet, version = version)                              # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: Main(greet, version = version)) == message  # type: ignore[arg-type]
 
 
 def test_a_flag_typed_version_is_refused_when_the_app_has_one() -> None:

@@ -19,6 +19,7 @@ from kremy._spec import GroupSpec
 import kremy._app.plugins as plugins_module
 from kremy._app.plugins import load_plugins
 from cases.app_cases import app_with
+from helpers import outcome, refusal
 
 
 class App(BaseApp):
@@ -313,9 +314,7 @@ def test_a_plugins_name_refused(given: object) -> None:
 
     app = types.new_class("Odd", (BaseApp,), {"plugins": given}, lambda ns: ns.update(go = lambda self: None))
     shown = f'"{given}"' if isinstance(given, str) else "an object of type int"
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(app)
-    assert str(caught.value) == (
+    assert refusal(lambda: build_app_spec(app)) == (
         f'Odd: plugins = {shown} must name the app, as its plugins name it in their entry points: plugins = "mycli" '
         "reads the group mycli.plugins"
         )
@@ -524,9 +523,7 @@ def test_the_app_s_own_bad_default_refuses_the_app_even_with_only_plugins(monkey
         count: int = flag(default = "x")                # type: ignore[assignment]
 
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: [plugin(Cache)])
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(Odd)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(Odd)) == (
         "Odd: the default of count doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -536,9 +533,7 @@ def test_the_app_s_own_version_flag_refuses_the_app_even_with_only_plugins(monke
         version: bool = False
 
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: [plugin(Cache)])
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(Versioned, version = "1.0")
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(Versioned, version = "1.0")) == (
         "Versioned: version would be typed --version, which kremy keeps for the app's version "
         "(Main(..., version = ...)). Rename it"
         )
@@ -560,8 +555,7 @@ def _versioned(monkeypatch: pytest.MonkeyPatch, *, app_version: str | None = "9.
     ["cache --version", "cache stats --version", "cache --version stats", "cache stats --size 3 --version"],
     )
 def test_a_plugin_prints_its_own_version_anywhere_on_its_path(monkeypatch: pytest.MonkeyPatch, argv: str) -> None:
-    result = _versioned(monkeypatch).invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "mycli-cache 0.4.1\n", "")
+    assert outcome(_versioned(monkeypatch), argv) == (0, "mycli-cache 0.4.1\n", "")
 
 
 def test_the_apps_version_is_still_the_apps(monkeypatch: pytest.MonkeyPatch) -> None:

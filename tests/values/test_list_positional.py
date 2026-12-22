@@ -10,8 +10,9 @@ from typing import Annotated, Literal
 import pytest
 from enforced.data_types import SecretStr
 
-from kremy import KremyDefinitionError, Main
+from kremy import Main
 from kremy.testing import Runner
+from helpers import refusal
 
 
 def _run(fn: Callable[..., object], argv: list[str]) -> tuple[int, str, str]:
@@ -622,9 +623,7 @@ def test_args_is_unchanged() -> None:
 def test_a_dict_positional_is_refused() -> None:
     def pairs(load: dict[str, str]) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(pairs)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(pairs)) == (
         "pairs: load is a dict, and only a flag is typed as KEY=VALUE pairs: a positional is one word each. Make it a "
         "flag: *, load: dict[str, str]"
         )
@@ -633,9 +632,7 @@ def test_a_dict_positional_is_refused() -> None:
 def test_a_fixed_length_tuple_flag_is_still_refused() -> None:
     def pointed(*, point: tuple[int, int] = (0, 0)) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(pointed)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(pointed)) == (
         "pointed: point is a fixed-length tuple, and each word on the command line is one value. Write "
         "tuple[T, ...] for several of one type, or one parameter per item"
         )

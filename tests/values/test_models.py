@@ -12,14 +12,13 @@ import os
 import pickle
 import re
 import socket
-import stat
 import subprocess
 import sys
 
 import pytest
 from enforced import InvalidDataError, data_types as enforced_types
 
-from kremy import KremyDefinitionError, Main
+from kremy import Main
 from kremy._help import type_wording
 from kremy._values.text_transform import words_of
 from kremy.models import (
@@ -33,6 +32,7 @@ from kremy.models import (
     )
 from kremy.testing import Runner
 import kremy.models
+from helpers import refusal
 
 
 #* A pipe or a socket file: not on Windows, where an app taking one is refused (tested by name below).
@@ -308,9 +308,7 @@ def test_an_app_taking_a_pipe_or_a_socket_is_refused_on_windows(
     if sys.platform != "win32":
         Main(namespace["listen"])                       # elsewhere: built
     monkeypatch.setattr(sys, "platform", "win32")
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(namespace["listen"])
-    assert str(caught.value) == message
+    assert refusal(lambda: Main(namespace["listen"])) == message
 
 
 def test_a_pipe_or_a_socket_made_in_code_on_windows_says_why(monkeypatch: pytest.MonkeyPatch) -> None:

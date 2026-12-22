@@ -18,9 +18,10 @@ import pytest
 from enforced import Check
 from enforced.data_types import Email, Port, SecretStr
 
-from kremy import BaseApp, CommandGroup, JsonIn, JsonOut, KremyDefinitionError, Main
+from kremy import BaseApp, CommandGroup, JsonIn, JsonOut, Main
 from kremy.models import DataSize, FileOrStdin, PositiveInt
 from kremy.testing import Runner
+from helpers import refusal
 
 if sys.version_info >= (3, 13):
     from typing import ReadOnly
@@ -374,9 +375,7 @@ type _Nested = dict[str, _Nested] | list[_Nested] | Path | str
         )),
     ])
 def test_a_type_no_json_is_read_as_is_refused(kind: Any, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        JsonIn[kind]
-    assert str(caught.value) == message
+    assert refusal(lambda: JsonIn[kind]) == message
 
 
 @pytest.mark.parametrize(("kind", "text", "value"), [

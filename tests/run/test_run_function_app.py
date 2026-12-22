@@ -27,6 +27,7 @@ from kremy._run.program import (
     program_file_name,
     )
 from kremy._spec import KremyDefinitionError
+from helpers import refusal
 
 
 def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
@@ -37,9 +38,7 @@ def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
 # ── building ──────────────────────────────────────────────────────────────────────────────────
 
 def test_what_isnt_a_function_is_refused() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(print)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(print)) == (
         "Main takes a function written with def or async def, got the builtin print: write a def that calls it"
         )
 
@@ -48,9 +47,7 @@ def test_a_bad_default_is_found_when_main_builds() -> None:
     #* Before anything runs: not when a user first runs the command.
     def command(*, n: int = "many") -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(command)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(command)) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -184,7 +181,7 @@ def test_the_apps_exception_is_its_traceback(
 
 def test_an_invalid_data_error_from_the_app_is_not_a_usage_error() -> None:
     #* The check never calls the command: an InvalidDataError from inside it is the app's own.
-    from enforced import InvalidDataError, validate
+    from enforced import validate
 
     @validate
     def strict(x: int) -> int:

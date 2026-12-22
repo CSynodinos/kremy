@@ -15,6 +15,7 @@ from kremy import KremyDefinitionError, Main
 from kremy.display import TableOut, progress, status
 from kremy.models import SecretStr
 from kremy.testing import Runner, plain_text
+from helpers import outcome, refusal
 
 
 # ── TableOut ─────────────────────────────────────────────────────────────────
@@ -25,8 +26,7 @@ def servers() -> TableOut:
 
 
 def test_a_table_in_a_pipe_is_tab_separated_with_a_header() -> None:
-    result = Runner(Main(servers), program = "app").invoke([])
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "name\tcount\nweb\t3\ndb\t1\n", "")
+    assert outcome(servers, []) == (0, "name\tcount\nweb\t3\ndb\t1\n", "")
 
 
 def test_a_table_on_a_terminal_is_drawn() -> None:
@@ -142,9 +142,7 @@ def test_text_is_no_row_and_no_list_of_columns(arguments: dict[str, object]) -> 
 
 
 def test_a_column_that_no_row_has_is_refused_with_the_keys_there_are() -> None:
-    with pytest.raises(KremyDefinitionError) as refused:
-        TableOut([{"name": "web"}, {"count": 3}], columns = ["nmae"])
-    assert str(refused.value) == (
+    assert refusal(lambda: TableOut([{"name": "web"}, {"count": 3}], columns = ["nmae"])) == (
         'TableOut column "nmae" is the key of no row (the rows have name, count): write the name of a key'
         )
 
@@ -155,18 +153,14 @@ def test_a_column_that_no_row_has_is_refused_with_the_keys_there_are() -> None:
     (object(), "an object of type object"),
     ])
 def test_a_cell_with_no_one_text_is_refused_as_a_result_is(cell: object, what: str) -> None:
-    with pytest.raises(KremyDefinitionError) as refused:
-        TableOut([["a", cell]], columns = ["x", "y"])
-    assert str(refused.value) == (
+    assert refusal(lambda: TableOut([["a", cell]], columns = ["x", "y"])) == (
         f'TableOut row 1, column "y" holds {what}, which has no one text: '
         "write it as text first (a str, or a join of its items)"
         )
 
 
 def test_a_table_in_a_cell_is_refused() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        TableOut([[TableOut([["x"]], columns = ["t"])]], columns = ["a"])
-    assert str(caught.value) == (
+    assert refusal(lambda: TableOut([[TableOut([["x"]], columns = ["t"])]], columns = ["a"])) == (
         'TableOut row 1, column "a" holds an object of type TableOut, which has no one text: write it as text first (a '
         "str, or a join of its items)"
         )
@@ -175,9 +169,7 @@ def test_a_table_in_a_cell_is_refused() -> None:
 def test_a_list_of_tables_is_refused_where_the_app_is_built() -> None:
     def tables() -> list[TableOut]: ...
 
-    with pytest.raises(KremyDefinitionError) as refused:
-        Main(tables)
-    assert str(refused.value) == (
+    assert refusal(lambda: Main(tables)) == (
         "tables returns list[kremy.display.TableOut]: each item is printed on a line of its own, and an item that is "
         "itself a collection is no line. Format each item as a str, or return JsonOut(item) for each to print it as JSON"
         )
@@ -219,8 +211,7 @@ def copy() -> list[str]:
 
 
 def test_progress_draws_nothing_in_a_pipe_and_the_loop_runs() -> None:
-    result = Runner(Main(copy), program = "app").invoke([])
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "a\nb\nc\n", "")
+    assert outcome(copy, []) == (0, "a\nb\nc\n", "")
 
 
 def test_progress_draws_a_bar_on_the_standard_error_of_a_terminal() -> None:
@@ -293,8 +284,7 @@ def test_items_that_fail_to_start_raise_their_error_and_nothing_else() -> None:
         except ValueError as error:
             print(f"caught {error}")
 
-    result = Runner(Main(work), program = "app").invoke([], terminal = True)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "caught no items today\n", "")
+    assert outcome(work, [], terminal = True) == (0, "caught no items today\n", "")
 
 
 def test_a_progress_that_is_over_has_no_more_items() -> None:
@@ -366,8 +356,7 @@ def deploy() -> str:
 
 
 def test_status_draws_nothing_in_a_pipe_and_the_block_runs() -> None:
-    result = Runner(Main(deploy), program = "app").invoke([])
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "deployed\n", "")
+    assert outcome(deploy, []) == (0, "deployed\n", "")
 
 
 def test_what_a_status_block_prints_stays_on_the_standard_output() -> None:

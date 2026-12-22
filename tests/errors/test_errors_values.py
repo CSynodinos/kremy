@@ -23,7 +23,8 @@ from kremy._errors.value_problems import _as_a, _ordinal
 from kremy._help import type_wording
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import KremyDefinitionError, build_function_spec
-from cases.errors_cases import PROGRAM, greet, copy, Region, deploy, display_of
+from cases.errors_cases import PROGRAM, copy, Region, deploy, display_of
+from helpers import refusal
 
 
 def value_lines(fn: Callable[..., object], argv: list[str]) -> list[str]:
@@ -360,9 +361,7 @@ class Nothing(Enum):
 def test_an_enum_no_command_line_can_type_is_refused(annotation: object, message: str) -> None:
     namespace: dict[str, object] = {"annotation": annotation}
     exec("def f(*, x: annotation = None) -> None: ...", namespace)
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(namespace["f"])  # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: build_function_spec(namespace["f"])) == message  # type: ignore[arg-type]
 
 
 def test_an_enum_of_text_or_numbers_is_accepted() -> None:

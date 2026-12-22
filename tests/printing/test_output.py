@@ -21,6 +21,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
 from kremy._printing.returns import check_return_annotation
 from kremy._printing.result_lines import printed_lines
 from cases.app_cases import app_with
+from helpers import refusal
 
 
 @pytest.fixture(autouse = True)
@@ -342,9 +343,7 @@ def test_a_union_that_may_be_printed_is_left_to_what_is_returned(annotation: obj
 def test_a_tuple_with_a_collection_after_its_first_item_is_refused() -> None:
     def command() -> tuple[str, list[int]]: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        check_return_annotation(command)
-    assert str(caught.value) == (
+    assert refusal(lambda: check_return_annotation(command)) == (
         "command returns tuple[str, list[int]]: each item is printed on a line of its own, and an item that is itself a "
         "collection is no line. Format each item as a str, or return JsonOut(item) for each to print it as JSON"
         )

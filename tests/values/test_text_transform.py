@@ -13,6 +13,7 @@ from kremy import KremyDefinitionError, Main, TextTransform
 from kremy._help import build_help_display
 from kremy._spec import build_function_spec
 from kremy.testing import Runner
+from helpers import refusal
 
 
 @pytest.fixture(autouse = True)
@@ -175,9 +176,8 @@ def test_a_transform_returning_another_type_is_refused_however_it_is_made() -> N
 
     with pytest.raises(KremyDefinitionError) as made:
         Text("7")
-    with pytest.raises(KremyDefinitionError) as converted:
-        take(["7"])                                             # type: ignore[list-item]  # through a list's conversion
-    assert str(made.value) == str(converted.value) == _PARSE_OF_TEXT
+    assert str(made.value) == _PARSE_OF_TEXT
+    assert refusal(lambda: take(["7"])) == _PARSE_OF_TEXT       # type: ignore[list-item]  # through a list's conversion
     assert made.value.about is Text
 
 

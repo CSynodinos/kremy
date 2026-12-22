@@ -10,6 +10,7 @@ from enforced.data_types import Port, PositiveInt
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome
 
 
 def tool(
@@ -57,8 +58,7 @@ def _errors(runner: Runner, argv: str) -> list[str]:
     ("-d05", "5 ''\n"),
     ])
 def test_a_function_app_reads_a_number_glued_to_a_one_letter_int_flag(argv: str, printed: str) -> None:
-    result = function_app.invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(function_app, argv) == (0, printed, "")
 
 
 @pytest.mark.parametrize(("argv", "printed"), [
@@ -202,8 +202,7 @@ def test_a_letter_that_is_an_int_in_one_command_and_text_in_another_is_read_wher
 
 
 def test_the_help_of_a_path_past_a_letter_shared_by_two_commands() -> None:
-    result = shared_letter.invoke("-d5 ship --help")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "usage: app ship <command>\n\nCommands\n  run\n", "")
+    assert outcome(shared_letter, "-d5 ship --help") == (0, "usage: app ship <command>\n\nCommands\n  run\n", "")
 
 
 def test_the_same_letter_glued_where_it_is_text_is_refused_as_before() -> None:
@@ -221,5 +220,4 @@ def by_name(n: int = 0) -> str:
 
 @pytest.mark.parametrize("argv", ["-n5", "-n 5", "5"])
 def test_a_one_letter_positional_typed_by_name_takes_a_glued_number_too(argv: str) -> None:
-    result = Runner(Main(by_name), program = "app").invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "5\n", "")
+    assert outcome(by_name, argv) == (0, "5\n", "")

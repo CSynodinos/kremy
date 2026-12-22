@@ -12,6 +12,7 @@ from enforced import InvalidDataError
 
 from kremy import Fail, Main
 from kremy.testing import Result, Runner, plain_text
+from helpers import outcome
 
 
 def greet(name: str, /, *, times: int = 1, loud: bool = False) -> str:
@@ -90,8 +91,7 @@ def test_the_app_s_own_error_is_exit_1() -> None:
     def deploy() -> None:
         raise Fail("no token")
 
-    result = Runner(Main(deploy)).invoke([])
-    assert (result.exit_code, result.stdout, result.stderr) == (1, "", "error: no token\n")
+    assert outcome(deploy, []) == (1, "", "error: no token\n")
 
 
 def test_a_crash_is_exit_1_with_its_traceback() -> None:
@@ -122,8 +122,7 @@ def test_sys_exit_in_the_app(code: int | str | None, exit_code: int, stderr: str
     def leave() -> None:
         sys.exit(code)
 
-    result = Runner(Main(leave)).invoke([])
-    assert (result.exit_code, result.stdout, result.stderr) == (exit_code, "", stderr)
+    assert outcome(leave, []) == (exit_code, "", stderr)
 
 
 def test_output_keeps_the_order_written() -> None:

@@ -12,9 +12,10 @@ from typing import Annotated, Any, Literal, NewType
 import pytest
 
 import kremy
-from kremy import BaseApp, KremyDefinitionError, Main, flag
+from kremy import BaseApp, Main, flag
 from kremy.models import ExistingFile, Port, PositiveInt
 from kremy.testing import Runner
+from helpers import refusal
 
 
 type Tags = list[str]
@@ -204,9 +205,7 @@ _NESTED = "and an item typed on a command line is one value, never a collection.
      "x's values are list[list[int]], and KEY=VALUE has one value per key. Use dict[str, int]", "dict[str, int]"),
     ], ids = str)
 def test_what_can_never_be_typed_is_refused(annotation: Any, signature: str, message: str, fix: str | None) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(_function(annotation, signature))
-    assert str(caught.value) == f"go: {message}"
+    assert refusal(lambda: Main(_function(annotation, signature))) == f"go: {message}"
     if fix is not None:
         Main(_function(eval(fix, {**globals(), "JsonIn": kremy.JsonIn}), "*, x: A"))        # accepted as written
 

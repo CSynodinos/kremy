@@ -13,6 +13,7 @@ from enforced import Check
 from kremy import BaseApp, CommandGroup, JsonIn, Main, TextTransform, flag
 from kremy.models import SecretStr
 from kremy.testing import Runner
+from helpers import outcome
 
 
 def login(*, password: SecretStr, times: int = 1) -> None:
@@ -638,8 +639,7 @@ def test_a_flag_s_secret_default_is_never_in_the_help(
     def go(*, flag = default) -> None: ...
 
     go.__annotations__["flag"] = annotation
-    result = Runner(Main(go), program = "app").invoke(ask)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, f"usage: app {usage}\n\nFlags\n  --flag  {row}\n", "")
+    assert outcome(go, ask) == (0, f"usage: app {usage}\n\nFlags\n  --flag  {row}\n", "")
 
 
 @pytest.mark.parametrize(("annotation", "default", "wording"), [

@@ -10,6 +10,7 @@ from enforced import InvalidDataError
 from kremy import BaseApp, KremyDefinitionError, Main, flag
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import DisabledPlugin, Runner, plugin_runner
+from helpers import outcome
 
 
 class Shop(BaseApp):
@@ -54,8 +55,7 @@ def make_cache() -> type:
     ("status", "up\n"),                                 # the app's own commands too
     ])
 def test_each_plugin_runs_under_the_app(argv: str, printed: str) -> None:
-    result = plugin_runner(Shop, [Ping, Cache]).invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(plugin_runner(Shop, [Ping, Cache]), argv) == (0, printed, "")
 
 
 def test_a_factory_is_called_as_an_entry_point_s() -> None:

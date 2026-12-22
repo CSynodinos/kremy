@@ -6,9 +6,8 @@ Each kind's rules: `app/test_app_members.py`; the parent and every flag unique a
 from typing import Any
 
 import pytest
-from enforced import InvalidDataError
 
-from kremy import BaseApp, CommandGroup, Main, flag
+from kremy import BaseApp, CommandGroup, Main
 from kremy._app import build_app_spec
 from kremy._spec import REQUIRED, CommandSpec, GroupSpec
 from cases.app_cases import App, Deploy, Status, Clean, refused, app_with

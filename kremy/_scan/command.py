@@ -6,7 +6,6 @@ from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, first
 from .words import (
     HELP,
     HELP_ALL,
-    flag_spellings,
     flag_table,
     find_glued_int_flag,
     is_switch,
@@ -284,7 +283,6 @@ def _read_named(
     at = index - 1
     #* A fix keeps the form typed: -v stays -v, never --verbose.
     typed = split_flag_word(word)[0]
-    spellings = typed if typed != entry.form else flag_spellings(entry)
     flag_forms.setdefault(entry.name, []).append(typed)
 
     def problem(kind: ProblemKind, fix: str, typed_value: str = "") -> UsageProblem:
@@ -301,9 +299,9 @@ def _read_named(
     again = len(flag_forms[entry.name]) == 2
     if is_switch(entry):
         if value is not None:
-            problems.append(problem("switch_value", spellings))
+            problems.append(problem("switch_value", typed))
         elif entry.name in flags and again:
-            problems.append(problem("given_twice", spellings))
+            problems.append(problem("given_twice", typed))
         flags[entry.name] = 1 if isinstance(entry, Flag) and entry.kind == "count" else True
         return index
     if value is None:
@@ -315,7 +313,7 @@ def _read_named(
         index += 1
     if isinstance(entry, Positional):
         if entry.name in named_positionals and again:
-            problems.append(problem("given_twice", spellings))
+            problems.append(problem("given_twice", typed))
         named_positionals[entry.name] = value
     elif entry.kind == "list":
         gathered = flags.setdefault(entry.name, [])
@@ -336,7 +334,7 @@ def _read_named(
             pairs[key] = text
     elif entry.name in flags:
         if again:
-            problems.append(problem("given_twice", spellings))
+            problems.append(problem("given_twice", typed))
     else:
         flags[entry.name] = value
     return index

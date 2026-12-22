@@ -8,7 +8,6 @@ from .words import (
     HELP_ALL,
     VERSION,
     find_glued_int_flag,
-    flag_spellings,
     flag_table,
     looks_like_flag,
     split_flag_word,
@@ -413,7 +412,7 @@ def _with_flags_before_path(
                 kind = "given_twice",
                 word = _flag_word(flag, words[again]),
                 spec = command,
-                fix = flag_spellings(flag),
+                fix = flag.form,
                 at = again,
                 start = index,
                 ))

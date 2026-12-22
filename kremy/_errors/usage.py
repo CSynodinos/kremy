@@ -90,16 +90,15 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             if not fix:
                 return text, Fix()
             #* No "did you mean": the fix line names the flag, and it is the line that is copied.
-            written = _keep_value(spec, word, _first_spelling(fix))
+            written = _keep_value(spec, word, fix)
             return text, replace_word(problem, ctx, written, *_value_to_choose(problem, ctx, written))
         case "negated_switch":
             #* --no-verbose for the switch --verbose: the word is left out, never turned into its opposite.
             return f"{fix} is a switch, off unless typed: leave it out", replace_word(problem, ctx)
         case "dash_count":
-            spelling = _first_spelling(fix)
-            one_letter = not spelling.startswith("--")
+            one_letter = not fix.startswith("--")
             rule = "has one letter, so it takes one dash" if one_letter else "is a word, so it takes two dashes"
-            return f"{shown} {rule}", replace_word(problem, ctx, spelling)
+            return f"{shown} {rule}", replace_word(problem, ctx, fix)
         case "bundled_value":
             #* -qn 3, -qn5, -qn=5: the switches are words of their own, and the value flag keeps its value after it.
             written = _bundle_words(fix)
@@ -121,7 +120,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
         case "switch_value":
             return (
                 f"{shown} is a switch: typing it sets it, so it takes no value",
-                replace_word(problem, ctx, _first_spelling(fix)),
+                replace_word(problem, ctx, fix),
                 )
         case "help_value":
             return f"{shown} takes no value", replace_word(problem, ctx, form)
@@ -251,11 +250,6 @@ def _command_name(ctx: RunContext, spec: Node | None = None, *, path: tuple[str,
     name = program_word(ctx.program)
     words = path if path is not None else (spec.command_sequence if spec is not None else ())
     return f'"{name} {" ".join(words)}"' if words else name
-
-
-def _first_spelling(fix: str) -> str:
-    """The first of a fix's spellings (`--dry-run` of `--dry-run or --dry_run`): the one a fix line writes."""
-    return fix.split(" or ")[0]
 
 
 def _holds_secrets(spec: Node, form: str) -> bool:

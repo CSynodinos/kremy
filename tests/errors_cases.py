@@ -46,7 +46,9 @@ def cluster(src: str, *, q: bool = False, n: int = 1) -> None: ...
 USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
     (greet, ["Ana", "--lod"], "unknown_flag",
      "--lod is not a flag of app.py", "python3 app.py Ana --loud"),
-    #* a value typed after = is kept; both spellings of a _ name offered, the fix writes the first
+    #* a value typed after = is kept, whatever it holds
+    (greet, ["Ana", "-region=eu or us"], "dash_count",
+     "-region is a word, so it takes two dashes", "python3 app.py Ana '--region=eu or us'"),
     (greet, ["Ana", "--regoin=us"], "unknown_flag",
      "--regoin is not a flag of app.py", "python3 app.py Ana --region=us"),
     (greet, ["Ana", "--dry-rnu"], "unknown_flag",

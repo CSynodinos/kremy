@@ -126,6 +126,10 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   refused ("1.2" is not a command); it is the help of `go`, and on a plugin's path the flag is still the app's.
 - **`--help_all` before the command** was refused with a fix line refused again, and `--help_` or `--help=x` between
   the path's words was "not a flag": the first two are the help, as after the command, the last takes no value.
+  `--help_all --version` is the help, as `--help-all --version` is.
+- **Several keys of a dict flag typed before and after the command** (`-e A=1 -e B=1 go -e A=2 -e B=2`) are reported at
+  once; only the first was.
+- A `JsonIn` number of more than 4300 digits was refused with Python's advice (`sys.set_int_max_str_digits()`).
 - **A flag typed before the command that is a switch in one command and takes a value in another** was read by whichever
   command was declared first: it is now read by the word after it (a command's name is the path, anything else the
   value), so the same line gets the same message whatever the order.

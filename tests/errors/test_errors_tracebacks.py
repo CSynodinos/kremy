@@ -17,6 +17,7 @@ from kremy._errors import RefusalDisplay, RunContext, TracebackDisplay, display_
 from kremy._errors.tracebacks import app_traceback, definition_place
 from kremy._spec import KremyDefinitionError, build_function_spec
 from cases.errors_cases import PROGRAM
+from helpers import fresh_python
 
 
 def _raised(fn: Callable[..., object], *args: object) -> BaseException:
@@ -164,21 +165,9 @@ run(wait)
 
 
 def _python(tmp_path: Path, source: str, *argv: str, debug: str | None = None) -> subprocess.CompletedProcess[str]:
-    import os
-
     script = tmp_path / "app.py"
     script.write_text(source)
-    env = {key: value for key, value in os.environ.items() if key not in ("KREMY_DEBUG", "FORCE_COLOR")}
-    if debug is not None:
-        env["KREMY_DEBUG"] = debug
-    return subprocess.run(
-        [sys.executable, str(script), *argv],
-        capture_output = True,
-        text = True,
-        cwd = tmp_path,
-        env = env,
-        timeout = 60,
-        )
+    return fresh_python(str(script), *argv, cwd = tmp_path, env = None if debug is None else {"KREMY_DEBUG": debug})
 
 
 def test_a_crash_s_first_frame_is_the_app_s(tmp_path: Path) -> None:

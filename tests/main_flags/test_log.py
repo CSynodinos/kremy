@@ -10,7 +10,6 @@ from typing import Any
 import asyncio
 import logging
 import os
-import subprocess
 import sys
 import threading
 
@@ -23,7 +22,7 @@ from kremy.models import SecretStr
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner, plugin_runner
 import kremy.log
-from helpers import outcome, refusal
+from helpers import fresh_python, outcome, refusal
 
 
 @pytest.fixture(autouse = True)
@@ -572,7 +571,7 @@ run(work, log = True)
 def _run_logging_script(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
     script = tmp_path / "app.py"
     script.write_text(_LOGGING_SCRIPT)
-    done = subprocess.run([sys.executable, str(script), *argv], capture_output = True, text = True, timeout = 60)
+    done = fresh_python(str(script), *argv)
     return done.returncode, done.stdout, done.stderr
 
 
@@ -606,7 +605,7 @@ def test_an_app_without_a_log_never_imports_logging(tmp_path: Path) -> None:
         "Main(work)([])\n"
         "print('logging' in sys.modules, 'kremy._main_flags.log' in sys.modules)\n"
         )
-    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True, timeout = 60)
+    done = fresh_python(str(script))
     assert (done.returncode, done.stdout) == (0, "hi\nFalse False\n")
 
 

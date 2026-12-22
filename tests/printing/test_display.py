@@ -5,8 +5,6 @@ terminal and tab-separated text anywhere else.
 from collections.abc import Iterator
 from datetime import timedelta
 from decimal import Decimal
-import subprocess
-import sys
 
 import pytest
 from enforced import InvalidDataError
@@ -15,7 +13,7 @@ from kremy import KremyDefinitionError, Main
 from kremy.display import TableOut, progress, status
 from kremy.models import SecretStr
 from kremy.testing import Runner, plain_text
-from helpers import outcome, refusal
+from helpers import fresh_python, outcome, refusal
 
 
 # ── TableOut ─────────────────────────────────────────────────────────────────
@@ -391,7 +389,7 @@ def test_status_message_must_be_text() -> None:
 
 def test_importing_the_module_loads_no_rich() -> None:
     code = "import sys, kremy.display; print('rich' in sys.modules)"
-    done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
+    done = fresh_python("-c", code)
     assert (done.returncode, done.stdout) == (0, "False\n")
 
 
@@ -403,5 +401,5 @@ def test_a_pipe_run_loads_no_rich() -> None:
         "    list(progress([1, 2]))\n"
         "print('rich' in sys.modules)"
         )
-    done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
+    done = fresh_python("-c", code)
     assert (done.returncode, done.stdout) == (0, "False\n")

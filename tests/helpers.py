@@ -10,12 +10,10 @@ import sys
 
 import pytest
 
+import kremy
 from kremy import KremyDefinitionError, Main
 from kremy._spec import AppSpec
 from kremy.testing import Runner
-
-
-ROOT = Path(__file__).resolve().parent.parent
 
 
 def outcome(app: Any, line: str | Sequence[str], *, program: str = "app", **how: Any) -> tuple[int, str, str]:
@@ -47,18 +45,23 @@ def app_spec(app: Any, **options: Any) -> AppSpec:
     return spec
 
 
+def python_path() -> str:
+    """`PYTHONPATH` for a new interpreter: the kremy under test first, never another install of it."""
+    kremy_s = str(Path(kremy.__file__).resolve().parent.parent)
+    return os.pathsep.join(filter(None, [kremy_s, os.environ.get("PYTHONPATH", "")]))
+
+
 def fresh_python(
     *arguments: str,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-    """A new interpreter run to its end (`"-c", code`, or a script and its words), this kremy in it whatever its folder."""
-    path = os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH", "")]))
+    """A new interpreter run to its end (`"-c", code`, or a script and its words); `env` is added to the environment."""
     return subprocess.run(
         [sys.executable, *arguments],
         capture_output = True,
         text = True,
         cwd = cwd,
         timeout = 60,
-        env = {**os.environ, "PYTHONPATH": path, **(env or {})},
+        env = {**os.environ, "PYTHONPATH": python_path(), **(env or {})},
         )

@@ -14,7 +14,7 @@ from kremy._app import read_flag_fields
 from kremy._spec import UNANNOTATED
 from kremy.testing import Runner
 from cases.app_cases import app_with
-from helpers import refusal
+from helpers import fresh_python, refusal
 
 
 @flags
@@ -271,12 +271,10 @@ def test_flag_fields_gives_what_the_class_layer_reads() -> None:
         ),
     ])
 def test_a_refusal_at_import_shows_as_run_shows_one(tmp_path: Path, decorated: str, message: str) -> None:
-    import subprocess
-    import sys
 
     script = tmp_path / "app.py"
     script.write_text(f"from kremy import flag, flags\n\n\n{decorated}")
-    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True, cwd = tmp_path, timeout = 60)
+    done = fresh_python(str(script), cwd = tmp_path)
     line = 4
     assert (done.returncode, done.stdout) == (1, "")
     assert done.stderr == f"KremyDefinitionError: {message}\n  at app.py:{line}, in Retries\n"

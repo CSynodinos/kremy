@@ -32,7 +32,7 @@ from kremy.models import (
     )
 from kremy.testing import Runner
 import kremy.models
-from helpers import refusal
+from helpers import fresh_python, refusal
 
 
 #* A pipe or a socket file: not on Windows, where an app taking one is refused (tested by name below).
@@ -678,4 +678,4 @@ def test_words_are_two_texts_checked_by_enforced() -> None:
 
 def test_import_kremy_doesn_t_load_the_models() -> None:
     code = "import sys, kremy; print('kremy.models' in sys.modules)"
-    assert subprocess.run([sys.executable, "-c", code], capture_output = True, text = True).stdout == "False\n"
+    assert fresh_python("-c", code).stdout == "False\n"

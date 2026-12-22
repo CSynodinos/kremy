@@ -27,7 +27,7 @@ from kremy._run.program import (
     program_file_name,
     )
 from kremy._spec import KremyDefinitionError
-from helpers import refusal
+from helpers import fresh_python, refusal
 
 
 def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
@@ -467,11 +467,10 @@ def test_run_prints_a_refusal_without_a_traceback(
 
 def test_main_called_directly_raises_with_the_public_name(tmp_path: Path) -> None:
     #* Main(...) raises as Python raises: the traceback names the class by kremy's public path, not kremy._spec.
-    import subprocess
 
     script = tmp_path / "app.py"
     script.write_text("from kremy import Main\n\ndef main_app(cache: bool = True): ...\n\nMain(main_app)\n")
-    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True)
+    done = fresh_python(str(script))
     assert done.returncode == 1
     assert done.stderr.splitlines()[-1] == (
         "kremy.KremyDefinitionError: main_app: cache is a switch, and a switch's default must be False (typing it "

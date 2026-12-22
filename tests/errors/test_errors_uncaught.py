@@ -2,7 +2,6 @@
 A refusal raised while a module is imported (`@flags` above a class with a method) is shown as `run` shows one when
 nothing catches it; every other exception goes to the hook that was there.
 """
-import subprocess
 import sys
 from pathlib import Path
 from types import TracebackType
@@ -11,6 +10,7 @@ import pytest
 
 from kremy import KremyDefinitionError, flags
 from kremy._errors import choose_display
+from helpers import fresh_python
 
 
 @pytest.fixture
@@ -126,9 +126,7 @@ def test_every_refusal_met_at_import_is_shown_alike(tmp_path: Path, source: str,
         f"{source}\n",
         encoding = "utf-8",
         )
-    ran = subprocess.run(
-        [sys.executable, "app.py"], cwd = tmp_path, capture_output = True, text = True, check = False, timeout = 60,
-        )
+    ran = fresh_python("app.py", cwd = tmp_path)
     first, second = ran.stderr.splitlines()
     assert (ran.returncode, first) == (1, f"KremyDefinitionError: {message}")
     assert second.startswith("  at app.py:") if place is None else second == f"  at {place}"

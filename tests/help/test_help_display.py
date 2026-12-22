@@ -13,6 +13,7 @@ from enforced.data_types import SecretStr
 from kremy import Main
 from kremy.testing import Runner, plain_text
 from cases.help_cases import display
+from helpers import fresh_python
 
 
 def deploy(
@@ -233,8 +234,6 @@ def test_an_example_s_text_is_unchanged_by_its_colour() -> None:
 
 
 def test_no_colour_never_loads_pygments() -> None:
-    import subprocess
-    import sys
 
     #* Not through this module: pytest itself loads pygments.
     code = (
@@ -247,7 +246,7 @@ def test_no_colour_never_loads_pygments() -> None:
         "plain = help.render(width = 80, colour = False)\n"
         "print('>>> f()' in plain, 'pygments' in sys.modules)\n"
         )
-    done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
+    done = fresh_python("-c", code)
     assert (done.returncode, done.stdout) == (0, "True False\n"), done.stderr
 
 

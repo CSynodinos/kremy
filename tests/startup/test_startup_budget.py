@@ -12,13 +12,13 @@ import json
 import os
 import shutil
 import statistics
-import subprocess
 import sys
 
 import pytest
 
 import enforced
 import kremy
+from helpers import fresh_python, python_path
 
 
 #* What no run imports unless it needs it, each kind of run allowing some back (below). A module `import enforced`
@@ -147,16 +147,6 @@ print(json.dumps({{"code": code, "added": added, "ms": took}}), file = sys.stder
 '''
 
 
-def _env() -> dict[str, str]:
-    """The environment of a run: the kremy under test first on the path, never another install of it."""
-    import kremy
-
-    env = dict(os.environ)
-    root = str(Path(kremy.__file__).resolve().parent.parent)
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, [root, env.get("PYTHONPATH", "")]))
-    return env
-
-
 def _run(
     tmp_path: Path,
     app: str,
@@ -170,17 +160,10 @@ def _run(
     """
     script = tmp_path / "app.py"
     script.write_text(_SCRIPT.format(app = app))
-    env = _env()
-    env.update(variables or {})
+    env = dict(variables or {})
     if packages is not None:
-        env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(packages), env.get("PYTHONPATH", "")]))
-    done = subprocess.run(
-        [sys.executable, str(script), *argv],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = env,
-        )
+        env["PYTHONPATH"] = os.pathsep.join([str(packages), python_path()])
+    done = fresh_python(str(script), *argv, env = env)
     report: dict[str, object] = json.loads(done.stderr.strip().splitlines()[-1])
     return report
 
@@ -198,13 +181,7 @@ def _unexpected(report: dict[str, object], allowed: frozenset[str] = frozenset()
 def test_import_kremy_loads_nothing_else() -> None:
     #* Every name is imported from its module when first asked for: `import kremy` is the package alone.
     code = "import sys; before = set(sys.modules); import kremy; print(sorted(set(sys.modules) - before))"
-    done = subprocess.run(
-        args = [sys.executable, "-c", code],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
+    done = fresh_python("-c", code)
     assert (done.returncode, done.stdout) == (0, "['kremy']\n")
 
 

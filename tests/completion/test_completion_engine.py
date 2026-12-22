@@ -33,6 +33,7 @@ from kremy.models import (
     Socket,
     )
 from kremy.plugins import PluginCommand, PluginGroup
+from helpers import fresh_python
 
 
 # ── the app ──────────────────────────────────────────────────────────────────────────────────
@@ -838,10 +839,8 @@ print(sorted(set(sys.modules) - before))
 
 
 def test_the_engine_loads_nothing_but_itself() -> None:
-    import subprocess
-    import sys
 
-    done = subprocess.run([sys.executable, "-c", _LOADS], capture_output = True, text = True, timeout = 60)
+    done = fresh_python("-c", _LOADS)
     assert (done.returncode, done.stdout) == (
         0,
         "['kremy._completion', 'kremy._completion.engine', 'kremy._completion.values']\n",

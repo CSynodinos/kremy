@@ -20,15 +20,7 @@ from kremy._spec import build_function_spec
 from cases.errors_cases import PROGRAM, greet, USAGE_CASES, display_of
 
 
-@pytest.fixture(autouse = True)
-def _posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """
-    The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name. Not for a
-    test with `tmp_path`: pytest reads `sys.platform` to make its folders, and would call `os.getuid` on Windows.
-    """
-    if "tmp_path" in request.fixturenames:
-        return
-    monkeypatch.setattr(sys, "platform", "linux")
+pytestmark = pytest.mark.usefixtures("posix_forms")
 
 
 def problem_of(fn: Callable[..., object], argv: list[str]) -> tuple[UsageProblem, RunContext]:

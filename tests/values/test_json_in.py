@@ -21,7 +21,7 @@ from enforced.data_types import Email, Port, SecretStr
 from kremy import BaseApp, CommandGroup, JsonIn, JsonOut, Main
 from kremy.models import DataSize, FileOrStdin, PositiveInt
 from kremy.testing import Runner
-from helpers import refusal
+from helpers import outcome, refusal
 
 if sys.version_info >= (3, 13):
     from typing import ReadOnly
@@ -49,11 +49,6 @@ def with_default(data: JsonIn = JsonIn('{"env": "prod"}')) -> str:
     return str(data.value)
 
 
-def run(function: Any, *words: str) -> tuple[int, str, str]:
-    result = Runner(Main(function), program = "app").invoke(list(words))
-    return result.exit_code, result.stdout, result.stderr
-
-
 # ── read ──────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("function", "text", "printed"), [
@@ -64,16 +59,16 @@ def run(function: Any, *words: str) -> tuple[int, str, str]:
     (ids, "[1, 2, 3]", "[1, 2, 3] None\n"),
     ])
 def test_json_is_read_as_its_type(function: Any, text: str, printed: str) -> None:
-    assert run(function, text) == (0, printed, "")
+    assert outcome(function, [text]) == (0, printed, "")
 
 
 def test_it_is_a_flag_too() -> None:
-    assert run(ids, "[1]", "--extra", '{"a": ["x", "y"]}') == (0, "[1] {'a': ['x', 'y']}\n", "")
+    assert outcome(ids, ["[1]", "--extra", '{"a": ["x", "y"]}']) == (0, "[1] {'a': ['x', 'y']}\n", "")
 
 
 def test_a_default_is_kept_as_typed() -> None:
-    assert run(with_default) == (0, "{'env': 'prod'}\n", "")
-    assert run(with_default, '{"env": "dev"}') == (0, "{'env': 'dev'}\n", "")
+    assert outcome(with_default, []) == (0, "{'env': 'prod'}\n", "")
+    assert outcome(with_default, ['{"env": "dev"}']) == (0, "{'env': 'dev'}\n", "")
 
 
 def test_a_class_app_takes_it() -> None:
@@ -84,7 +79,7 @@ def test_a_class_app_takes_it() -> None:
     class Host(BaseApp, groups = [Tools]):
         pass
 
-    assert run(Host, "tools", "apply", '{"a": 1, "b": 2}') == (0, "3\n", "")
+    assert outcome(Host, ["tools", "apply", '{"a": 1, "b": 2}']) == (0, "3\n", "")
 
 
 def test_it_is_made_from_text_outside_a_run() -> None:
@@ -132,7 +127,7 @@ def test_a_file_or_stdin_feeds_it() -> None:
     (ids, '[1, "two"]', '$[1]: expected a whole number, found text ("two")'),
     ])
 def test_a_wrong_text_is_refused_with_where_and_why(function: Any, text: str, reason: str) -> None:
-    code, out, err = run(function, text)
+    code, out, err = outcome(function, [text])
     assert (code, out) == (2, "")
     #* The display wraps its lines at the terminal's width: put back, the message is the one line it was.
     first = err.split("\nusage:")[0].replace("\n", " ")
@@ -140,7 +135,7 @@ def test_a_wrong_text_is_refused_with_where_and_why(function: Any, text: str, re
 
 
 def test_the_message_is_whole() -> None:
-    assert run(limits, '{"a": 1, "b": "x"}') == (2, "", "\n".join([
+    assert outcome(limits, ['{"a": 1, "b": "x"}']) == (2, "", "\n".join([
         'error: <data>: "{"a": 1, "b": "x"}" is not a JSON text: $["b"]: expected a whole',
         'number, found text ("x")',
         "usage: app <data: json>",
@@ -150,7 +145,7 @@ def test_the_message_is_whole() -> None:
 
 
 def test_as_a_flag_the_message_names_it() -> None:
-    assert run(ids, "[1]", "--extra", '{"a": [1]}') == (2, "", "\n".join([
+    assert outcome(ids, ["[1]", "--extra", '{"a": [1]}']) == (2, "", "\n".join([
         'error: --extra: "{"a": [1]}" is not a JSON text: $["a"][0]: expected text, found',
         'a whole number (1): write it in quotes: "1"',
         "usage: app <data: json> [--extra <json>]",
@@ -174,7 +169,7 @@ def test_every_wrong_value_is_listed(function: Any, text: str, reason: str | Non
             '$["a"][1]: expected a whole number, found text ("x"); $["b"][0]: expected a whole number, found text ("y")'
             )
         return
-    code, out, err = run(function, text)
+    code, out, err = outcome(function, [text])
     assert (code, out) == (2, "")
     assert err.split("\nusage:")[0].replace("\n", " ") == f'error: <data>: "{text}" is not a JSON text: {reason}'
 
@@ -211,8 +206,8 @@ def limits_of(data: JsonIn[Limits]) -> str:
 
 
 def test_a_key_missing_is_a_refusal_never_a_traceback() -> None:
-    assert run(limits_of, '{"cpu": 1, "share": 2}') == (0, "{'cpu': 1, 'share': 2.0}\n", "")
-    assert run(limits_of, "{}") == (2, "", "\n".join([
+    assert outcome(limits_of, ['{"cpu": 1, "share": 2}']) == (0, "{'cpu': 1, 'share': 2.0}\n", "")
+    assert outcome(limits_of, ["{}"]) == (2, "", "\n".join([
         'error: <data>: "{}" is not a JSON text: $: needs the key "cpu"',
         "usage: app <data: json>",
         "see: app --help",
@@ -439,7 +434,7 @@ def test_what_is_not_a_shape_problem_has_nothing_marked() -> None:
 
 
 def test_in_a_pipe_or_a_log_there_are_no_codes() -> None:
-    code, out, err = run(ids, str(["x"] * 7).replace("'", '"'))
+    code, out, err = outcome(ids, [str(["x"] * 7).replace("'", '"')])
     assert "\x1b" not in err and "; and 2 more" in err.replace("\n", " ")
 
 
@@ -502,11 +497,11 @@ def test_deep_and_huge_texts_are_refused_not_crashed() -> None:
     def take(data: JsonIn[list[int]]) -> str:
         return "ok"
 
-    code, out, err = run(take, "[" * 100_000)
+    code, out, err = outcome(take, ["[" * 100_000])
     assert (code, out) == (2, "") and "is not a JSON text:" in err
-    code, out, err = run(take, "[" + "9" * 5_000 + "]")
+    code, out, err = outcome(take, ["[" + "9" * 5_000 + "]"])
     assert (code, out) == (2, "") and f"{'9' * 5_000}istoolarge:writeasmallernumberusage:" in "".join(err.split())
-    assert run(take, "[1" + ", 1" * 50_000 + "]") == (0, "ok\n", "")
+    assert outcome(take, ["[1" + ", 1" * 50_000 + "]"]) == (0, "ok\n", "")
 
 
 def test_threads_asking_for_one_type_get_one_class() -> None:
@@ -555,7 +550,7 @@ def test_a_subscript_that_is_no_type_is_refused() -> None:
 
 def test_a_refused_shape_is_never_the_app_s_bug() -> None:
     #* enforced calls a transform's wrong output the app's bug (a KremyDefinitionError); a wrong text isn't.
-    code, out, err = run(limits, '{"a": "x"}')
+    code, out, err = outcome(limits, ['{"a": "x"}'])
     assert (code, out) == (2, "") and "KremyDefinitionError" not in err
 
 

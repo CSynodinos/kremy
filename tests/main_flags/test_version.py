@@ -2,6 +2,7 @@
 `Main(..., version = ...)`: `--version` typed alone, anywhere before `--`, prints the version and gives 0, as `--help`
 does; for a function app and a class app alike.
 """
+from functools import partial
 from pathlib import Path
 from typing import Any
 import json
@@ -15,7 +16,7 @@ from kremy._help import build_help_display
 from kremy._spec import AppSpec
 from kremy.testing import Runner
 from cases.app_cases import app_with
-from helpers import refusal
+from helpers import outcome, refusal
 
 
 def greet(name: str, /, *, loud: bool = False) -> str:
@@ -35,14 +36,7 @@ class Deploy(CommandGroup[App]):
         return tag
 
 
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["mycli"])
-
-
-def run(cli: Main, argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(cli, program = "mycli").invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+run = partial(outcome, program = "mycli")
 
 
 @pytest.mark.parametrize("argv", [

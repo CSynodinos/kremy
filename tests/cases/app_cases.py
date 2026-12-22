@@ -3,9 +3,8 @@ What the class app tests share: an app, its groups and commands.
 """
 from typing import Any, cast
 
-import pytest
-
-from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag
+from helpers import refusal
 
 
 class App(BaseApp):
@@ -63,8 +62,6 @@ def app_with[T: type](app: T, groups: list[Any]) -> T:
     return cast(T, made)
 
 
-def refused(app: type, items: list[Any] | None = None) -> str:
-    """Why `Main` refuses the app, with these groups under it when given."""
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(app_with(app, items) if items is not None else app)    # type: ignore[arg-type]
-    return str(caught.value)
+def refused(app: Any, items: list[Any] | None = None, **options: Any) -> str:
+    """Why `Main` refuses the app, with these groups under it when given, and these options of `Main`'s."""
+    return refusal(lambda: Main(app_with(app, items) if items is not None else app, **options))

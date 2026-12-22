@@ -17,17 +17,14 @@ import sys
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
+from kremy import BaseApp, CommandGroup, Main
 from kremy._printing.returns import check_return_annotation
 from kremy._printing.result_lines import printed_lines
-from cases.app_cases import app_with
+from cases.app_cases import app_with, refused
 from helpers import refusal
 
 
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
-    monkeypatch.delenv("KREMY_DEBUG", raising = False)
+pytestmark = pytest.mark.usefixtures("app_py")
 
 
 class Pages:
@@ -146,12 +143,6 @@ def test_a_result_that_can_t_be_printed_is_refused_when_returned(
     assert code == 1
     assert err.splitlines()[0] == f"KremyDefinitionError: {message}"
     assert err.splitlines()[1].startswith("  at tests/printing/test_output.py:")
-
-
-def refused(app: Callable[..., object] | type) -> str:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(app)
-    return str(caught.value)
 
 
 def test_a_return_annotation_that_can_t_be_printed_is_refused_when_main_builds() -> None:

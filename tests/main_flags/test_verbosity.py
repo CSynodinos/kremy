@@ -4,16 +4,17 @@ after it, and what would clash with them is refused when the app is built.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from functools import partial
 from typing import Annotated
 import sys
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag
 from kremy import echo, verbosity_level
 from kremy._main_flags.verbosity import restore_verbosity, set_verbosity
 from kremy.testing import Runner
-from cases.app_cases import app_with
+from cases.app_cases import app_with, refused
 
 
 def greet(name: str = "world", *, loud: Annotated[bool, flag(short = "l")] = False) -> str:
@@ -118,11 +119,7 @@ def test_a_counted_flag_typed_twice_is_refused() -> None:
 
 # ── what clashes ──────────────────────────────────────────────────────────────────────────────
 
-def _refused(app: object, groups: list[object] | None = None) -> str:
-    with pytest.raises(KremyDefinitionError) as caught:
-        made = app_with(app, groups) if isinstance(app, type) and groups is not None else app
-        Main(made, verbosity = True)  # type: ignore[arg-type]
-    return str(caught.value)
+_refused = partial(refused, verbosity = True)
 
 
 def test_a_flag_named_verbose_is_refused() -> None:

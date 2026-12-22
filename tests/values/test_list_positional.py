@@ -5,6 +5,7 @@ wrong type, a fixed-length tuple's count, a word the shell split at its spaces),
 """
 from collections.abc import Callable, Collection, Iterable, MutableSequence, MutableSet, Sequence, Set
 from enum import Enum
+from functools import partial
 from typing import Annotated, Literal
 
 import pytest
@@ -12,12 +13,10 @@ from enforced.data_types import SecretStr
 
 from kremy import Main
 from kremy.testing import Runner
-from helpers import refusal
+from helpers import outcome, refusal
 
 
-def _run(fn: Callable[..., object], argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(Main(fn), program = "show").invoke(argv, width = 200)
-    return result.exit_code, result.stdout, result.stderr
+_run = partial(outcome, program = "show", width = 200)
 
 
 class Region(Enum):

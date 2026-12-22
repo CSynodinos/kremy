@@ -2,9 +2,9 @@
 `TextTransform[T]`: a type of the app's own, made from the one word typed by `transform`. The command reads `.value`; a
 `ValueError`'s reason is reworded as any value's; `words` is the help's wording, short and long.
 """
+from functools import partial
 import inspect
 from types import new_class
-import sys
 
 import pytest
 from enforced import validate
@@ -12,13 +12,7 @@ from enforced import validate
 from kremy import KremyDefinitionError, Main, TextTransform
 from kremy._help import build_help_display
 from kremy._spec import build_function_spec
-from kremy.testing import Runner
-from helpers import refusal
-
-
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app"])
+from helpers import outcome, refusal
 
 
 class KeyValueFlag(TextTransform[tuple[str, str]]):
@@ -52,9 +46,7 @@ def deploy(target: Point, /, *, env: list[KeyValueFlag] = []) -> str:
     return f"{target.value} " + " ".join(f"{key}={value}" for key, value in (pair.value for pair in env))
 
 
-def run(argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(Main(deploy), program = "app").invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+run = partial(outcome, deploy)
 
 
 def test_the_command_reads_value() -> None:

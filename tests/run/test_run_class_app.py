@@ -3,6 +3,7 @@ A class app on the command line: the scanner with a path, values of every layer 
 help of a path, the path's problems worded with their fix lines.
 """
 from dataclasses import dataclass
+from functools import partial
 import asyncio
 import os
 from pathlib import Path
@@ -10,7 +11,6 @@ from typing import Any
 import random
 import re
 import shlex
-import sys
 
 import pytest
 from enforced.data_types import Port
@@ -20,8 +20,11 @@ from kremy._app import build_app_spec
 from kremy._errors import RunContext, WordedProblem, usage_problem_line
 from kremy._help import build_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
-from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome
+
+
+pytestmark = pytest.mark.usefixtures("posix_forms", "app_py")
 
 
 PROGRAM = "python3 app.py"
@@ -106,19 +109,7 @@ SPEC = build_app_spec(app_with(App, [Deploy, Status]))
 
 
 @pytest.fixture(autouse = True)
-def _posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """
-    The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name. Not for a
-    test with `tmp_path`: pytest reads `sys.platform` to make its folders, and would call `os.getuid` on Windows.
-    """
-    if "tmp_path" in request.fixturenames:
-        return
-    monkeypatch.setattr(sys, "platform", "linux")
-
-
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
+def _nothing_made_yet() -> None:
     made.clear()
 
 
@@ -691,9 +682,7 @@ class _Own(BaseApp, groups = [Tools]):
         return self.version
 
 
-def _outcome(app: Any, line: list[str]) -> tuple[int, str, str]:
-    result = Runner(Main(app), program = "p").invoke(line, width = 200)
-    return result.exit_code, result.stdout, result.stderr
+_outcome = partial(outcome, program = "p", width = 200)
 
 
 def test_the_app_s_own_version_flag_has_a_value_before_help() -> None:

@@ -9,7 +9,7 @@ from typing import Annotated, Optional
 import pytest
 from enforced.data_types import SecretStr
 
-from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._spec import build_function_spec, dict_types, flag_kind
 from kremy.testing import Runner
 from cases.app_cases import app_with
@@ -76,9 +76,7 @@ def _refusal(source: str) -> str:
         }
     exec(source, namespace)
     function = next(value for key, value in namespace.items() if callable(value) and key == "f")
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(function)                                 # type: ignore[arg-type]
-    return str(caught.value)
+    return refusal(lambda: build_function_spec(function))             # type: ignore[arg-type]
 
 
 class Pos:

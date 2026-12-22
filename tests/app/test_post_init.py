@@ -76,8 +76,7 @@ runner = Runner(Main(Shop), program = "shop")
 
 def _run(argv: str) -> tuple[int, str, str]:
     made.clear()
-    result = runner.invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+    return outcome(runner, argv)
 
 
 @pytest.mark.parametrize(("argv", "printed"), [

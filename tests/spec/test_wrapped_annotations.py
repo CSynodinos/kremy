@@ -6,6 +6,7 @@ and what the refusal says to write is itself accepted.
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableSet, Reversible, Sequence, Set as AbstractSet
 from datetime import date
 from enum import Enum, IntEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, NewType
 
@@ -15,7 +16,7 @@ import kremy
 from kremy import BaseApp, Main, flag
 from kremy.models import ExistingFile, Port, PositiveInt
 from kremy.testing import Runner
-from helpers import refusal
+from helpers import outcome, refusal
 
 
 type Tags = list[str]
@@ -52,9 +53,7 @@ def _function(annotation: Any, signature: str, default: Any = None) -> Callable[
     return namespace["go"]
 
 
-def _outcome(fn: Callable[..., object], line: str) -> tuple[int, str, str]:
-    result = Runner(Main(fn), program = "app").invoke(line, width = 200)
-    return result.exit_code, result.stdout, result.stderr
+_outcome = partial(outcome, width = 200)
 
 
 @pytest.mark.parametrize(("annotation", "default", "line", "value"), [

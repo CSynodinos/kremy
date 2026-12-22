@@ -4,24 +4,24 @@ made, the app first, and left in reverse once what the command returned is print
 wrong command line never make, so never enter, anything. Half a pair is refused when `Main` builds.
 """
 from collections.abc import Iterator
+from functools import partial
 from typing import Self
-import sys
 
 import pytest
 
 from kremy import BaseApp, CommandGroup, Fail, Main, flag
-from kremy.testing import Runner
 from cases.app_cases import app_with
-from helpers import refusal
+from helpers import outcome, refusal
+
+
+pytestmark = pytest.mark.usefixtures("app_py")
 
 
 events: list[str] = []
 
 
 @pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
-    monkeypatch.delenv("KREMY_DEBUG", raising = False)
+def _no_events_yet() -> None:
     events.clear()
 
 
@@ -71,9 +71,7 @@ class Db(Traced, CommandGroup[App]):
 cli = Main(app_with(App, [Db]), version = "1.0")
 
 
-def run(argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(cli, program = "app.py").invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+run = partial(outcome, cli, program = "app.py")
 
 
 def test_entered_app_first_and_left_in_reverse() -> None:

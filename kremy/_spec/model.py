@@ -73,6 +73,10 @@ class KremyDefinitionError(Exception):
         at (tuple[str, int, str] | None): The app's line to point at instead, as (file, line, function): for a
             refusal met while a command runs (a `JsonOut` JSON can't write), or while the app's module is imported.
     """
+    #* On the class too: an app's own subclass may set them there, or never call this __init__.
+    about: type | None = None
+    at: tuple[str, int, str] | None = None
+
     def __init__(
         self,
         *message: object,
@@ -80,8 +84,10 @@ class KremyDefinitionError(Exception):
         at: tuple[str, int, str] | None = None,
         ) -> None:
         super().__init__(*message)
-        self.about = about
-        self.at = at
+        if about is not None:
+            self.about = about
+        if at is not None:
+            self.at = at
         return
 
 

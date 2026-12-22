@@ -2,13 +2,14 @@
 A refusal raised while a module is imported (`@flags` above a class with a method) is shown as `run` shows one when
 nothing catches it; every other exception goes to the hook that was there.
 """
+import pickle
 import sys
 from pathlib import Path
 from types import TracebackType
 
 import pytest
 
-from kremy import KremyDefinitionError, flags
+from kremy import KremyDefinitionError, Main, flags
 from kremy._errors import choose_display
 from helpers import fresh_python
 
@@ -60,6 +61,44 @@ def test_a_refusal_with_no_place_keeps_its_traceback(hooked: list[BaseException]
     sys.excepthook(KremyDefinitionError, bare, None)
     assert hooked == [bare]
     assert capsys.readouterr().err == ""
+
+
+class Coded(KremyDefinitionError):
+    """An app's own, which never calls KremyDefinitionError's __init__."""
+    def __init__(self, code: int) -> None:
+        self.code = code
+
+    def __str__(self) -> str:
+        return f"code {self.code}"
+
+
+class About(KremyDefinitionError):
+    """An app's own, always about one class."""
+    about = Coded
+
+
+@pytest.mark.parametrize(("error", "message", "place"), [
+    (Coded(3), "code 3", "in go"),
+    (About("no"), "no", "in Coded"),
+    ])
+def test_an_app_s_own_refusal_is_shown_as_kremy_s(
+    error: KremyDefinitionError,
+    message: str,
+    place: str,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
+    def go() -> None:
+        raise error
+
+    #* The function that raised it, or the class it is about.
+    line = go.__code__.co_firstlineno if place == "in go" else Coded.__init__.__code__.co_firstlineno - 2
+    where = place.removeprefix("in ").replace("go", go.__qualname__)
+    assert Main(go)([]) == 1
+    assert capsys.readouterr().err == (
+        f"KremyDefinitionError: {message}\n  at {Path('tests/errors/test_errors_uncaught.py')}:{line}, in {where}\n"
+        )
+    copied = pickle.loads(pickle.dumps(error))
+    assert (type(copied), str(copied), copied.about, copied.at) == (type(error), message, error.about, error.at)
 
 
 @pytest.mark.parametrize(("source", "place", "message"), [

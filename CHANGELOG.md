@@ -141,6 +141,8 @@ The codebase put in order: names, modules and tests. An app behaves as with 0.8.
 - **Every refusal met while the app's module is imported** (`flag(short = "vv")`, a wrong class keyword, `@hide` above a
   property) is two lines, the message and the app's line; most were a Python traceback. So were an annotation that is no
   type (`"list[str"`) and a flag's `default_factory` that raises.
+- A class whose base has an `__init_subclass__` that doesn't call `super()` ended in a traceback, or was told to write
+  `@flags` above itself: it is refused with what to fix.
 - A flag named `kremy` with no default was accepted, and every run then failed.
 - A method decorated into something else (`functools.cache`, `cached_property`, `partialmethod`) was refused with its
   `repr` and advice for a flag. No message shows an object's `repr` as a default.

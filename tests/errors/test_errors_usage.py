@@ -14,7 +14,7 @@ import pytest
 
 from kremy import Main
 from kremy._errors import Placeholder, RunContext, WordedProblem, usage_problem_line
-from kremy._errors.fixes import _shell_join
+from kremy._errors.shell_quoting import shell_join
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import build_function_spec
 from cases.errors_cases import PROGRAM, greet, USAGE_CASES, display_of
@@ -109,22 +109,22 @@ def test_a_value_with_spaces_stays_one_word() -> None:
 
 def test_on_windows_the_line_is_quoted_for_cmd(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
-    assert _shell_join(["two words", "--loud", '"q"', Placeholder("<name>")]) == '"two words" --loud \\"q\\" <name>'
+    assert shell_join(["two words", "--loud", '"q"', Placeholder("<name>")]) == '"two words" --loud \\"q\\" <name>'
 
 
 def test_on_windows_a_control_character_is_a_placeholder(monkeypatch: pytest.MonkeyPatch) -> None:
     #* No Windows shell types one in a word: shown escaped, to be replaced by hand, the line still one line.
     monkeypatch.setattr(sys, "platform", "win32")
-    assert _shell_join(["a\nb ", "--loud"]) == "<a\\nb\\u2028> --loud"
+    assert shell_join(["a\nb ", "--loud"]) == "<a\\nb\\u2028> --loud"
 
 
 def test_a_placeholder_is_never_quoted() -> None:
-    assert _shell_join([Placeholder("<eu|us>"), "a b"]) == "<eu|us> 'a b'"
+    assert shell_join([Placeholder("<eu|us>"), "a b"]) == "<eu|us> 'a b'"
 
 
 def test_a_value_typed_like_a_placeholder_is_the_user_s() -> None:
     #* Marked by its type, never by its shape: <html> typed is quoted as any value.
-    assert _shell_join(["<html>", Placeholder("<name>")]) == "'<html>' <name>"
+    assert shell_join(["<html>", Placeholder("<name>")]) == "'<html>' <name>"
 
 
 def test_the_command_is_named_by_its_file() -> None:

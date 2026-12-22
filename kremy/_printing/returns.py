@@ -41,7 +41,7 @@ __all__ = [
     ]
 
 
-#* The values kremy words itself (`result_lines.value_as_typed`'s versions): their `str()` may be a repr (`int`'s is
+#* The values kremy words itself (`value_as_typed`'s versions): their `str()` may be a repr (`int`'s is
 #* `object`'s). The standard library's are named by their module, never imported to check one (`is_one_of`).
 _WORDED_BUILTINS: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum)
 _WORDED_STDLIB: Final = (("datetime", "timedelta"), ("datetime", "date"), ("pathlib", "PurePath"))

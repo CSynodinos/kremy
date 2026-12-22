@@ -1,14 +1,19 @@
 """
 What a display of something gone wrong holds, already worded, and how it is drawn: a wrong command line
 (`ErrorDisplay`, exit 2), the app's own exception (`TracebackDisplay`, 1), an app kremy refuses (`RefusalDisplay`,
-1), the app's `Fail` (`FailDisplay`, 1); and what a display needs to know of the run (`RunContext`). rich is imported
-only in `render()`.
+1), the app's `Fail` (`FailDisplay`, 1). rich is imported only in `render()`.
 """
-from .._spec import CommandSpec, Entry
-from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, fitted_usage, style_line, usage_grid
+from .._drawing import (
+    KEPT_SPACE,
+    ONION,
+    drawing_console,
+    drawn_text,
+    fitted_usage,
+    is_control,
+    style_line,
+    usage_grid,
+    )
 from .._run.program import EXIT_FAILED, EXIT_USAGE
-from .._scan import ScannedCommand
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Final
 import re
@@ -20,7 +25,6 @@ __all__ = [
     "ErrorDisplay",
     "FailDisplay",
     "RefusalDisplay",
-    "RunContext",
     "TracebackDisplay",
     "WordedProblem",
     ]
@@ -169,12 +173,9 @@ def _app_text(message: str) -> str:
 
 def _visible(char: str) -> str:
     """
-    A character as a sentence shows it: itself, or a control character escaped (`\\n`, `\\x1b`), and the character
-    kremy marks a space it keeps from wrapping with, which would be drawn as a space.
+    A character as a sentence shows it: itself, or escaped (`\\n`, `\\x1b`) when it is a control character (`is_control`).
     """
-    import unicodedata
-
-    if unicodedata.category(char) not in ("Cc", "Zl", "Zp") and char != KEPT_SPACE:
+    if not is_control(char):
         return char
     named = {"\n": "\\n", "\t": "\\t", "\r": "\\r"}
     return named.get(char) or (f"\\x{ord(char):02x}" if ord(char) < 0x100 else f"\\u{ord(char):04x}")
@@ -283,35 +284,6 @@ class FailDisplay:
 
 
 type AnyErrorDisplay = ErrorDisplay | TracebackDisplay | RefusalDisplay | FailDisplay
-
-
-@dataclass(frozen = True, slots = True)
-class RunContext:
-    """
-    What a display needs to know about the run that went wrong, beyond the problem itself.
-
-    Args:
-        argv (tuple[str, ...]): The words after the program's name, as typed (a fix line is made from them).
-        program (str): The program's name, as the user types it.
-        target (Callable[..., object]): The app's function or class (the traceback starts at it; a refusal's place is
-            its definition).
-        spec (CommandSpec | None): The command, once the line reached one.
-        scanned (ScannedCommand | None): What the scanner read, for a value problem; `None` before it.
-        debug (bool): `KREMY_DEBUG` is on: nothing hidden.
-        rescan (Callable[[list[str]], object] | None): Reads a command line as the run read its own, raising
-            `UsageProblem` if it can't: a `write:` line is shown only if it reads clean. `None`: not checked.
-        secret_flags (Mapping[str, Entry]): Everything the app takes a secret by, at any layer, by form
-            (`--token`, a group's `--signing-key`, a positional typed by name): its value is hidden wherever it is typed, also where the line reaches another
-            command than the one that has it.
-    """
-    argv: tuple[str, ...]
-    program: str
-    target: Callable[..., object]
-    spec: CommandSpec | None = None
-    scanned: ScannedCommand | None = None
-    debug: bool = False
-    rescan: Callable[[list[str]], object] | None = None
-    secret_flags: Mapping[str, Entry] = field(default_factory = dict[str, Entry])
 
 
 def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:

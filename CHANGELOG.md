@@ -34,11 +34,65 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   refused by its place (`<sizes> (the second): "x" is not an int`), and a list the shell split at its spaces (`[1, 2]` unquoted) is found
   whole: `the shell split [1, 2] at its spaces: write it without them, or in quotes`, with its fix. Completion offers
   nothing for such a positional. A flag of a list is unchanged (repeated), and so is `*args`.
+- **A type may be named or wrapped as Python allows:** a flag or a parameter whose type is a `type` alias, a generic
+  alias or a `NewType` is read as the type behind it: an alias of a list or a dict is repeated, one of a fixed-length
+  tuple or of `bool` is refused or a switch as written out, and `flag(short = ...)` may sit in an alias
+  (`type Count = Annotated[int, flag(short = "c")]`) in a signature.
+- **A flag annotated with an abstract collection** (`Sequence[int]`, `Iterable[str]`, `Collection`, `AbstractSet`...)
+  is repeated, as a `list` is, and its items are read by their type.
+- **`mycli | head` ends quietly.** When what reads the output closes it, the run ends without a word and with exit code
+  141, as a shell reports for `cat` and `grep`: no traceback, no "Exception ignored while flushing sys.stdout" (exit 120).
+  The app's own exit code is kept (`sys.exit(3)`), a log says why the run stopped, `KREMY_DEBUG=1` shows where, and a
+  standard error whose reader has gone is treated the same. A broken pipe of the app's own, a socket or a subprocess, keeps
+  its traceback.
 
 ### Changed
 
 - **Requires enforced 0.5.3 or later** (was 0.5.2): with an earlier one a `Literal` of numbers (`Literal[1, 2]`)
   refused every value typed.
+- **Breaking: refused when `Main` builds, each with its fix,** what could be typed by no command line, or was dropped
+  in silence:
+  - an item that is itself a collection (`list[list[int]]`), a union of several collections, a recursive alias, a
+    fixed-length tuple or an abstract collection as a dict's value: take it as JSON (`JsonIn[...]`), as the message
+    writes it; a `Literal` of `Enum` members or of bytes: use the `Enum`, or the member's value;
+  - `flag()` in the wrong place: in a class's annotation (`count: Annotated[int, flag(short = "c")] = 1`, whose short
+    name didn't exist), deeper inside a signature's type, or as a signature's default (`n = flag(default = 3)`);
+  - an `InitVar`, and a public `field(init = False)`;
+  - one name that is a flag in a class and a method or a property in its base, or the other way round;
+  - a public annotated attribute of a plain mixin (no dataclass), which was never a flag: write `@flags` above it;
+  - a method left abstract, and `__slots__` on an app, a group or a plugin command.
+- **Breaking: a flag whose type is an alias or a `NewType` of `bool` is a switch** (`--loud`, not `--loud true`).
+- A class's own `words` name a type made of secret text in the help, in place of "secret text".
+- **Breaking: a `JsonIn[T]` no JSON is ever read as is refused** when it is written: a tuple or a set at any depth (JSON
+  has lists only), an object whose keys aren't text (`JsonIn[dict[int, str]]`). Such an app was built, and refused every
+  value typed ("expected a list, found a list").
+- **`JsonIn` reads a whole number where a `float` is asked for** (`JsonIn[list[float]]` takes `[1, 2.5]`, and gives
+  `1.0`): JSON has one kind of number. `true` and `false` are still no number, and nothing else is converted.
+- **The problems of a line are listed in the order typed**, wherever they are found; a flag given before the command and
+  after it is told with the line's other problems, no longer left out.
+- **Breaking for a script that reads the messages: one voice in every message.** `typed`, never `given`; a word typed
+  is quoted (`"x" is one too many`, `the shell split "[1, 2]" at its spaces`); an argument is written `<name>` and
+  called an argument, not a positional argument; a flag is written as it was typed (`-dry_run is a word`).
+- **A missing flag is told as a missing argument is**, all in one sentence and with the line to type:
+  `mycli needs <name> and --token <text>`, then `write: mycli <name> --token <text>` (was `--token is required`, after
+  the arguments were typed, with no line).
+- **The help wraps** what a narrow terminal has no room for (defaults, choices, docs), where it cropped them to an
+  ellipsis; on a very narrow one a doc goes under its name. The usage line shortens to `[flags]` with the box counted.
+- An app's message (`Fail`, `UsageError`) keeps its lines and tabs; **breaking:** any other control character in it, ANSI
+  colours included, is written escaped (`\x1b`), never sent to the terminal.
+- A returned list or tuple is written at once; only an iterator is flushed line by line.
+- `TableOut` refuses a table in a cell.
+- **Breaking: five public names**, with no alias:
+  - `Runner.broken_plugs` is `Runner.disabled_plugins`, and `kremy.testing.Broken` is `kremy.testing.DisabledPlugin`; the help
+    says `disabled:` where it said `broken:`, as the error for the same plugin does.
+  - `kremy.log.set_level` is `kremy.log.set_file_level` (beside `set_stderr_level`), and `kremy.log.file()` is
+    `kremy.log.current_path()`: it gives a path's text, not a file.
+  - `kremy.models.Sock` is `kremy.models.Socket`.
+- **Breaking: an empty path is refused** by every path type of `kremy.models` and by `--log`
+  (`--to: "" is not a folder: it is empty. Write a path (. is this folder)`): it was read as the current folder, so
+  `--to "$OUT"` with `OUT` not set wrote there. A plain `pathlib.Path` still takes it.
+- An `Executable` of the current folder (`./tool`, `tool`) is held as its whole path, not as `tool`.
+- The 3.15 classifier is gone until its job in the CI is required.
 
 ### Fixed
 
@@ -46,6 +100,58 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   (`app a b` was "takes at most 1 positional argument"), then refused it (`<load>: "a" is not text`), and the help
   said `<load: text>`; a `Sequence[str]` positional took the word as its text, a sequence of characters. Such a
   positional is now typed in brackets (above).
+- **A secret was shown when its type was named or wrapped:** a `SecretStr` behind a `type` alias or a `NewType`, made by
+  a `Transform` or a `TextTransform`, inside a `JsonIn`, a union, a collection or a dict was printed in errors, `write:`
+  lines and defaults. It is now hidden everywhere, and so is a reason that quotes what was typed. A `SecretStr` in a
+  `TableOut` cell is masked, as when it is printed.
+- An annotation that is no type (`"list[str"`, `"Path.foo"`) left `Main` as a raw `SyntaxError` or `AttributeError`,
+  and a flag's `default_factory` that raises as its own exception: both are refused in kremy's words. A mixin's member
+  named like a builtin its annotations use is named, as the class's own is.
+- A flag named `kremy` with no default was accepted, and every run then failed.
+- A method decorated into something else (`functools.cache`, `cached_property`, `partialmethod`) was refused with its
+  `repr` and advice for a flag. No message shows an object's `repr` as a default.
+- Every refusal met while the app's module is imported (`flag(short = "vv")`, a wrong class keyword, `@hide` above a
+  property) is two lines, the message and the app's line; most were a Python traceback.
+- A private `field(init = False)` set in `__post_init__` was refused for having no default.
+- An `Args:` entry whose type has parentheses of its own (`cb (Callable[[int], str], default f()): ...`) lost its doc.
+- A plugin that calls `sys.exit` as it is imported or made ended the app; it is disabled, as any that fails.
+- The strict runner of `kremy.testing` reads a return annotation through aliases, and a command returning a `map`, a
+  `range`, a `deque` or another iterable is printed a line each, whichever way it is annotated.
+- **A `JsonIn[SomeTypedDict]` with a key missing** ended in a traceback (`KeyError: 'input'`): it is now
+  `$: needs the key "cpu"`.
+- **`JsonIn`'s refusals** no longer contradict themselves: a checked type is worded as the help words it (`expected a
+  positive int (1 or more), found a whole number (-1)`), a choice by its values (`expected one of "a" | "b"`), a type's
+  own check by its reason; `"nan"` gets no fix that would be refused, and `1e999`, read as infinity, is refused.
+- **An app's own flag typed `--version`** (an app with no `Main(version = ...)`): `mycli --version 1.2 go --help` was
+  refused ("1.2" is not a command); it is the help of `go`, and on a plugin's path the flag is still the app's.
+- **`--help_all` before the command** was refused with a fix line refused again, and `--help_` or `--help=x` between
+  the path's words was "not a flag": the first two are the help, as after the command, the last takes no value.
+- **A flag typed before the command that is a switch in one command and takes a value in another** was read by whichever
+  command was declared first: it is now read by the word after it (a command's name is the path, anything else the
+  value), so the same line gets the same message whatever the order.
+- **`--n1_000` for the flag `-n`** is told as `-n5` typed with two dashes is, with its fix (`-n 1_000`).
+- **A secret could be shown in an error** when it was a passphrase typed without quotes, started with a dash
+  (`-s3cret` in a secret's place), or was glued to its flag (`--token:s3cret`, `--tokens3cret`): now `<secret>` in the
+  sentence, the `write:` line and everywhere else.
+- A `write:` line cut a value that holds ` or `, and didn't quote a program whose path has a space.
+- `status` and `progress` read a label in brackets (`[1/3]`) as rich markup.
+- `echo` in a program with no console (`pythonw`) raised.
+- The help on a stream that can't write a character of it (cp1252) raised; wide characters broke the box's edge.
+- `JsonOut` named the wrong place when a key holds `": "`.
+- `--n1_000` lost its `_` in the fix line.
+- A value that isn't one of a type's choices is told their values alone (`is not one of red | blue`), whatever wraps the type,
+  and `a UUID` (was `an UUID`).
+- **`Executable("./ls")` ran the system's `ls`:** pathlib drops the `./`, and a name with no folder is looked for on `PATH`.
+  A folder of a program's name (`git/`) no longer hides the program on `PATH`, and the `chmod +x` of the refusal is quoted.
+- **`-v` was lost in the threads a command starts:** `echo(..., verbose = 1)` and `verbosity_level()` now read the run's level
+  there, as the log does (0 while several runs are in progress).
+- **`FileOrStdin("-")`** ignored `encoding`, `errors` and `newline`, and `next(stream)` failed on what `open()` gave.
+- **A checked path can be copied and pickled:** a `NewFile` written since was refused ("it exists already").
+- **The usage line under an error lists `--verbose` and `--log`** whatever the error was.
+- `kremy.testing`: a variable that can't be set (`env = {"A=B": "x"}`) left `sys.argv` and the environment changed for the
+  tests after it, and `sys.exit(True)` made `invoke` raise.
+- `Glob.matches` on Python 3.12 gives what `full_match` gives from 3.13 for an absolute path, for `.`, and on Windows
+  whatever the case; `DataSize` keeps every digit of a number longer than 28.
 
 ## [0.7.0] - 2026-12-20
 
@@ -61,7 +167,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 - **`PositiveNumber`, `NegativeNumber` and `NonNegativeNumber`** in `kremy.models`, enforced 0.5.0's new types (a
   finite number above, below, or from 0), worded in the help and the errors as kremy's other numbers are
   (`"inf" is not a number above 0 (not infinite)`).
-- **Requires enforced 0.5.2 or later** (was 0.5.0), for the new number types.
+- **Requires enforced 0.5.2 or later** (was 0.4.0), for the new number types.
 
 ### Fixed
 
@@ -84,7 +190,6 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   enforced: 10.3 to 8.1 ms on 3.14, 14.9 to 9.1 ms on 3.15 (a run is about 56 ms in all on 3.14, most of it the
   interpreter and enforced, which every run needs). A test fails if a plain run imports what it shouldn't (rich, the
   help, the error displays, `importlib.metadata`...), and a start-up time ceiling backs it.
-- **Requires enforced 0.5.0 or later** (was 0.4.0), for those types.
 
 ## [0.6.2] - 2026-12-19
 

@@ -18,8 +18,9 @@ __all__ = [
     ]
 
 
-#* An entry of `Args:`: `name: text` or `name (type): text`; `*args` may be written with its stars.
-_ARG_ENTRY = re.compile(r"\*{0,2}(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)")
+#* An entry of `Args:`: `name: text` or `name (type): text`, the type up to the first `)` a `:` follows, so that its own
+#* parentheses are read (`cb (Callable[[], None], default f()): text`); `*args` may be written with its stars.
+_ARG_ENTRY = re.compile(r"\*{0,2}(\w+)\s*(?:\(.*?\))?\s*:\s*(.*)")
 #* The headings of the section whose entries are the parameters' docs (Google style): the help shows them as rows.
 ARG_HEADINGS: Final = ("Args", "Arguments", "Parameters")
 #* Google style's section headings (a line at the margin ending in `:`); any other such line is text.

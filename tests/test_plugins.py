@@ -248,6 +248,19 @@ def test_a_plugin_that_fails_to_import(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+def test_a_plugin_that_ends_the_program_as_it_is_imported(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Leaving:
+        name, value, dist = "cache", "mycli_cache.cli:Cache", _Dist()
+
+        def load(self) -> object:
+            raise SystemExit("needs redis")
+
+    monkeypatch.setattr(plugins_module, "entry_points", lambda *, group: [Leaving()])
+    assert build_app_spec(App, plugins = load_plugins("mycli.plugins")).broken[0].reason == (
+        "it can't be loaded (mycli_cache.cli:Cache): SystemExit: needs redis. Fix it, or uninstall its distribution"
+        )
+
+
 # ── the app names its plugins, by its name alone ──────────────────────────────────────────────
 
 def test_the_app_names_its_group(monkeypatch: pytest.MonkeyPatch) -> None:

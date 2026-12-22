@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Optional
 
 import pytest
 
-from kremy._spec import arg_docs_from_docstring, get_function_spec, flag_form
+from kremy._spec import section_heading, arg_docs_from_docstring, get_function_spec, flag_form
 
 
 @pytest.mark.parametrize(
@@ -80,6 +80,12 @@ def test_flag_kind(annotation: object, kind: str) -> None:
             {"doc": "A docstring."},
             ),
         ("Example:\n    Args:\n        param1 (int): The first.", {}),
+        #* The type may hold parentheses of its own; the text, a colon and more of them.
+        (
+            "Args:\n    a (int): first\n    cb (Callable[[int], str], default f()): the cb (or: none)",
+            {"a": "first", "cb": "the cb (or: none)"},
+            ),
+        ("Args:\n    a: The first.\n\nArgs:\n    a: The second.\n    b: Another.", {"a": "The first."}),
         ],
     ids = [
         "empty",
@@ -94,10 +100,24 @@ def test_flag_kind(annotation: object, kind: str) -> None:
         "text after",
         "indented Args: first",
         "indented Args: only",
+        "parentheses in the type",
+        "two sections: the first",
         ],
     )
 def test_arg_docs(doc: str, docs: dict[str, str]) -> None:
     assert arg_docs_from_docstring(doc) == docs
+
+
+#* Written out: an entry lost from the code's own set would pass a test that reads the set.
+@pytest.mark.parametrize("heading", [
+    "Args", "Arguments", "Parameters", "Attributes", "Example", "Examples", "Keyword Args", "Keyword Arguments",
+    "Methods", "Note", "Notes", "Other Parameters", "Raises", "References", "Return", "Returns", "See Also", "Todo",
+    "Warning", "Warnings", "Warns", "Yield", "Yields",
+    ])
+def test_every_section_heading_of_the_style(heading: str) -> None:
+    assert section_heading(f"{heading}:") == heading
+    assert section_heading(f"  {heading}:") == ""       # indented, it is text
+    assert section_heading(heading) == ""
 
 
 def test_typing_list_is_a_list_flag() -> None:

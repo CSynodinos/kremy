@@ -883,10 +883,10 @@ def test_a_root_record_below_the_file_s_level_is_left_out() -> None:
 
 
 def test_kremy_s_logger_is_set_up_once() -> None:
-    from kremy._main_flags.run_log import get_kremy_logger
+    from kremy._main_flags.run_log import kremy_logger
 
-    assert get_kremy_logger() is get_kremy_logger() is kremy.log.logger
-    assert len(kremy.log.logger.handlers) == len(get_kremy_logger().handlers)
+    assert kremy_logger() is kremy_logger() is kremy.log.logger
+    assert len(kremy.log.logger.handlers) == len(kremy_logger().handlers)
 
 
 def test_the_file_handler_ignores_what_it_can_t_write() -> None:

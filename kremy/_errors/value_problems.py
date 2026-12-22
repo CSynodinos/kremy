@@ -73,7 +73,7 @@ def value_problem_line(problem: ValueProblem, context: RunContext) -> WordedProb
         #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
         annotation = shape.items[min(problem.item, len(shape.items) - 1) if shape.fixed else 0]
     aliases = named_aliases(spec)
-    expected = _expected(annotation, type_wording(annotation, aliases = aliases))
+    expected = _expected_wording(annotation, type_wording(annotation, aliases = aliases))
     match problem.kind:
         case "type":
             sentence = f"{head}: {typed} is not {expected}"
@@ -188,7 +188,7 @@ def _reason_after_verdict(reason: str) -> str:
     return reason
 
 
-def _expected(annotation: object, wording: str) -> str:
+def _expected_wording(annotation: object, wording: str) -> str:
     """
     What a value should have been, as the end of `... is not ...`: a choice's values alone, whatever name it has
     (`one of red | blue`, `auto` when there is one), a type worded by itself, or any other as `_as_a` says it.

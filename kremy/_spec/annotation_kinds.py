@@ -28,10 +28,10 @@ __all__ = [
     "bracket_shape",
     "bracketed_parts",
     "dict_types",
-    "fixed_tuple",
     "flag_kind",
     "how_bool_appears",
     "is_dict",
+    "is_fixed_tuple",
     "is_one_of",
     "is_plain_switch",
     "is_repeatable",
@@ -233,14 +233,14 @@ def is_repeatable(annotation: object) -> bool:
     return shape is not None and not shape.fixed
 
 
-def fixed_tuple(annotation: object) -> bool:
+def is_fixed_tuple(annotation: object) -> bool:
     """
     Whether an annotation is, or holds, a fixed-length tuple (`tuple[int, str]`, `tuple[()]`), through any wrapper and
     in a union too; `tuple[X, ...]` and a bare `tuple` are not.
     """
     inner = unwrapped(annotation)
     shape = bracket_shape(inner)
-    return shape.fixed if shape is not None else any(fixed_tuple(member) for member in union_members(inner))
+    return shape.fixed if shape is not None else any(is_fixed_tuple(member) for member in union_members(inner))
 
 
 class BracketShape(NamedTuple):

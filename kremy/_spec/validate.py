@@ -16,9 +16,9 @@ from .annotations import (
 from .annotation_kinds import (
     bracket_shape,
     dict_types,
-    fixed_tuple,
     how_bool_appears,
     is_dict,
+    is_fixed_tuple,
     is_plain_switch,
     nested_collection,
     reads_from_text,
@@ -201,7 +201,7 @@ class _ParameterRules:
         plain_switch = is_plain_switch(self.parameter, self.annotation)
         if one_word and not plain_switch and bracket_shape(self.annotation) is not None:
             return
-        if fixed_tuple(self.annotation):
+        if is_fixed_tuple(self.annotation):
             raise KremyDefinitionError(
                 f"{self.label}: {self.parameter.name} is a fixed-length tuple, and each word on the "
                 f"command line is one value. Write "

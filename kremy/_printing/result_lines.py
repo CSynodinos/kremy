@@ -36,7 +36,7 @@ def printed_lines(result: object, target: Callable[..., object]) -> Iterator[str
         yield result
         return
     if not is_printed_by_lines(type(result)):
-        yield _line(result, label, f"returned {_described(result)}")
+        yield _line(result, label, f"returned {_describe(result)}")
         return
     collection = cast(Iterable[object], result)
     kind = "generator" if type(result) is GeneratorType else type(result).__name__
@@ -44,8 +44,8 @@ def printed_lines(result: object, target: Callable[..., object]) -> Iterator[str
     items: Iterable[object] = sorted(collection, key = str) if unordered else collection
     for item in items:
         if is_collection(item):
-            raise KremyDefinitionError(f"{label} returned a {kind} holding {_described(item)}: {NESTED_COLLECTION_FIX}")
-        yield _line(item, label, f"returned a {kind} holding {_described(item)}")
+            raise KremyDefinitionError(f"{label} returned a {kind} holding {_describe(item)}: {NESTED_COLLECTION_FIX}")
+        yield _line(item, label, f"returned a {kind} holding {_describe(item)}")
 
 
 def _is_unordered(value: object) -> bool:
@@ -75,6 +75,6 @@ def own_text(value: object) -> str | None:
     return str(value) if value is not None and type(value).__str__ is not object.__str__ else None
 
 
-def _described(value: object) -> str:
+def _describe(value: object) -> str:
     """A value as a refusal names it: `None`, `an object of type Report`, `the class Report`."""
     return "None" if value is None else describe_object(value)

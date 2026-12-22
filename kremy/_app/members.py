@@ -159,7 +159,7 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[Method], froze
     if "kremy" in members:
         raise KremyDefinitionError(RESERVED_NAME.format(cls.__name__))
     _refuse_flags_as_methods(cls)
-    class_vars = _check_mixin_annotations(cls, members, kind)
+    class_vars = _collect_mixin_class_vars(cls, members, kind)
     annotated = {*getattr(cls, "__dataclass_fields__", {}), *class_vars}    # flags, and ClassVar names
     label = cls.__name__
     methods: list[Method] = []
@@ -222,7 +222,7 @@ def _refuse_flags_as_methods(cls: type) -> None:
     return
 
 
-def _check_mixin_annotations(cls: type, members: dict[str, object], kind: ClassKind) -> set[str]:
+def _collect_mixin_class_vars(cls: type, members: dict[str, object], kind: ClassKind) -> set[str]:
     """
     Refuse a public annotated attribute of a mixin that isn't a dataclass: dataclasses take fields only from dataclass
     bases, so it would be no flag, and nothing would say so. One the class has as its own flag, or as a method, is what

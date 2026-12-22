@@ -50,7 +50,7 @@ UNANNOTATED: Final = _Marker("UNANNOTATED")
 #* The most command words a class app's command is reached by: `Main(..., depth = ...)` goes up to it.
 DEEPEST: Final = 8
 
-#* A switch (exactly `bool`: typed alone, sets True), a value (one word), a list (repeated, gathered in order), a dict
+#* A switch (exactly `bool`: typed alone, sets True), a count (a switch typed up to three times: `-vvv`), a value (one word), a list (repeated, gathered in order), a dict
 #* (repeated, one KEY=VALUE each, gathered in order).
 type FlagKind = Literal["switch", "count", "value", "list", "dict"]
 
@@ -65,8 +65,8 @@ class KremyDefinitionError(Exception):
     Attributes:
         about (type | None): For a class app, the class the refusal is about, whose line the display points at;
             `None` for the app's function or class.
-        at (tuple[str, int, str] | None): For a refusal met while a command runs (a `JsonOut` JSON can't write),
-            the app's line that met it, as (file, line, function); the display points there instead.
+        at (tuple[str, int, str] | None): The app's line to point at instead, as (file, line, function): for a
+            refusal met while a command runs (a `JsonOut` JSON can't write), or while the app's module is imported.
     """
     about: type | None = None
     at: tuple[str, int, str] | None = None
@@ -244,7 +244,8 @@ class AppSpec:
     Args:
         target (type): The app's class.
         flags (tuple[Flag, ...]): Its global flags.
-        commands (dict[str, CommandSpec | GroupSpec]): Its methods, then `Main`'s list, then the plugins, by name.
+        commands (dict[str, CommandSpec | GroupSpec]): Its methods, then the groups it lists
+            (`groups = [...]`), then the plugins, by name.
         private (frozenset[str]): Its private methods' names.
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): Its own layer.

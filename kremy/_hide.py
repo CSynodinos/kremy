@@ -25,6 +25,13 @@ _TARGETS: Final = {
     }
 
 
+def _refused(message: str) -> KremyDefinitionError:
+    """A refusal met while the app's module is imported, shown as `run` shows one when nothing catches it."""
+    from ._errors.at_import import shown_at_import      # only once something is refused: a run never pays for it
+
+    return shown_at_import(KremyDefinitionError(message))
+
+
 def _check_target(decorator: str, target: object) -> None:
     """
     Refuse what a decorator can't mark: only a class or a def can be.
@@ -34,14 +41,14 @@ def _check_target(decorator: str, target: object) -> None:
     """
     if isinstance(target, classmethod | property):
         kind = type(cast(object, target)).__name__
-        raise KremyDefinitionError(
+        raise _refused(
             f"@{decorator} is above a {kind}, which is no command: a command is a method, def name(self, ...), or a "
             "staticmethod"
             )
     if isinstance(target, staticmethod):
         return
     if not isinstance(target, type | FunctionType):
-        raise KremyDefinitionError(f"@{decorator} decorates {_TARGETS[decorator]}, got {describe_object(target)}")
+        raise _refused(f"@{decorator} decorates {_TARGETS[decorator]}, got {describe_object(target)}")
     return
 
 
@@ -80,7 +87,7 @@ def hide(target: T) -> T:
             anything but a class or a method.
     """
     if isinstance(target, str):
-        raise KremyDefinitionError(
+        raise _refused(
             f'@hide takes no names: it hides the group or method it decorates. To hide flags write '
             f'@hide_flags("{target}")'
             )
@@ -111,10 +118,10 @@ def hide_flags(*names: str) -> Callable[[T], T]:
     """
 
     if not names:
-        raise KremyDefinitionError('@hide_flags takes the names of the flags to hide: @hide_flags("trace")')
+        raise _refused('@hide_flags takes the names of the flags to hide: @hide_flags("trace")')
     for name in names:
         if not isinstance(name, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-            raise KremyDefinitionError(f"@hide_flags takes flag names in text, got {describe_object(name)}")
+            raise _refused(f"@hide_flags takes flag names in text, got {describe_object(name)}")
 
     def decorate(target: T) -> T:
         _check_target("hide_flags", target)

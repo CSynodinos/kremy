@@ -207,7 +207,9 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool,
     table = Table.grid(padding = (0, _PADDING))
     table.add_column(no_wrap = True)
     if wraps:
-        table.add_column(width = taken)
+        #* Folded, so that nothing is cut: rich counts characters, not columns, to leave out the space a line ends with,
+        #* and would write a wide character's line with an ellipsis.
+        table.add_column(width = taken, overflow = "fold")
     else:
         table.add_column(no_wrap = True)
     table.add_column(ratio = 1, overflow = "fold")

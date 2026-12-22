@@ -225,7 +225,7 @@ def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: li
     try:
         bind_parameters(spec, replace(scanned, named_positionals = named, placed_positionals = by_place))
     except ValueProblems as still:
-        if any(problem.name in names for problem in still.problems):
+        if any(problem.kind != "missing" for problem in still.problems):
             return "", ""
     typed = list(ctx.argv)
     return (

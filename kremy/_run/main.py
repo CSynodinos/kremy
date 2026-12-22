@@ -323,16 +323,17 @@ class Main:
             except ValueProblems as found:
                 log_path_problem, typed_log_path = found, None
             if self._plain_app is not None:
-                spec = cast(CommandSpec, self._plain_app.node(scanned.command_sequence))
+                bound_spec = cast(CommandSpec, self._plain_app.node(scanned.command_sequence))
             else:
-                spec = self._plain_spec
+                bound_spec = self._plain_spec
             try:
-                bound = bind_parameters(spec, scanned)
+                bound = bind_parameters(bound_spec, scanned)
             except ValueProblems as found:
-                #* Every value problem of the line at once, the log's among them.
-                if log_path_problem is None:
-                    raise
-                raise ValueProblems((*found.problems, *log_path_problem.problems), node) from None
+                #* Every value problem of the line at once, the log's among them, and always with the command as it was
+                #* scanned: read without kremy's flags, `--log x.txt` would give its path the place of a positional,
+                #* and a secret typed by place would be shown.
+                log_problems = log_path_problem.problems if log_path_problem is not None else ()
+                raise ValueProblems((*found.problems, *log_problems), node) from None
             if log_path_problem is not None:
                 raise log_path_problem
             run_log = _open_the_run_log(typed_log_path, scanned, node) if typed_log_path is not None else nullcontext()
@@ -351,14 +352,19 @@ class Main:
                 secret_flags = self._secret_flags(),
                 debug = env_flag(KremyEnv.DEBUG),
                 )
-            if isinstance(problem, ValueProblems) and any(found.name == "log" for found in problem.problems):
-                context = replace(context, spec = problem.spec)             # the line that holds --log
             display = error_renderer(problem, context)
             print(display.render(), end = "", file = sys.stderr)
             return display.exit_code
         with run_log:
             try:
-                return self._call_and_print(spec, bound, scanned, argv, program)
+                return self._call_and_print(
+                    spec = bound_spec,
+                    scanned_spec = node,
+                    bound = bound,
+                    scanned = scanned,
+                    argv = argv,
+                    program = program,
+                    )
             except KeyboardInterrupt:
                 _log_kremy_error_if_a_log_is_open("stopped by Ctrl-C (KeyboardInterrupt)")
                 raise
@@ -370,12 +376,16 @@ class Main:
     def _call_and_print(
         self,
         spec: CommandSpec,
+        scanned_spec: CommandSpec,
         bound: BoundCall,
         scanned: ScannedCommand,
         argv: list[str],
         program: str,
         ) -> int:
-        """Call the command and print its result, or the app's error: the run's last step, inside its log."""
+        """
+        Call the command and print its result, or the app's error: the run's last step, inside its log. An error is
+        shown with the command as it was scanned, kremy's flags among its own.
+        """
         try:
             call(spec, bound)
         except Exception as error:
@@ -388,7 +398,7 @@ class Main:
                 argv = tuple(argv),
                 program = program,
                 target = spec.target,
-                spec = spec,
+                spec = scanned_spec,
                 scanned = scanned,
                 debug = env_flag(KremyEnv.DEBUG),
                 )

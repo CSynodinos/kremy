@@ -17,8 +17,9 @@ import threading
 import pytest
 from enforced import InvalidDataError
 
-from kremy import BaseApp, CommandGroup, Fail, KremyDefinitionError, Main, echo, flag
+from kremy import BaseApp, CommandGroup, Fail, KremyDefinitionError, Main, UsageError, echo, flag
 from kremy.display import TableOut, progress, status
+from kremy.models import SecretStr
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner, plugin_runner
 import kremy.log
@@ -291,6 +292,60 @@ def test_every_value_problem_of_the_line_is_shown_with_the_log_s() -> None:
         'error: <count>: "two" is not an int',
         'error: --log: "d" is not a file: it is a folder',
         ])
+
+
+class Vault(BaseApp):
+    def put(self, token: SecretStr, items: list[int]) -> str:
+        """Store the items."""
+        return "stored"
+
+
+@pytest.mark.parametrize(("argv", "form", "written"), [
+    (["put", "--log", "x.txt", "hunter2", "--items=1,,2"], "--items", "put --log x.txt <secret> '--items=[1,2]'"),
+    (["put", "--log=x.txt", "hunter2", "1,,2"], "<items>", "put --log=x.txt <secret> '[1,2]'"),
+    (["put", "hunter2", "--log", "x.txt", "1,,2"], "<items>", "put <secret> --log x.txt '[1,2]'"),
+    ])
+def test_a_secret_typed_by_place_beside_the_log_is_hidden_and_the_path_is_not(
+    argv: list[str],
+    form: str,
+    written: str,
+    ) -> None:
+    result = Runner(Main(Vault, log = True), program = "app").invoke(argv, width = 100)
+    assert result.exit_code == 2
+    assert result.stderr == (
+        f'error: {form}: "1,,2" is not a list: write it in brackets, items split by commas\n'
+        f"error: {form} (the second) is empty: write a value there, or remove its comma\n"
+        f"write: app {written}\n"
+        "usage: app put <token: secret> <items: [int,...]> [--log <file>]\n"
+        "see: app put --help\n"
+        )
+
+
+@pytest.mark.parametrize(("argv", "errors"), [
+    (["--nope"], "error: --nope is not a flag of {of}\n"),
+    (["z"], 'error: <x>: "z" is not an int\n'),
+    (["z", "--log", "."], 'error: <x>: "z" is not an int\nerror: --log: "." is not a file: it is a folder\n'),
+    (["7"], "error: 7 is unlucky\n"),
+    ])
+@pytest.mark.parametrize("kind", ["function", "class"])
+def test_every_error_s_usage_line_lists_kremy_s_flags(kind: str, argv: list[str], errors: str) -> None:
+    def go(x: int = 1) -> None:
+        raise UsageError(f"{x} is unlucky")
+
+    class App(BaseApp):
+        def go(self, x: int = 1) -> None:
+            go(x)
+
+    cli = Main(go if kind == "function" else App, log = True, verbosity = True)
+    path = [] if kind == "function" else ["go"]
+    started = " ".join(("app", *path))
+    result = Runner(cli, program = "app").invoke([*path, *argv])
+    assert result.exit_code == 2
+    assert result.stderr == (
+        f"{errors.format(of = started if kind == "function" else f'"{started}"')}"
+        f"usage: {started} [<x: int>] [--verbose] [--log <file>]\n"
+        f"see: {started} --help\n"
+        )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason = "the reason is the system's own, in its words")

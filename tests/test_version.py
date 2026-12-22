@@ -56,7 +56,7 @@ def test_a_class_app_s_version(argv: list[str]) -> None:
     assert run(Main(app_with(App, [Deploy]), version = "2.0"), argv) == (0, "mycli 2.0\n", "")
 
 
-@pytest.mark.parametrize("word", ["--help", "-h", "--help-all"])
+@pytest.mark.parametrize("word", ["--help", "-h", "--help-all", "--help_all"])
 def test_help_first_is_the_help(word: str) -> None:
     code, out, _ = run(Main(greet, version = "1.4.0"), [word, "--version"])
     assert (code, out.startswith("usage: mycli <name: text>")) == (0, True)

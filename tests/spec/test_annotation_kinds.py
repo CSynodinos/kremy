@@ -12,7 +12,8 @@ from uuid import UUID
 
 import pytest
 
-from kremy._spec import section_heading, arg_docs_from_docstring, build_function_spec, flag_form
+from kremy._spec import build_function_spec, flag_form
+from kremy._spec.docstrings import arg_docs_from_docstring, section_heading
 
 
 @pytest.mark.parametrize(

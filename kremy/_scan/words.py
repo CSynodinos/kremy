@@ -2,7 +2,8 @@
 One word of a command line: whether it is a flag, its name and its value after `=`, a bundle of short switches,
 what can be typed by name, and how many words a flag takes.
 """
-from .._spec import Entry, Flag, Node, Positional, forms_of, reads_as_int, without_trailing_underscore
+from .._spec import Entry, Flag, Node, Positional, forms_of, without_trailing_underscore
+from .._spec.annotation_kinds import reads_as_int
 from collections.abc import Container, Sequence
 from typing import Final, NamedTuple
 import re

@@ -16,13 +16,12 @@ from .._spec import (
     Flag,
     Positional,
     bracket_shape,
-    classes_in,
     dict_types,
     joined_with_and,
-    metadata_in,
     unwrapped,
     without_trailing_underscore,
     )
+from .._spec.annotations import classes_in, metadata_in
 from .._drawing import CHOICES_SHOWN, cut_choices
 from .._help import bracketed_wording, choice_values, named_aliases, type_wording
 from .._scan import closest_values

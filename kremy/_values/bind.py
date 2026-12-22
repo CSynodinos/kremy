@@ -20,9 +20,9 @@ from .._spec import (
     bracketed_parts,
     function_label,
     is_secret,
-    readable_annotation,
     without_trailing_underscore,
     )
+from .._spec.annotation_kinds import readable_annotation
 from typing import Any, Final, NotRequired, TypedDict, cast
 from dataclasses import dataclass, replace
 from enforced import InvalidDataError, with_options

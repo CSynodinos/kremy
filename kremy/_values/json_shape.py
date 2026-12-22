@@ -8,11 +8,11 @@ from .._spec import (
     is_secret,
     is_transform,
     is_type_model,
-    reads_from_text,
     transform_input,
     typemodel_base,
     without_alias,
     )
+from .._spec.annotation_kinds import reads_from_text
 from collections.abc import (
     Collection,
     Iterable,

@@ -3,18 +3,10 @@ A class's flags: its public annotated attributes, read from the dataclass it is 
 applied as for a keyword-only parameter (`build_layer_spec`), and the stand-in their values are checked against.
 """
 from .._classes import FLAG_DOC, FLAG_SHORT, KremyBase, is_plugin_command, own_doc
-from .._spec import (
-    REQUIRED,
-    UNANNOTATED,
-    Flag,
-    KremyDefinitionError,
-    LayerSpec,
-    annotation_name,
-    arg_docs_from_docstring,
-    check_parameter,
-    flag_form,
-    flag_kind,
-    )
+from .._spec import REQUIRED, UNANNOTATED, Flag, KremyDefinitionError, LayerSpec, annotation_name, flag_form
+from .._spec.annotation_kinds import flag_kind
+from .._spec.docstrings import arg_docs_from_docstring
+from .._spec.validate import check_parameter
 from .._spec.build import markers_in, resolved_hints
 from .._spec.hiding import refuse_hide_with_hide_flags, hidden_flag_names, is_hidden, with_hidden_flags
 from .._spec.names import value_as_code, check_typed_once

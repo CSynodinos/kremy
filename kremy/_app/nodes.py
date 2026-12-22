@@ -10,12 +10,12 @@ from .._spec import (
     Flag,
     KremyDefinitionError,
     LayerSpec,
-    arg_docs_from_docstring,
     build_method_spec,
     command_key,
     describe_object,
     function_label,
     )
+from .._spec.docstrings import arg_docs_from_docstring
 from .._spec.hiding import hidden_flag_names, is_hidden, refuse_hide_with_hide_flags, with_hidden_flags
 from dataclasses import replace
 from types import FunctionType

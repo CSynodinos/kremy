@@ -10,7 +10,8 @@ import pytest
 from enforced.data_types import SecretStr
 
 from kremy import BaseApp, CommandGroup, Main, flag
-from kremy._spec import build_function_spec, dict_types, flag_kind
+from kremy._spec import build_function_spec, dict_types
+from kremy._spec.annotation_kinds import flag_kind
 from kremy.testing import Runner
 from cases.app_cases import app_with
 from helpers import refusal

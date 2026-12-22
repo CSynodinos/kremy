@@ -525,6 +525,26 @@ def test_a_method_s_mutable_default_is_fresh(capsys: pytest.CaptureFixture[str])
     assert capsys.readouterr().out == "['m']\n['m']\n"
 
 
+def test_what_a_mutable_default_holds_is_fresh_too(capsys: pytest.CaptureFixture[str]) -> None:
+    def f(*, rows: list = [[1]]) -> object:             # type: ignore[type-arg]
+        rows[0].append(2)
+        return repr(rows)
+
+    cli = Main(f)
+    assert (cli([]), cli([])) == (0, 0)
+    assert capsys.readouterr().out == "[[1, 2]]\n[[1, 2]]\n"
+
+
+def test_a_bytearray_default_is_fresh_each_run(capsys: pytest.CaptureFixture[str]) -> None:
+    def f(*, data: Any = bytearray(b"a")) -> str:
+        data.extend(b"b")
+        return data.decode()
+
+    cli = Main(f)
+    assert (cli([]), cli([])) == (0, 0)
+    assert capsys.readouterr().out == "ab\nab\n"
+
+
 def test_a_private_default_is_handed_as_it_is(capsys: pytest.CaptureFixture[str]) -> None:
     #* The app's own (a sentinel, a cache): never copied, so `is` still finds it.
     missing = object()

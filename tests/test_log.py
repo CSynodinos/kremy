@@ -793,6 +793,42 @@ def test_ctrl_c_and_sys_exit_say_so_in_the_log() -> None:
         )
 
 
+@pytest.mark.parametrize("code", [0, None])
+def test_an_app_that_leaves_with_nothing_wrong_says_nothing_in_the_log(code: int | None) -> None:
+    def leaving() -> None:
+        sys.exit(code)
+
+    assert Runner(Main(leaving, log = True), program = "app").invoke("--log app.log").exit_code == 0
+    assert _log_text() == ""
+
+
+def test_a_logger_that_only_starts_as_kremy_s_is_the_app_s_own() -> None:
+    def work() -> None:
+        kept = logging.getLogger("kremy.logbook")
+        kept.propagate = False
+        kept.addHandler(logging.NullHandler())
+        kept.warning("kept to itself")
+
+    Runner(Main(work, log = True), program = "app").invoke("--log app.log")
+    assert _log_text() == ""
+
+
+def test_with_two_logs_open_a_thread_of_no_run_has_no_path() -> None:
+    import contextvars
+    from kremy._main_flags.log import _close_run_log, open_run_log
+
+    first = contextvars.copy_context().run(open_run_log, Path("a.log"))
+    try:
+        assert kremy.log.current_path() == str(Path("a.log").absolute())
+        second = contextvars.copy_context().run(open_run_log, Path("b.log"))
+        try:
+            assert kremy.log.current_path() == ""       # which of the two isn't known
+        finally:
+            _close_run_log(second)
+    finally:
+        _close_run_log(first)
+
+
 def test_a_thread_whose_run_has_ended_writes_to_no_other_run_s_log() -> None:
     import contextvars
 

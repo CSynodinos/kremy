@@ -196,6 +196,8 @@ def test_a_dir_is_read_and_nothing_is_made() -> None:
     made = _taken(Dir, "out/2026")
     assert (type(made), made, Path("out").exists()) == (Dir, Path("out/2026"), False)   # a typo makes no folder
     assert type(_taken(Dir, "d")) is Dir
+    if sys.platform != "win32":
+        assert _refusal(Dir, os.devnull) == 'error: --value: "/dev/null" is not a folder: it is a device'
     assert not hasattr(Dir, "make")                     # pathlib's mkdir and chmod make it, in the command
 
 
@@ -337,6 +339,8 @@ def test_the_standard_input_as_bytes_and_open_to_write_refused(monkeypatch: pyte
     assert stdin.read_bytes() == b"text in"
     with pytest.raises(ValueError, match = "only read: open it with mode 'r' or 'rb', not 'w'"):
         stdin.open("w")
+    with pytest.raises(ValueError, match = "only read: open it with mode 'r' or 'rb', not 'r\\+'"):
+        stdin.open("r+")
     with stdin.open() as stream:
         stream.close()
     assert not sys.stdin.closed                         # lent, never closed

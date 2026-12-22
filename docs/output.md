@@ -62,11 +62,14 @@ synced docs
 - `echo(message)` always prints, on stdout. `err = True` sends it to stderr, `nl = False` leaves the line open, and
   colour codes in the message are kept on a terminal and removed in a pipe or a log (`color = True` or `False` to
   choose). `markup = True` reads the message as rich markup instead (`echo("[bold green]done[/]", markup = True)`),
-  coloured on a terminal and plain elsewhere; brackets that are no tag are written `\\[`. It writes only to stdout and stderr; a file of your own is your own `print` or `write`.
+  coloured on a terminal and plain elsewhere; brackets that are no tag are written `\\[`. It writes only to stdout and
+  stderr; a file of your own is your own `print` or `write`.
 - `verbosity_level()` is the level of the run, 0 to 3, for what `echo` doesn't do; a class app's command also reads it
   as `self.kremy.verbose`. Outside a run, and in an app without verbosity, it is 0. The level belongs to the run in
-  progress, in its own thread: runs in threads at the same time each have their own (a run inside a run gives it back as
-  it found it).
+  progress, and the threads its command starts read it too: `echo` in a worker prints as it does in the command. Runs in
+  threads at the same time each have their own (a run inside a run gives it back as it found it); a thread started while
+  several runs are in progress can't tell which is its own and reads 0, unless it is started with
+  `contextvars.copy_context().run`.
 - With verbosity on, `-v` and `--verbose` are kremy's: a flag or positional typed either (or named `v` or `verbose`),
   and a command or group named `verbose`, are refused when the app is built, with the fix. `-v -v` is refused too:
   type `-vv`. Off (the default), nothing is reserved.

@@ -1,8 +1,9 @@
 """
 Verbosity: the level of a run (`-v`, `-vv`, `-vvv`), and the flag `Main(..., verbosity = True)` gives an app.
 
-The level is a context variable (so each thread, and each asyncio task, has its own), set when a run has read its command line and put back when the run ends, so
-anything printing a verbose message (`echo`) reads it without knowing the app. The flag is kremy's: added to the specs
+The level is a context variable, set when a run has read its command line and put back when the run ends, so anything
+printing a verbose message (`echo`) reads it without knowing the app. A thread the command starts has no context of the
+run: it is given the level of the only run in progress, as its lines are given to the only log open. The flag is kremy's: added to the specs
 the scanner and the help read, never to those a command is bound with, so no command takes it as a parameter.
 """
 from .._spec import (
@@ -18,7 +19,7 @@ from .._spec import (
 from contextvars import ContextVar
 from typing import Final
 
-__all__ = ["MOST_VERBOSE", "verbosity_level", "restore", "set_level", "with_verbosity_flag",
+__all__ = ["MOST_VERBOSE", "verbosity_level", "change_level", "restore", "set_level", "with_verbosity_flag",
     "check_verbosity_free", "check_node_verbosity_free",
     "check_flags_verbosity_free"]
 
@@ -28,7 +29,19 @@ MOST_VERBOSE: Final = 3
 
 _FLAG_DOC: Final = "Print more: -v, -vv, -vvv or --verbose, each one more."
 
-_level: ContextVar[int] = ContextVar("kremy_verbosity_level", default = 0)
+
+class _RunLevel:
+    """The level of one run, while the run lasts."""
+    __slots__ = ("level",)
+
+    def __init__(self, level: int) -> None:
+        self.level = level
+        return
+
+
+_run_level: ContextVar[_RunLevel | None] = ContextVar("kremy_verbosity_level", default = None)
+#* The runs in progress, in every thread: what a thread that is in none of them reads, when there is only one.
+_in_progress: list[_RunLevel] = []
 
 
 def verbosity_level() -> int:
@@ -38,25 +51,44 @@ def verbosity_level() -> int:
     For what `echo` doesn't do, such as writing more to a file of your own at `-vv`:
     `if verbosity_level() >= 2: report.write(...)`.
 
-    It belongs to the thread (or asyncio task) that runs the app: runs in threads at the same time each have their
-    own, and a run inside a run gives it back as it found it.
+    It belongs to the run: runs in threads at the same time each have their own, and a run inside a run gives it back
+    as it found it. In a thread the command started itself it is the run's too, unless several runs are in progress
+    (the thread can't tell which is its own, and reads 0: start it with `contextvars.copy_context().run`).
 
     Returns:
         int: The level the user typed: `-v` 1, `-vv` 2, `-vvv` 3, `--verbose` 1.
     """
-    return _level.get()
+    current = _run_level.get()
+    if current is not None:
+        return current.level
+    running = tuple(_in_progress)                       # read once: another thread's run may end meanwhile
+    return running[0].level if len(running) == 1 else 0
 
 
-def set_level(new: int) -> int:
-    """Set the level of the run in progress, and give the one it replaces, for `restore`."""
-    previous = _level.get()
-    _level.set(new)
+def set_level(new: int) -> _RunLevel | None:
+    """Start a run's level, and give the run's it replaces, for `restore`."""
+    previous = _run_level.get()
+    started = _RunLevel(new)
+    _in_progress.append(started)
+    _run_level.set(started)
     return previous
 
 
-def restore(previous: int) -> None:
-    """Put back the level `set_level` replaced: a run that ends never leaves its own for the next."""
-    _level.set(previous)
+def change_level(new: int) -> None:
+    """Change the level of the run in progress, once its command line is read."""
+    current = _run_level.get()
+    assert current is not None, "a run has started its level"
+    current.level = new
+    return
+
+
+def restore(previous: _RunLevel | None) -> None:
+    """End a run's level and put back what it replaced: a run that ends never leaves its own for the next."""
+    ended = _run_level.get()
+    if ended is not None:
+        _in_progress.remove(ended)
+    _run_level.set(previous)
+    return
 
 
 def _verbose_flag(of_class: type | None) -> Flag:

@@ -23,6 +23,7 @@ from .._main_flags.verbosity import (
     check_flags_verbosity_free,
     check_node_verbosity_free,
     check_verbosity_free,
+    change_level,
     restore,
     set_level,
     with_verbosity_flag,
@@ -332,7 +333,7 @@ class Main:
             assert isinstance(node, CommandSpec), "a scan that isn't for help ends at a command"
             spec = node
             #* The verbosity flag is kremy's: its level is set for the run, and the command is bound without it.
-            set_level(cast(int, scanned.flags.pop("verbose", 0)) if self._verbosity else 0)
+            change_level(cast(int, scanned.flags.pop("verbose", 0)) if self._verbosity else 0)
             #* So is the log's: its path checked here, the file opened once every value is read (a wrong line makes
             #* no folder).
             log_path_problem: ValueProblems | None = None

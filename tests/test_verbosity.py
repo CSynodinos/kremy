@@ -2,12 +2,15 @@
 `Main(..., verbosity = True)`: `-v`, `-vv`, `-vvv` and `--verbose` are kremy's, the level is set for a run and put back
 after it, and what would clash with them is refused when the app is built.
 """
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Annotated
+import sys
 
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
-from kremy import verbosity_level
+from kremy import echo, verbosity_level
 from kremy._main_flags.verbosity import restore, set_level
 from kremy.testing import Runner
 from app_cases import app_with
@@ -228,6 +231,36 @@ def test_runs_in_threads_each_have_their_own_level() -> None:
     for thread in threads:
         thread.join()
     assert seen == {"loud": 3, "quiet": 0}
+
+
+def test_a_thread_the_command_starts_reads_the_run_s_level() -> None:
+    printed: list[int] = []
+
+    def work() -> None:
+        with ThreadPoolExecutor(1) as pool:
+            printed.append(pool.submit(verbosity_level).result())
+            pool.submit(echo, "from a worker", verbose = 2).result()
+
+    runner = Runner(Main(work, verbosity = True), program = "app")
+    assert (runner.invoke("-vv").stderr, printed) == ("from a worker\n", [2])
+    assert (runner.invoke("-v").stderr, printed) == ("", [2, 1])
+    with ThreadPoolExecutor(1) as pool:                 # and none once the run has ended
+        assert pool.submit(verbosity_level).result() == 0
+
+
+def test_a_thread_started_while_two_runs_are_in_progress_reads_no_level_but_with_its_context() -> None:
+    read: list[int] = []
+
+    def inner() -> None:
+        with ThreadPoolExecutor(1) as pool:
+            read.append(pool.submit(verbosity_level).result())
+            read.append(pool.submit(copy_context().run, verbosity_level).result())
+
+    def outer() -> None:
+        assert Main(inner, verbosity = True)(["-v"]) == 0
+
+    assert Main(outer, verbosity = True)(["-vvv"]) == 0
+    assert read == ([1, 1] if getattr(sys.flags, "thread_inherit_context", 0) else [0, 1])
 
 
 def test_a_spec_with_no_layers_gets_no_global_flag() -> None:

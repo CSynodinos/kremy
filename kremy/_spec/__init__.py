@@ -66,7 +66,7 @@ from .annotation_kinds import (
     typemodel_base,
     )
 from .validate import check_parameter
-from .build import build_function_spec, build_method_spec, markers_in, resolved_hints
+from .build import build_function_spec, build_method_spec
 from .docstrings import (
     ARG_HEADINGS,
     arg_docs_from_docstring,

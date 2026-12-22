@@ -12,7 +12,7 @@ from enforced import InvalidDataError
 
 from kremy import BaseApp, CommandGroup, Fail, Main, UsageError, flag
 from kremy._errors import FailDisplay
-from kremy.testing import Runner
+from kremy.testing import Runner, plain_text
 from app_cases import app_with
 
 
@@ -147,3 +147,36 @@ def test_a_command_that_raises_a_failure_with_no_text_is_the_app_s_bug(capsys: p
     assert Main(deploy)([]) == 1
     out, err = capsys.readouterr()
     assert out == "" and "InvalidDataError" in err and not err.startswith("error:")
+
+
+def _failing(error: type[Fail] | type[UsageError], message: str) -> Main:
+    def command() -> None:
+        raise error(message)
+
+    return Main(command)
+
+
+_CONTROLS = "a\x1b]0;evil\x07b\x9bc"
+
+
+@pytest.mark.parametrize(("error", "message", "shown"), [
+    (Fail, "first\nsecond", "error: first\nsecond\n"),
+    (Fail, "first\r\nsecond", "error: first\nsecond\n"),
+    (Fail, _CONTROLS, "error: a\\x1b]0;evil\\x07b\\x9bc\n"),
+    (UsageError, "first\nsecond", "error: first\nsecond\nusage: python3 app.py\nsee: python3 app.py --help\n"),
+    (UsageError, _CONTROLS,
+     "error: a\\x1b]0;evil\\x07b\\x9bc\nusage: python3 app.py\nsee: python3 app.py --help\n"),
+    ])
+def test_an_app_s_message_keeps_its_lines_and_sends_no_code(
+    error: type[Fail] | type[UsageError],
+    message: str,
+    shown: str,
+    ) -> None:
+    assert run(_failing(error, message), [])[2] == shown
+
+
+def test_a_failure_s_box_and_traceback_send_no_code_either(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KREMY_DEBUG", "1")
+    boxed = plain_text(Runner(_failing(Fail, _CONTROLS), program = "app.py").invoke([], terminal = True).stderr)
+    assert "a\\x1b]0;evil\\x07b\\x9bc" in boxed.splitlines()[1]
+    assert boxed.splitlines()[-1] == "kremy.Fail: a\\x1b]0;evil\\x07b\\x9bc"

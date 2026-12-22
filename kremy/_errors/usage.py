@@ -9,7 +9,6 @@ from .fixes import (
     apply_edits,
     node_reached,
     positional_in_place,
-    reads_clean,
     replace_value,
     replace_word,
     shell_line,
@@ -50,11 +49,12 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
         words: list[str] | None = list(fix.whole_line)
     else:
         words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
-    if words is None or not reads_clean(ctx, words):
+    node = node_reached(ctx, words, problem.spec) if words is not None else None
+    if words is None or node is None:
         return ErrorLine(text)
     return ErrorLine(
         text,
-        shell_line(ctx, words_with_secrets_hidden(ctx, node_reached(ctx, words, problem.spec), words)),
+        shell_line(ctx, words_with_secrets_hidden(ctx, node, words)),
         shell_line(ctx, words_with_secrets_hidden(ctx, problem.spec, list(ctx.argv), read_positionals = False)),
         )
 

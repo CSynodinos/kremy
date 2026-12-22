@@ -16,7 +16,6 @@ from .fixes import (
     apply_edits,
     bracketed_fix,
     node_reached,
-    reads_clean,
     shell_line,
     )
 from .hidden_secrets import words_with_secrets_hidden
@@ -76,8 +75,9 @@ def _(e: UsageProblem, ctx: RunContext) -> KremyIssueDisplay:
             words = apply_edits(ctx.argv, [edit for _, fix in worded for edit in fix.edits])
         node = problems[-1].spec
         combined = ""
-        if words is not None and reads_clean(ctx, words):
-            combined = shell_line(ctx, words_with_secrets_hidden(ctx, node_reached(ctx, words, node), words))
+        reached = node_reached(ctx, words, node) if words is not None else None
+        if words is not None and reached is not None:
+            combined = shell_line(ctx, words_with_secrets_hidden(ctx, reached, words))
         typed_shown = shell_line(ctx, words_with_secrets_hidden(ctx, node, typed, read_positionals = False))
         sentences = [text for text, _ in worded]
         lines = tuple(
@@ -115,7 +115,7 @@ def _(e: Fail, ctx: RunContext) -> KremyIssueDisplay:
 def _(e: UsageError, ctx: RunContext) -> KremyIssueDisplay:
     """A command line only the app could see is wrong: its message, the usage line of the command that ran."""
     assert ctx.spec is not None, "a UsageError comes from a command that ran"
-    return _error_display(problems = (ErrorLine(e.message),), spec = ctx.spec, ctx = ctx)
+    return _error_display(problems = (ErrorLine(e.message.replace("\r\n", "\n"), from_the_app = True),), spec = ctx.spec, ctx = ctx)
 
 @error_renderer.register
 def _(e: KremyDefinitionError, ctx: RunContext) -> KremyIssueDisplay:

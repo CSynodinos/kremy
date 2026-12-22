@@ -85,8 +85,8 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
         short (bool): The usage line's form: one word where the table's is long (`duration`), values joined by `|`
             alone.
         aliases (Aliases): The names an `Annotated` type may go by (`named_aliases`).
-        fitted (bool): For a display laid out to the width (the help's rows, the usage lines): a long choice is
-            marked, and cut to the width once it is known (`fit_choices`). Otherwise it is cut to the fixed count
+        fitted (bool): For a display laid out to the width (the help's rows, the usage lines): a long choice comes
+            back marked, to be cut once the width is known (`fit_choices`). Otherwise it is cut to the fixed count
             (an error's sentence, a fix line's placeholder).
     """
     def inner_wording(inner: object) -> str:

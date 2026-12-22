@@ -20,7 +20,6 @@ __all__ = [
     "Fix",
     "node_reached",
     "positional_in_place",
-    "reads_clean",
     "replace_value",
     "replace_word",
     "shell_line",
@@ -71,22 +70,25 @@ def apply_edits(argv: tuple[str, ...], edits: list[Edit]) -> list[str] | None:
     return words
 
 
-def reads_clean(ctx: RunContext, words: list[str]) -> bool:
+def node_reached(ctx: RunContext, words: list[str], fallback: Node) -> Node | None:
     """
-    Whether a fix line reads clean, as the run read its own line; a placeholder stands for a value the user chooses
-    (`<eu|us>` read as `eu`). True when the run gave no way to read it.
+    What a fix line reaches when it is read again as the run read its own, a placeholder as a value the user chooses
+    (`<eu|us>` read as `eu`): the command whose flags say which of its values are secret, which may be another than the
+    problem's once the fix names the command. `None` when the line doesn't read clean, so it is no fix; `fallback` when
+    the run gave no way to read it.
     """
     if ctx.rescan is None:
-        return True
+        return fallback
     filled = [word[1:-1].split("|")[0] if isinstance(word, Placeholder) else word for word in words]
     try:
-        ctx.rescan(filled)
+        reached = ctx.rescan(filled)
     except UsageProblem as problem:
         #* A line with a placeholder is a step, not the end: once the command is chosen, its own arguments are still
         #* to come. It may still need what the user supplies (a command, a positional), never anything else.
         still = {kind.kind for kind in (problem, *problem.also)}
-        return any(isinstance(word, Placeholder) for word in words) and still <= {"missing_command", "too_few"}
-    return True
+        to_fill = any(isinstance(word, Placeholder) for word in words) and still <= {"missing_command", "too_few"}
+        return problem.spec if to_fill else None
+    return reached if isinstance(reached, (CommandSpec, GroupSpec, AppSpec)) else fallback
 
 
 def word_index(problem: UsageProblem, ctx: RunContext) -> int:
@@ -127,22 +129,6 @@ def shell_line(ctx: RunContext, words: list[str]) -> str:
     """The program, then the words quoted for the shell (`_shell_join`)."""
     joined = _shell_join(words)
     return f"{ctx.program} {joined}".rstrip() if joined else ctx.program
-
-
-def node_reached(ctx: RunContext, words: list[str], fallback: Node) -> Node:
-    """
-    What a fix line reaches when read again (a placeholder as its first choice): the command whose flags say which
-    of its values are secret, which may be another than the problem's once the fix names the command. `fallback`
-    when the run gave no way to read it.
-    """
-    if ctx.rescan is None:
-        return fallback
-    filled = [word[1:-1].split("|")[0] if isinstance(word, Placeholder) else word for word in words]
-    try:
-        reached = ctx.rescan(filled)
-    except UsageProblem as problem:
-        return problem.spec
-    return reached if isinstance(reached, (CommandSpec, GroupSpec, AppSpec)) else fallback
 
 
 def positional_in_place(
@@ -229,7 +215,7 @@ def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple
             named[name] = written
         else:
             by_place[name] = written
-    if not reads_clean(ctx, words):
+    if node_reached(ctx, words, spec) is None:
         return "", ""
     try:
         bind_parameters(spec, replace(scanned, named_positionals = named, placed_positionals = by_place))

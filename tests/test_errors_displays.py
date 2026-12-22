@@ -202,3 +202,15 @@ def test_which_words_a_fix_changed(typed: str, fix: str, changed: list[str]) -> 
     from kremy._errors import changed_words
 
     assert [fix[start:end] for start, end in changed_words(typed, fix)] == changed
+
+
+@pytest.mark.parametrize(("word", "columns"), [("--times", 28), ("--\u57df\u540d", 27)])
+def test_a_fix_line_is_in_the_box_only_when_it_fits_whole(word: str, columns: int) -> None:
+    #* `write: ` and the line, two columns for a wide character, beside the box's four.
+    line = ErrorLine("wrong", f"app {word} 1234 5678")
+    display = ErrorDisplay(problems = (line,), usage = "app", usage_short = "app", program = "app")
+    for width in (columns + 3, columns + 4, columns + 5):
+        drawn = plain_text(display.render(width = width, colour = True)).splitlines()
+        whole = next(text for text in drawn if text.lstrip("\u2502 ").startswith("write: "))
+        assert f"write: app {word} 1234 5678" in whole
+        assert whole.startswith("\u2502") == (width >= columns + 4)

@@ -1,6 +1,7 @@
 """
 What kremy prints when something goes wrong: a wrong command line (`ErrorDisplay`, exit 2), the app's own exception
-(`TracebackDisplay`, 1), an app kremy refuses (`LibTracebackDisplay`, 1). All three write to stderr.
+(`TracebackDisplay`, 1), the app's `Fail` (`FailDisplay`, 1), an app kremy refuses (`LibTracebackDisplay`, 1). All
+four write to stderr.
 
 `error_renderer` (`renderer`) picks the display by the kind of problem. Each display (`displays`) holds text already
 worded, as `HelpDisplay` does: tests assert on its fields, then on `render()`. A usage problem is worded in `usage`,

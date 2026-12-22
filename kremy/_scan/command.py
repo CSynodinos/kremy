@@ -159,7 +159,7 @@ def scan_commandspec(
             problems = problems,
             )
         try:
-            _check_positional_count(spec, positionals, named_positionals)
+            _check_positional_count(spec, positionals, positional_at, named_positionals)
         except UsageProblem as problem:
             problems.append(problem)
     if problems:
@@ -495,6 +495,7 @@ def _join_split_lists(
 def _check_positional_count(
     spec: CommandSpec,
     positionals: list[str],
+    positional_at: list[int],
     named_positionals: dict[str, str],
     ) -> None:
     """
@@ -515,5 +516,6 @@ def _check_positional_count(
             )
         raise UsageProblem("too_few", "", spec, fix = missing)
     if not variadic and len(positionals) > len(open_slots):
-        raise UsageProblem("too_many", positionals[len(open_slots)], spec)
+        extra = len(open_slots)
+        raise UsageProblem("too_many", positionals[extra], spec, at = positional_at[extra])
     return

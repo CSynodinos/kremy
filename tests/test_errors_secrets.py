@@ -4,6 +4,7 @@ typed in (a flag's own word, after `=`, glued to a short form, a bundle's last l
 does a problem's sentence that quotes the word. The rest of the line is written as it would be.
 """
 from collections.abc import Callable
+from typing import Annotated
 import sys
 
 import pytest
@@ -401,3 +402,107 @@ def test_a_secret_positional_s_name_misspelled_hides_its_word_typed_by_place() -
         "usage: app <key: secret> [--times <int>]\n"
         "see: app --help\n"
         )
+
+
+def place_only(user: str, password: SecretStr, /) -> None:
+    """Log in, the password by place only."""
+
+
+def count(times: int = 1, *, token: SecretStr = SecretStr("unset"), keys: dict[str, SecretStr] = {}) -> None:
+    """Count, with a token."""
+
+
+def put(name: str, key: SecretStr, *, n: Annotated[str, flag(short = "n")] = "", token_file: str = "") -> None:
+    """Put a key."""
+
+
+class Second(CommandGroup):
+    """A group whose second command has the secret."""
+
+    def a(self) -> None:
+        """Nothing secret."""
+
+    def b(self, *, key: Annotated[SecretStr, flag(short = "k")] = SecretStr("unset")) -> None:
+        """A key."""
+
+
+class Two(BaseApp, groups = [Second]):
+    """An app with a token of its own."""
+    token: SecretStr = flag(default = SecretStr("unset"), doc = "The token.")
+
+    def go(self) -> None:
+        """Go."""
+
+
+_TOO_MANY = "app takes at most 2 positional arguments (<user>, <password>)"
+
+
+@pytest.mark.parametrize(("app", "argv", "problems"), [
+    #* A passphrase not in quotes: the word one too many right after a secret is the rest of it.
+    (place_only, ["bob", "correct", "s3cret"], f"error: {_TOO_MANY}: <secret> is one too many\n"),
+    (place_only, ["bob", "bob", "s3cret"], f"error: {_TOO_MANY}: <secret> is one too many\n"),
+    (login, ["--password", "correct", "s3cret"], "error: app takes no positional arguments: <secret> is one too many\n"),
+    (count, ["--token", "correct", "5", "s3cret"],
+     "error: app takes at most 1 positional argument (<times>): <secret> is one too many\n"),
+    (Two, ["--token", "correct", "s3cret", "go"], 'error: "<secret>" is not a command of app\n'),
+    #* A dash first, in the secret's place: read as a flag, and no flag's name.
+    (place_only, ["bob", "-s3cret"], "error: <secret> is not a flag of app\n"),
+    (place_only, ["bob", "-secret"], "error: <secret> is not a flag of app\n"),
+    (place_only, ["bob", "--s3cret"], "error: <secret> is not a flag of app\n"),
+    (place_only, ["-s3cret"], "error: <secret> is not a flag of app\n"),
+    (login, ["--password", "-my_s3cret"], "error: --password needs a value\nerror: <secret> is not a flag of app\n"),
+    (login, ["--password", "correct", "-s3cret"], "error: <secret> is not a flag of app\n"),
+    #* ... or what starts with a flag's letter, no fix line writing it.
+    (put, ["bob", "-ns3cret"], "error: -n<secret>: a flag's value is a word of its own\nerror: app needs <key>\n"),
+    #* The rest of a word that starts with what takes a secret.
+    (login, ["--password:s3cret"], "error: --password:<secret> is not a flag of app\nwrite: app --password <secret>\n"),
+    (login, ["--passwords3cret"], "error: --password<secret> is not a flag of app\nwrite: app --password <secret>\n"),
+    (login, ["-password:my_s3cret"], "error: -password:<secret> is not a flag of app\nwrite: app --password <secret>\n"),
+    (login, ["--pasword:s3cret"], "error: --pasword:<secret> is not a flag of app\nwrite: app --password <secret>\n"),
+    (login, ["--PASSWORD:s3cret=x"], "error: --PASSWORD:<secret> is not a flag of app\nwrite: app --password=<secret>\n"),
+    (login, ["password=s3cret"], "error: app takes no positional arguments: password=<secret> is one too many\n"),
+    (login, ["\u2014password=s3cret"],
+     "error: app takes no positional arguments: \u2014password=<secret> is one too many\n"),
+    (place_only, ["bob", "--password:s3cret"], "error: --password:<secret> is not a flag of app\n"),
+    (short, ["--ps3cret"], "error: --p<secret> is not a flag of app\n"),
+    (short, ["--p1234"], "error: --p<secret>: a flag's value is a word of its own\nwrite: app -p <secret>\n"),
+    #* The secret after a name typed another way, filling a positional that isn't secret.
+    (count, ["--token=", "s3cret"], 'error: <times>: "<secret>" is not an int\n'),
+    (count, ["--token", "=", "s3cret"], 'error: <times>: "<secret>" is not an int\n'),
+    (count, ["token=s3cret"], 'error: <times>: "token=<secret>" is not an int\n'),
+    (count, ["--token", "--", "s3cret", "s3cret"],
+     "error: --token needs a value\n"
+     "error: app takes at most 1 positional argument (<times>): <secret> is one too many\n"),
+    (count, ["--keys", "db", "s3cret"],
+     'error: --keys needs KEY=VALUE: "<secret>" has no =\nwrite: app --keys <KEY=secret> <secret>\n'),
+    #* Glued to the short flag of another command than the line's, the second of its group.
+    (Two, ["-ks3cret", "second", "b"], "error: -k<secret> is not a flag of app\n"),
+    (Two, ["second", "a", "-ks3cret"], 'error: -k<secret> is not a flag of "app second a"\n'),
+    #* Told as itself: a flag, a name near one, another name, what comes before the secret.
+    (put, ["bob", "--colour", "red", "s3cret"], "error: --colour is not a flag of app\n"),
+    (put, ["bob", "-nAna", "s3cret"], "error: -nAna: a flag's value is a word of its own\nwrite: app bob -n Ana <secret>\n"),
+    (put, ["bob", "s3cret", "--colour2"], "error: --colour2 is not a flag of app\n"),
+    (Two, ["--token", "s3cret", "goo"], 'error: "goo" is not a command of app\nwrite: app --token <secret> go\n'),
+    ])
+def test_a_secret_typed_another_way_is_hidden(
+    app: Callable[..., object] | type[BaseApp],
+    argv: list[str],
+    problems: str,
+    ) -> None:
+    result = Runner(Main(app), program = "app").invoke(argv, width = 200)
+    stderr = result.stderr
+    assert result.exit_code == 2
+    assert stderr.partition("usage: ")[0] == problems
+    assert "s3cret" not in stderr and "1234" not in stderr
+
+
+def _refuse(text: SecretStr) -> bool:
+    raise ValueError(f"{text.get_secret_value()} is too short")
+
+
+def checked(key: Annotated[SecretStr, _refuse], *, times: int = 1) -> None:
+    """Store a checked key."""
+
+
+def test_a_reason_that_repeats_the_secret_is_left_out() -> None:
+    assert "s3cret" not in _stderr(checked, ["s3cret"])

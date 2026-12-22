@@ -4,20 +4,18 @@ line (`fixes`).
 """
 from .displays import ErrorLine, RunContext
 from .fixes import (
-    SECRET_PLACEHOLDER,
     Edit,
     Fix,
-    Placeholder,
     apply_edits,
     node_reached,
     positional_in_place,
     reads_clean,
     replace_value,
     replace_word,
-    sentence_with_secrets_hidden,
     shell_line,
-    words_with_secrets_hidden,
+    word_index,
     )
+from .hidden_secrets import SECRET_PLACEHOLDER, Placeholder, problem_word_shown, words_with_secrets_hidden
 from .._spec import (
     AppSpec,
     CommandSpec,
@@ -52,7 +50,6 @@ def usage_problem_line(problem: UsageProblem, ctx: RunContext) -> ErrorLine:
         words: list[str] | None = list(fix.whole_line)
     else:
         words = apply_edits(ctx.argv, list(fix.edits)) if fix.edits else None
-    text = sentence_with_secrets_hidden(text, problem, ctx)
     if words is None or not reads_clean(ctx, words):
         return ErrorLine(text)
     return ErrorLine(
@@ -84,7 +81,9 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
     spec, word, fix, start = problem.spec, problem.word, problem.fix, problem.start
     command = _command_name(ctx, spec)
     form = split_flag_word(word)[0] if word.startswith("-") else word
-    shown = _typed_form(word) if word.startswith("-") else word      # a sentence's: `--_version`, never `---version`
+    #* The word in a sentence: a secret in it hidden, then as its form (`--_version`, never `---version`).
+    whole = problem_word_shown(problem, ctx, word_index(problem, ctx))
+    shown = _typed_form(whole) if whole.startswith("-") else whole
     match problem.kind:
         case "unknown_flag":
             text = f"{shown} is not a flag of {command}"
@@ -105,7 +104,9 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             #* -qn 3, -qn5, -qn=5: the switches are words of their own, and the value flag keeps its value after it.
             written = _bundle_words(fix)
             value_flag = next(word for word in reversed(written) if word.startswith("-") and word[1:2].isalpha())
-            text = f"{word}: {value_flag[:2]} takes a value, so it is a word of its own"
+            text = f"{whole}: {value_flag[:2]} takes a value, so it is a word of its own"
+            if whole != word and not _holds_secrets(spec, value_flag[:2]):
+                return text, Fix()                      # what was typed for a secret starts as a flag does: no fix shows it
             if written[-1] == value_flag:                   # -qn with no value after it: the value's placeholder
                 written += _value_to_choose(problem, ctx, value_flag)
             return text, replace_word(problem, ctx, *written)
@@ -113,7 +114,10 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             #* The value as typed, one word, even with spaces in it: never split again.
             flag_word, _, value = fix.partition(" ")
             replacement = (flag_word, value) if value else (flag_word,)
-            return f"{word}: a flag's value is a word of its own", replace_word(problem, ctx, *replacement)
+            text = f"{whole}: a flag's value is a word of its own"
+            if whole != word and not _holds_secrets(spec, flag_word[:2]):
+                return text, Fix()
+            return text, replace_word(problem, ctx, *replacement)
         case "switch_value":
             return (
                 f"{shown} is a switch: typing it sets it, so it takes no value",
@@ -161,11 +165,11 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
         case "too_many":
             fixed_positionals = [p for p in spec.positionals if not p.variadic]
             if not fixed_positionals:
-                return f"{command} takes no positional arguments: {word} is one too many", Fix()
+                return f"{command} takes no positional arguments: {whole} is one too many", Fix()
             names = ", ".join(f"<{without_trailing_underscore(p.name)}>" for p in fixed_positionals)
             plural = "argument" if len(fixed_positionals) == 1 else "arguments"
             takes = f"takes at most {len(fixed_positionals)} positional {plural} ({names})"
-            return f"{command} {takes}: {word} is one too many", Fix()
+            return f"{command} {takes}: {whole} is one too many", Fix()
         case "split_list":
             #* Its pieces made one word again; a secret's never shown (the fix line hides its place).
             secret = isinstance(spec, CommandSpec) and _is_secret_positional(spec, problem.value)
@@ -207,7 +211,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext) -> tuple[str, Fix]:
             owners = listed([_command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
             return f"{shown} is a flag of {owners}, not of {command}", Fix()
         case "unknown_command":
-            text = f'"{word}" is not a command of {command}'
+            text = f'"{whole}" is not a command of {command}'
             return text, (Fix((Edit(problem.at, 1, (fix,)),)) if fix else Fix())
         case "broken_plugin":
             #* Disabled, so nothing to type instead: the sentence (the scanner's) ends with what to fix.

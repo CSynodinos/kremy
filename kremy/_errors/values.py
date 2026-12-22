@@ -5,11 +5,13 @@ long choice closest to what was typed; a positional typed in brackets (`[a,b]`) 
 item, or too few or too many.
 """
 from .displays import ErrorLine, RunContext
+from .hidden_secrets import value_typed_shown
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
 from .._spec import Positional, bracketed, dict_types, listed, without_trailing_underscore
 from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, named_aliases, type_wording
 from .._scan import closest_values
+from dataclasses import replace
 from typing import Annotated, Any, Final, get_args, get_origin
 
 
@@ -29,15 +31,23 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     spec = ctx.spec
     assert spec is not None, "a value problem comes from a command that was built"
     parameter = next(p for p in (*spec.positionals, *spec.flags) if p.name == problem.name)
+    #* A word typed for a secret flag may have filled this positional: hidden, its reason and what is close to it left out.
+    hidden = value_typed_shown(ctx, spec, problem.name, problem.item) if isinstance(parameter, Positional) else None
+    if hidden is not None:
+        problem = replace(problem, kind = "type" if problem.kind == "invalid" else problem.kind, text = None)
     head = problem.typed_as if problem.item is None else f"{problem.typed_as} ({_ordinal(problem.item)})"
     #* A secret's text is never shown (ValueProblem.text is None for one): "the value typed" stands for it.
     typed = "the value typed" if problem.text is None else f'"{problem.text}"'
+    if hidden is not None:
+        typed = f'"{hidden}"'
     marks: tuple[tuple[int, int, str], ...] = ()
     annotation = parameter.annotation
     if problem.key is not None:
         #* A dict's value problem names its key, and says what the value is: `--limit cpu: "x" is not an int`.
         head = f"{problem.typed_as} {problem.key}"
         annotation = dict_types(annotation)[1]
+    if problem.kind == "invalid" and problem.text is None and _reason_quotes_it(problem, ctx):
+        problem = replace(problem, kind = "type")       # a check's own reason that repeats the secret
     shape = bracketed(annotation) if isinstance(parameter, Positional) and not parameter.variadic else None
     if shape is not None and problem.item is not None and shape.items:
         #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
@@ -76,6 +86,22 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
     return ErrorLine(f"{sentence} {hint}" if hint else sentence, marks = marks)
+
+
+def _reason_quotes_it(problem: ValueProblem, ctx: RunContext) -> bool:
+    """Whether a refusal's reason repeats what was typed for a secret (`s3cret is too short`, a `transform`'s own)."""
+    scanned = ctx.scanned
+    if scanned is None:
+        return False
+    typed = scanned.flags.get(problem.name)
+    texts = [
+        *([typed] if isinstance(typed, str) else typed.values() if isinstance(typed, dict) else ()),
+        *(typed if isinstance(typed, list) else ()),
+        *(texts[problem.name] for texts in (scanned.named_positionals, scanned.placed_positionals) if problem.name in texts),
+        ]
+    #* An item of `*args`, or of a word in brackets, alone too.
+    words = [*texts, *(part.strip() for text in texts for part in text.strip("[]").split(",")), *scanned.positionals]
+    return any(word and word in problem.reason for word in words)
 
 
 def _meant_values(annotation: object, text: str | None) -> str:

@@ -4,7 +4,7 @@ What a display of something gone wrong holds, already worded, and how it is draw
 1), the app's `Fail` (`FailDisplay`, 1); and what a display needs to know of the run (`RunContext`). rich is imported
 only in `render()`.
 """
-from .._spec import CommandSpec, Flag
+from .._spec import CommandSpec, Flag, Positional
 from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, fitted_usage, style_line, usage_grid
 from .._scan import ScannedCommand
 from collections.abc import Callable, Mapping
@@ -290,8 +290,8 @@ class RunContext:
         debug (bool): `KREMY_DEBUG` is on: nothing hidden.
         rescan (Callable[[list[str]], object] | None): Reads a command line as the run read its own, raising
             `UsageProblem` if it can't: a `write:` line is shown only if it reads clean. `None`: not checked.
-        secret_flags (Mapping[str, Flag]): Every flag the app takes a secret by, at any layer, by form (`--token`, a
-            group's `--signing-key`): its value is hidden wherever it is typed, also where the line reaches another
+        secret_flags (Mapping[str, Flag | Positional]): Everything the app takes a secret by, at any layer, by form
+            (`--token`, a group's `--signing-key`, a positional typed by name): its value is hidden wherever it is typed, also where the line reaches another
             command than the one that has it.
     """
     argv: tuple[str, ...]
@@ -301,7 +301,7 @@ class RunContext:
     scanned: ScannedCommand | None = None
     debug: bool = False
     rescan: Callable[[list[str]], object] | None = None
-    secret_flags: Mapping[str, Flag] = field(default_factory = dict[str, Flag])
+    secret_flags: Mapping[str, Flag | Positional] = field(default_factory = dict[str, Flag | Positional])
 
 
 def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:

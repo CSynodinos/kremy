@@ -4,7 +4,8 @@ What kremy prints when something goes wrong: a wrong command line (`ErrorDisplay
 
 `error_renderer` (`renderer`) picks the display by the kind of problem. Each display (`displays`) holds text already
 worded, as `HelpDisplay` does: tests assert on its fields, then on `render()`. A usage problem is worded in `usage`,
-its fix line made in `fixes`; a value problem in `values`; a place in the code and the app's traceback in
+its fix line made in `fixes`, a secret in either hidden by
+`hidden_secrets`; a value problem in `values`; a place in the code and the app's traceback in
 `tracebacks`. rich is imported only in `render()`.
 
 `Fail` and `UsageError` (`failures`) are what an app raises, so they load with the package, at start-up. Everything
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
         TracebackDisplay,
         changed_words,
         )
-    from .fixes import Placeholder
+    from .hidden_secrets import Placeholder
     from .renderer import error_renderer, traceback_display
     from .usage import usage_problem_line
     from .values import value_problem_line
@@ -60,7 +61,7 @@ _WHERE = {
     "RunContext": "displays",
     "TracebackDisplay": "displays",
     "changed_words": "displays",
-    "Placeholder": "fixes",
+    "Placeholder": "hidden_secrets",
     "error_renderer": "renderer",
     "traceback_display": "renderer",
     "usage_problem_line": "usage",

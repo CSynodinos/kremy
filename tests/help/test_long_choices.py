@@ -108,6 +108,12 @@ def test_a_choice_is_cut_where_it_is_drawn_beside_the_rest_of_its_text() -> None
     assert fit_choices("int", 3) == "int"
 
 
+def test_a_value_that_holds_a_mark_of_a_long_choice_is_shown() -> None:
+    values = ("a\ue002b", "c\ue003d", "3", "4", "5", "6", "7")
+    marked = type_wording(Literal[values], short = True, mark_long_choices = True)          # type: ignore[valid-type]
+    assert fit_choices(marked, 80) == "a\ue002b|c\ue003d|3|4|5|...|7"
+
+
 def test_an_enum_is_cut_by_its_values() -> None:
     assert choice_values(Zone) == tuple(f"zone-{index:02}" for index in range(40))
     assert choice_values(Place) == ("north", "south")                       # through a type alias

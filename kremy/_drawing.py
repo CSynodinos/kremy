@@ -207,8 +207,8 @@ _WORD: Final = re.compile(f"(?:<(?:{_ANY_MARKED}|[^<>])*>|{_ANY_MARKED}|[^ ])+")
 
 def mark_long_choice(values: list[str], join: str) -> str:
     """A choice to be cut once the width is known (`fit_choices`); one short enough to be shown whole, joined."""
-    if len(values) <= CHOICES_SHOWN:
-        return join.join(values)
+    if len(values) <= CHOICES_SHOWN or any(mark in value for value in values for mark in (_OPEN, _BETWEEN, _CLOSE)):
+        return cut_choices(values, join = join)         # an app's own value with a mark in it would end the choice early
     return f"{_OPEN}{join}{_BETWEEN}{_BETWEEN.join(values)}{_CLOSE}"
 
 

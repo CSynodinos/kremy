@@ -37,6 +37,9 @@ class _Marker:
         return
     def __repr__(self) -> str:
         return self._name
+    def __reduce__(self) -> str:
+        """Copied or pickled with an app, it is still the module's own one: it is told by `is`."""
+        return self._name
 
 
 #* Where a flag's doc and short name are kept in its field's metadata (`flag()`).

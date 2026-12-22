@@ -55,6 +55,16 @@ DEFAULT_FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 # ── the flag ─────────────────────────────────────────────────────────────────
 
+def _log_clash(entry: Entry) -> str | None:
+    """What is wrong with an entry that takes `--log`: a module's function, so an app can be pickled."""
+    if entry.form == "--log" or entry.name == "log":
+        return (
+            f"{entry.name} would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, or "
+            "leave the log off"
+            )
+    return None
+
+
 def kept_log() -> KeptFlag:
     """
     What an app with `Main(..., log = True)` keeps for kremy: `--log`. A command or a group may be named `log`
@@ -62,16 +72,8 @@ def kept_log() -> KeptFlag:
     """
     from ..models import File
 
-    def clash(entry: Entry) -> str | None:
-        if entry.form == "--log" or entry.name == "log":
-            return (
-                f"{entry.name} would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, "
-                "or leave the log off"
-                )
-        return None
-
     return KeptFlag(
-        clash = clash,
+        clash = _log_clash,
         flag = Flag(
             name = "log",
             form = "--log",

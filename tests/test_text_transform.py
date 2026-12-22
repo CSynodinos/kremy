@@ -3,6 +3,7 @@
 `ValueError`'s reason is reworded as any value's; `words` is the help's wording, short and long.
 """
 import inspect
+from types import new_class
 import sys
 
 import pytest
@@ -91,6 +92,19 @@ def test_a_text_transform_refused_when_written() -> None:
                 return int(raw)
     assert str(caught.value) == (
         'OneWord.words is the help\'s wording, short and long: words = ("key=value", "a KEY=VALUE pair")'
+        )
+
+
+@pytest.mark.parametrize("words", [("", "a pair"), ("pair", ""), ("pair",), ["pair", "a pair"], ("pair", 3)])
+def test_a_wording_that_is_not_two_texts_is_refused(words: object) -> None:
+    with pytest.raises(KremyDefinitionError) as caught:
+        def body(namespace: dict[str, object]) -> None:
+            namespace["words"] = words
+            namespace["transform"] = classmethod(lambda cls, raw: int(raw))
+
+        new_class("Pair", (TextTransform[int],), {}, body)
+    assert str(caught.value) == (
+        'Pair.words is the help\'s wording, short and long: words = ("key=value", "a KEY=VALUE pair")'
         )
 
 

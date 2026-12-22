@@ -5,18 +5,18 @@ wrong type, a fixed-length tuple's count, a word the shell split at its spaces),
 """
 from collections.abc import Callable, Collection, Iterable, MutableSequence, MutableSet, Sequence, Set
 from enum import Enum
+from functools import partial
 from typing import Annotated, Literal
 
 import pytest
 from enforced.data_types import SecretStr
 
-from kremy import KremyDefinitionError, Main
+from kremy import Main
 from kremy.testing import Runner
+from helpers import outcome, refusal
 
 
-def _run(fn: Callable[..., object], argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(Main(fn), program = "show").invoke(argv, width = 200)
-    return result.exit_code, result.stdout, result.stderr
+_run = partial(outcome, program = "show", width = 200)
 
 
 class Region(Enum):
@@ -373,7 +373,12 @@ def test_a_choice_s_item_by_its_values() -> None:
         "usage: show <regions: [eu|us,...]>\n"
         "see: show --help\n",
         )
-    assert _run(unique, ["[a,]"])[2].startswith("error: <names> (the second) is empty")
+    assert _run(unique, ["[a,]"])[2] == (
+        "error: <names> (the second) is empty: write a value there, or remove its comma\n"
+        "write: show '[a]'\n"
+        "usage: show <names: [text,...]>\n"
+        "see: show --help\n"
+        )
 
 
 def test_a_fixed_length_tuple_s_items_are_counted() -> None:
@@ -622,9 +627,7 @@ def test_args_is_unchanged() -> None:
 def test_a_dict_positional_is_refused() -> None:
     def pairs(load: dict[str, str]) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(pairs)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(pairs)) == (
         "pairs: load is a dict, and only a flag is typed as KEY=VALUE pairs: a positional is one word each. Make it a "
         "flag: *, load: dict[str, str]"
         )
@@ -633,9 +636,7 @@ def test_a_dict_positional_is_refused() -> None:
 def test_a_fixed_length_tuple_flag_is_still_refused() -> None:
     def pointed(*, point: tuple[int, int] = (0, 0)) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(pointed)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(pointed)) == (
         "pointed: point is a fixed-length tuple, and each word on the command line is one value. Write "
         "tuple[T, ...] for several of one type, or one parameter per item"
         )

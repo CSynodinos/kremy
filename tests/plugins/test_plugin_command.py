@@ -5,6 +5,8 @@ entry point only, never from a `groups = [...]`.
 """
 from dataclasses import field
 from typing import Any, Protocol
+import functools
+import types
 
 import pytest
 
@@ -13,6 +15,7 @@ from kremy._app import Plugin, build_app_spec
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner
 import kremy._app.plugins as plugins_module
+from helpers import outcome, refusal
 
 
 made: list[str] = []
@@ -77,8 +80,7 @@ def _reason(loaded: object) -> str:
     ("--verbose notify hi", "hi to #ops (verbose)\n"),
     ])
 def test_a_plugin_command_runs_its_call(monkeypatch: pytest.MonkeyPatch, argv: str, printed: str) -> None:
-    result = _shop(monkeypatch, Notify).invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(_shop(monkeypatch, Notify), argv) == (0, printed, "")
 
 
 def test_it_is_entered_around_its_call(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -203,6 +205,14 @@ def test_an_attribute_is_refused_with_the_parameter_it_becomes() -> None:
         )
 
 
+@pytest.mark.parametrize("call", [functools.partial(print), staticmethod(print)], ids = ["partial", "staticmethod"])
+def test_a_call_that_is_no_plain_method_is_refused(call: object) -> None:
+    odd = types.new_class("Odd", (PluginCommand[Verbose],), {}, lambda namespace: namespace.update(__call__ = call))
+    assert _reason(odd) == (
+        "Odd.__call__ is no plain method, and a PluginCommand is run by it: def __call__(self, ...)"
+        )
+
+
 def test_a_mixin_of_flags_is_refused() -> None:
     @flags
     class Retries:
@@ -257,8 +267,6 @@ def test_a_root_the_app_doesn_t_fit_is_refused() -> None:
 
 
 def test_a_class_keyword_other_than_name_is_refused() -> None:
-    import types
-
     with pytest.raises(KremyDefinitionError) as caught:
         types.new_class("X", (PluginCommand[Any],), {"groups": []})
     assert str(caught.value) == "X: groups is not a class keyword of PluginCommand; it takes name = ..."
@@ -266,8 +274,6 @@ def test_a_class_keyword_other_than_name_is_refused() -> None:
 
 @pytest.mark.parametrize("plugin", [PluginCommand, PluginGroup])
 def test_a_plugin_class_in_groups_is_refused(plugin: type) -> None:
-    import types
-
     def go(self: object) -> None: ...
 
     def call(self: object) -> None: ...
@@ -275,9 +281,7 @@ def test_a_plugin_class_in_groups_is_refused(plugin: type) -> None:
     member = {"__call__": call} if plugin is PluginCommand else {"go": go}
     odd = types.new_class("Odd", (plugin,), {}, lambda namespace: namespace.update(member))
     app = types.new_class("App", (BaseApp,), {"groups": [odd]}, lambda namespace: namespace.update(check = go))
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(app)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(app)) == (
         f"App's groups, item 1: Odd is a {plugin.__name__}, which an app gets from its package's entry point, never "
         "from groups = [...]: remove it from here, or make it a CommandGroup"
         )
@@ -298,8 +302,7 @@ def test_a_disabled_plugin_is_found_by_its_command_word(monkeypatch: pytest.Monk
         pass
 
     cli = _shop(monkeypatch, Odd)               # its entry point is p0, its command word odd-one
-    result = cli.invoke("odd-one")
-    assert (result.exit_code, result.stdout, result.stderr) == (2, "", "\n".join([
+    assert outcome(cli, "odd-one") == (2, "", "\n".join([
         'error: plugin "p0" (shop_p0) is disabled: Odd has no __call__, and a',
         "PluginCommand is run by it: def __call__(self, ...). If it is not yours, update",
         "or uninstall shop_p0",

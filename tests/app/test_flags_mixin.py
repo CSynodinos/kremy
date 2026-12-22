@@ -10,10 +10,11 @@ from typing import Annotated, Any
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
-from kremy._app import build_app_spec, read_flag_fields
+from kremy._app import read_flag_fields
 from kremy._spec import UNANNOTATED
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import fresh_python, refusal
 
 
 @flags
@@ -61,15 +62,19 @@ def test_the_flags_of_a_mixin_are_the_group_s_flags() -> None:
 
 def test_each_group_has_them_and_the_app_has_not() -> None:
     assert "--retries" in runner.invoke("backup --help").stdout
-    assert runner.invoke("ping --retries 2").stderr.splitlines()[0] == (
-        'error: --retries is a flag of "app deploy" and "app backup", not of "app ping"'
-        )
+    assert runner.invoke("ping --retries 2").stderr.splitlines() == [
+        'error: --retries is a flag of "app deploy" and "app backup", not of "app ping"',
+        "usage: app ping",
+        "see: app ping --help",
+        ]
 
 
 def test_a_flag_s_value_is_checked() -> None:
-    assert runner.invoke("deploy run --retries many").stderr.splitlines()[0] == (
-        'error: --retries: "many" is not an int'
-        )
+    assert runner.invoke("deploy run --retries many").stderr.splitlines() == [
+        'error: --retries: "many" is not an int',
+        "usage: app deploy run [--retries <int>] [--patience <number>]",
+        "see: app deploy run --help",
+        ]
 
 
 def test_a_flag_s_doc_is_its_own_else_the_class_s_args() -> None:
@@ -238,9 +243,7 @@ def test_flag_above_a_class_says_flags() -> None:
 
 
 def test_flags_above_something_that_is_no_class() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        flags(print)                                            # type: ignore[type-var]
-    assert str(caught.value) == "@flags goes above a class: @flags above class Retries"
+    assert refusal(lambda: flags(print)) == "@flags goes above a class: @flags above class Retries"  # type: ignore[type-var]
 
 
 def test_flag_given_anything_else_by_place_is_a_type_error() -> None:
@@ -272,12 +275,10 @@ def test_flag_fields_gives_what_the_class_layer_reads() -> None:
         ),
     ])
 def test_a_refusal_at_import_shows_as_run_shows_one(tmp_path: Path, decorated: str, message: str) -> None:
-    import subprocess
-    import sys
 
     script = tmp_path / "app.py"
     script.write_text(f"from kremy import flag, flags\n\n\n{decorated}")
-    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True, cwd = tmp_path, timeout = 60)
+    done = fresh_python(str(script), cwd = tmp_path)
     line = 4
     assert (done.returncode, done.stdout) == (1, "")
     assert done.stderr == f"KremyDefinitionError: {message}\n  at app.py:{line}, in Retries\n"

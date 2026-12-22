@@ -17,6 +17,7 @@ from kremy._errors import RefusalDisplay, RunContext, TracebackDisplay, display_
 from kremy._errors.tracebacks import app_traceback, definition_place
 from kremy._spec import KremyDefinitionError, build_function_spec
 from cases.errors_cases import PROGRAM
+from helpers import fresh_python
 
 
 def _raised(fn: Callable[..., object], *args: object) -> BaseException:
@@ -105,6 +106,8 @@ def test_the_place_of_a_definition() -> None:
         def __call__(self) -> None: ...
 
     assert definition_place(Callable_()) == ""
+    #* nor to show: a class made with no source
+    assert definition_place(type("Made", (), {})) == ""
 
 
 def test_a_place_outside_the_working_directory_is_its_full_path(
@@ -129,8 +132,12 @@ def test_a_refusal_rendered() -> None:
     assert display.render(width = 80, colour = True).startswith("\x1b[1;31mKremyDefinitionError:\x1b[0m wait:")
 
 
+def test_a_refusal_with_no_place_is_its_message_alone() -> None:
+    display = RefusalDisplay(message = "wait: the default is wrong. Fix it", place = "")
+    assert display.render(width = 80, colour = False) == "KremyDefinitionError: wait: the default is wrong. Fix it\n"
+
+
 def test_a_refusal_with_debug_has_its_traceback() -> None:
-    from kremy._errors import display_for
 
     def wait(*, seconds: int = "ten") -> None: ...  # type: ignore[assignment]
 
@@ -165,21 +172,9 @@ run(wait)
 
 
 def _python(tmp_path: Path, source: str, *argv: str, debug: str | None = None) -> subprocess.CompletedProcess[str]:
-    import os
-
     script = tmp_path / "app.py"
     script.write_text(source)
-    env = {key: value for key, value in os.environ.items() if key not in ("KREMY_DEBUG", "FORCE_COLOR")}
-    if debug is not None:
-        env["KREMY_DEBUG"] = debug
-    return subprocess.run(
-        [sys.executable, str(script), *argv],
-        capture_output = True,
-        text = True,
-        cwd = tmp_path,
-        env = env,
-        timeout = 60,
-        )
+    return fresh_python(str(script), *argv, cwd = tmp_path, env = None if debug is None else {"KREMY_DEBUG": debug})
 
 
 def test_a_crash_s_first_frame_is_the_app_s(tmp_path: Path) -> None:
@@ -229,7 +224,6 @@ def _traceback_of(argv: list[str], capsys: pytest.CaptureFixture[str], *, debug:
             self.verbose = "yes"                    # type: ignore[assignment]
 
     sys.argv = ["app"]
-    import os
     if debug:
         os.environ["KREMY_DEBUG"] = "1"
     try:
@@ -258,8 +252,6 @@ def test_kremy_debug_still_shows_every_frame(capsys: pytest.CaptureFixture[str])
 
 
 def test_a_decorator_of_the_app_s_own_still_starts_the_traceback(capsys: pytest.CaptureFixture[str]) -> None:
-    import functools
-
     def logged(fn: Callable[..., object]) -> Callable[..., object]:
         @functools.wraps(fn)
         def wrapper(*args: object, **kwargs: object) -> object:

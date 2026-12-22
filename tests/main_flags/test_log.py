@@ -8,21 +8,25 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 import asyncio
+import contextvars
 import logging
 import os
-import subprocess
 import sys
 import threading
+import time
 
 import pytest
 from enforced import InvalidDataError
 
-from kremy import BaseApp, CommandGroup, Fail, KremyDefinitionError, Main, UsageError, echo, flag
+from kremy import BaseApp, CommandGroup, Fail, Main, UsageError, echo, flag
 from kremy.display import TableOut, progress, status
 from kremy.models import SecretStr
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner, plugin_runner
 import kremy.log
+import kremy._main_flags.log as log_module
+from helpers import fresh_python, outcome, refusal
+from kremy._main_flags.log import _close_run_log, open_run_log
 
 
 @pytest.fixture(autouse = True)
@@ -54,8 +58,7 @@ app = Runner(Main(greet, log = True), program = "app")
 # ── what is logged ───────────────────────────────────────────────────────────
 
 def test_what_echo_prints_is_logged_and_print_and_the_result_are_not() -> None:
-    result = app.invoke("Ana --log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (
+    assert outcome(app, "Ana --log app.log") == (
         0, "greeting Ana\nprinted, and never logged\nHello Ana\n", "a note on stderr\n",
         )
     assert _log_text() == "INFO kremy.log.stdout: greeting Ana\nERROR kremy.log.stderr: a note on stderr\n"
@@ -75,7 +78,9 @@ def test_without_log_typed_nothing_is_written() -> None:
 
 def test_its_folders_are_made() -> None:
     assert app.invoke("Ana --log logs/today/app.log").exit_code == 0
-    assert _log_text("logs/today/app.log").startswith("INFO kremy.log.stdout: greeting Ana\n")
+    assert _log_text("logs/today/app.log") == (
+        "INFO kremy.log.stdout: greeting Ana\nERROR kremy.log.stderr: a note on stderr\n"
+        )
 
 
 def test_the_root_s_records_are_logged_as_the_app_configured_logging() -> None:
@@ -203,8 +208,7 @@ telling = Runner(Main(told, verbosity = True, log = True), program = "app")
 
 
 def test_a_verbose_message_is_logged_at_info_and_log_only_is_not_printed() -> None:
-    result = telling.invoke("-v --log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", "with -v\nan error\n")
+    assert outcome(telling, "-v --log app.log") == (0, "always\n", "with -v\nan error\n")
     assert _log_text() == (
         "INFO kremy.log.stdout: always\n"
         "INFO kremy.log.stderr: with -v\n"
@@ -215,8 +219,7 @@ def test_a_verbose_message_is_logged_at_info_and_log_only_is_not_printed() -> No
 
 
 def test_a_message_whose_level_is_not_reached_is_neither_printed_nor_logged() -> None:
-    result = telling.invoke("--log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", "an error\n")
+    assert outcome(telling, "--log app.log") == (0, "always\n", "an error\n")
     assert _log_text() == (
         "INFO kremy.log.stdout: always\n"
         "ERROR kremy.log.stderr: an error\n"
@@ -225,8 +228,7 @@ def test_a_message_whose_level_is_not_reached_is_neither_printed_nor_logged() ->
 
 
 def test_log_only_without_a_log_does_nothing() -> None:
-    result = telling.invoke("-v")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", "with -v\nan error\n")
+    assert outcome(telling, "-v") == (0, "always\n", "with -v\nan error\n")
 
 
 # ── errors and exits ─────────────────────────────────────────────────────────
@@ -267,7 +269,11 @@ def test_a_wrong_line_is_shown_never_logged_and_makes_no_folder() -> None:
     def take(count: int) -> None: ...
 
     result = Runner(Main(take, log = True), program = "app").invoke("two --log logs/app.log")
-    assert (result.exit_code, result.stderr.splitlines()[0]) == (2, 'error: <count>: "two" is not an int')
+    assert (result.exit_code, result.stderr.splitlines()) == (2, [
+        'error: <count>: "two" is not an int',
+        "usage: app <count: int> [--log <file>]",
+        "see: app --help",
+        ])
     assert not Path("logs").exists()
 
 
@@ -288,9 +294,11 @@ def test_every_value_problem_of_the_line_is_shown_with_the_log_s() -> None:
 
     Path("d").mkdir()
     result = Runner(Main(take, log = True), program = "app").invoke("two --log d")
-    assert (result.exit_code, result.stderr.splitlines()[:2]) == (2, [
+    assert (result.exit_code, result.stderr.splitlines()) == (2, [
         'error: <count>: "two" is not an int',
         'error: --log: "d" is not a file: it is a folder',
+        "usage: app <count: int> [--log <file>]",
+        "see: app --help",
         ])
 
 
@@ -352,10 +360,12 @@ def test_every_error_s_usage_line_lists_kremy_s_flags(kind: str, argv: list[str]
 def test_a_log_that_can_t_be_made_is_refused_before_the_command_runs() -> None:
     Path("a.txt").write_text("a file, where a folder would be")
     result = app.invoke("Ana --log a.txt/app.log", width = 1000)
-    assert (result.exit_code, result.stdout, result.stderr.splitlines()[0]) == (
-        2, "", 'error: --log: "a.txt/app.log" can\'t be written (File exists): give a file you may write, in a folder '
+    assert (result.exit_code, result.stdout, result.stderr.splitlines()) == (2, "", [
+        'error: --log: "a.txt/app.log" can\'t be written (File exists): give a file you may write, in a folder '
         "that can be made",
-        )
+        "usage: app <name: text> [--log <file>]",
+        "see: app --help",
+        ])
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason = "finds the log's descriptor in /proc")
@@ -371,8 +381,7 @@ def test_a_log_that_fails_to_write_is_ignored_and_the_run_goes_on() -> None:
         echo("still running", err = True)
         return "done"
 
-    result = Runner(Main(work, log = True), program = "app").invoke("--log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "done\n", "still running\n")
+    assert outcome(Main(work, log = True), "--log app.log") == (0, "done\n", "still running\n")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason = "a file open can't be deleted on Windows")
@@ -382,8 +391,7 @@ def test_a_log_deleted_during_the_run_is_ignored() -> None:
         echo("still running")
         return "done"
 
-    result = Runner(Main(work, log = True), program = "app").invoke("--log app.log")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "still running\ndone\n", "")
+    assert outcome(Main(work, log = True), "--log app.log") == (0, "still running\ndone\n", "")
 
 
 def test_the_help_lists_the_flag() -> None:
@@ -405,9 +413,7 @@ def test_the_help_lists_the_flag() -> None:
 def test_a_flag_named_log_is_refused_with_the_fix() -> None:
     def work(*, log: bool = False) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as refused:
-        Main(work, log = True)
-    assert str(refused.value) == (
+    assert refusal(lambda: Main(work, log = True)) == (
         "work: log would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, or leave "
         "the log off"
         )
@@ -419,9 +425,7 @@ def test_an_app_s_flag_named_log_is_refused() -> None:
 
         def status(self) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as refused:
-        Main(Shop, log = True)
-    assert str(refused.value) == (
+    assert refusal(lambda: Main(Shop, log = True)) == (
         "Shop: log would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, or leave "
         "the log off"
         )
@@ -581,7 +585,7 @@ run(work, log = True)
 def _run_logging_script(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
     script = tmp_path / "app.py"
     script.write_text(_LOGGING_SCRIPT)
-    done = subprocess.run([sys.executable, str(script), *argv], capture_output = True, text = True, timeout = 60)
+    done = fresh_python(str(script), *argv)
     return done.returncode, done.stdout, done.stderr
 
 
@@ -615,7 +619,7 @@ def test_an_app_without_a_log_never_imports_logging(tmp_path: Path) -> None:
         "Main(work)([])\n"
         "print('logging' in sys.modules, 'kremy._main_flags.log' in sys.modules)\n"
         )
-    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True, timeout = 60)
+    done = fresh_python(str(script))
     assert (done.returncode, done.stdout) == (0, "hi\nFalse False\n")
 
 
@@ -753,14 +757,15 @@ def test_a_hook_made_with_functools_wraps_is_kept_and_called() -> None:
     assert _log_text() == "WARNING shop: in the run\nWARNING shop: in the run\n"     # once a run: never copied twice
 
 
-def test_a_quiet_stretch_never_holds_a_line_back() -> None:
-    import time
-
+def test_a_quiet_stretch_never_holds_a_line_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(log_module, "_FLUSH_EVERY", 0.2)
     seen: list[str] = []
 
     def work() -> None:
         echo("first")
-        time.sleep(1.6)
+        deadline = time.monotonic() + 10                # nothing more is written: only the timer can write the line
+        while not _log_text() and time.monotonic() < deadline:
+            time.sleep(0.02)
         seen.append(_log_text())
 
     Runner(Main(work, log = True), program = "app").invoke("--log app.log")
@@ -814,9 +819,6 @@ def test_a_logger_that_only_starts_as_kremy_s_is_the_app_s_own() -> None:
 
 
 def test_with_two_logs_open_a_thread_of_no_run_has_no_path() -> None:
-    import contextvars
-    from kremy._main_flags.log import _close_run_log, open_run_log
-
     first = contextvars.copy_context().run(open_run_log, Path("a.log"))
     try:
         assert kremy.log.current_path() == str(Path("a.log").absolute())
@@ -830,8 +832,6 @@ def test_with_two_logs_open_a_thread_of_no_run_has_no_path() -> None:
 
 
 def test_a_thread_whose_run_has_ended_writes_to_no_other_run_s_log() -> None:
-    import contextvars
-
     leftovers: list[contextvars.Context] = []
 
     def first() -> None:
@@ -848,7 +848,6 @@ def test_a_thread_whose_run_has_ended_writes_to_no_other_run_s_log() -> None:
 # ── the log's parts, where no command reaches them ───────────────────────────
 
 def test_a_log_closed_from_another_context_and_twice_is_closed() -> None:
-    import contextvars
     from kremy._main_flags.log import _close_run_log, any_run_has_a_log, open_run_log
 
     run = contextvars.copy_context().run(open_run_log, Path("app.log"))
@@ -860,7 +859,6 @@ def test_a_log_closed_from_another_context_and_twice_is_closed() -> None:
 
 
 def test_a_line_from_no_run_goes_to_every_open_log_as_one_record() -> None:
-    import contextvars
     from kremy._main_flags.log import _close_run_log, log_echo, log_kremy_note, open_run_log
 
     log_kremy_note("no log open")

@@ -94,6 +94,9 @@ USAGE_CASES: list[tuple[Callable[..., object], list[str], str, str, str]] = [
      "<times> is typed by place, never by name", "python3 app.py Ana 2"),
     (greet, ["Ana", "--times=3"], "positional_as_flag",
      "<times> is typed by place, never by name", "python3 app.py Ana 3"),
+    #* ... and before a `--` that ends the line
+    (greet, ["--name", "Ana", "--loud", "--"], "positional_as_flag",
+     "<name> is typed by place, never by name", "python3 app.py --loud Ana --"),
     (greet, ["--times", "2", "--", "-a"], "positional_as_flag",
      "<times> is typed by place, never by name", "python3 app.py -- -a 2"),
     (copy, ["a", "--rest", "z", "b"], "positional_as_flag",

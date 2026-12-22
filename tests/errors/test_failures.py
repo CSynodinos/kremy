@@ -4,8 +4,8 @@
 own: `error:`, the usage line, `see:`, exit 2.
 """
 from datetime import date
+from functools import partial
 from typing import Any
-import sys
 
 import pytest
 from enforced import InvalidDataError
@@ -14,28 +14,13 @@ from kremy import BaseApp, CommandGroup, Fail, Main, UsageError, flag
 from kremy._errors import FailDisplay
 from kremy.testing import Runner, plain_text
 from cases.app_cases import app_with
+from helpers import outcome
 
 
-@pytest.fixture(autouse = True)
-def _posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """
-    The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name. Not for a
-    test with `tmp_path`: pytest reads `sys.platform` to make its folders, and would call `os.getuid` on Windows.
-    """
-    if "tmp_path" in request.fixturenames:
-        return
-    monkeypatch.setattr(sys, "platform", "linux")
+pytestmark = pytest.mark.usefixtures("posix_forms", "app_py")
 
 
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
-    monkeypatch.delenv("KREMY_DEBUG", raising = False)
-
-
-def run(cli: Main, argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(cli, program = "app.py").invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+run = partial(outcome, program = "app.py")
 
 
 def deploy(release: str, /) -> str:

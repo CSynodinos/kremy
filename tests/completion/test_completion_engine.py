@@ -33,6 +33,8 @@ from kremy.models import (
     Socket,
     )
 from kremy.plugins import PluginCommand, PluginGroup
+from helpers import app_spec, fresh_python
+from kremy._help.type_wording import choice_values
 
 
 # ── the app ──────────────────────────────────────────────────────────────────────────────────
@@ -120,15 +122,8 @@ class Shop(BaseApp, groups = [Deploy]):
         return "tail"
 
 
-def _shop(**options: Any) -> AppSpec:
-    """The app as `Main` scans it."""
-    spec = Main(Shop, **options)._root                   # pyright: ignore[reportPrivateUsage]
-    assert isinstance(spec, AppSpec)
-    return spec
-
-
 def _offered(words: list[str], current: str, *, version: bool = False, **options: Any) -> list[Candidate]:
-    return complete(_shop(**options), words, current, has_version = version)
+    return complete(app_spec(Shop, **options), words, current, has_version = version)
 
 
 def _plain(*values: str) -> list[Candidate]:
@@ -198,8 +193,7 @@ def test_an_underscore_is_typed_as_a_dash() -> None:
             """Dry it."""
             return ""
 
-    spec = Main(Tools)._root                             # pyright: ignore[reportPrivateUsage]
-    assert spec is not None
+    spec = app_spec(Tools)
     assert complete(spec, [], "dry_r", has_version = False) == [Candidate("plain", "dry-run", "Try it.")]
     assert complete(spec, [], "dry-", has_version = False) == [
         Candidate("plain", "dry-run", "Try it."),
@@ -342,8 +336,7 @@ def test_an_int_flag_glued_to_its_number_is_read() -> None:
             """Ping."""
             return ""
 
-    spec = Main(Ping)._root                              # pyright: ignore[reportPrivateUsage]
-    assert spec is not None
+    spec = app_spec(Ping)
     assert complete(spec, ["ping", "-c5"], "--", has_version = False) == [Candidate("plain", "--quiet", ""), _HELP]
 
 
@@ -457,8 +450,7 @@ def test_a_private_method_is_never_offered() -> None:
         def _helper(self) -> str:
             return ""
 
-    spec = Main(Secretive)._root                         # pyright: ignore[reportPrivateUsage]
-    assert spec is not None
+    spec = app_spec(Secretive)
     assert complete(spec, [], "", has_version = False) == [Candidate("plain", "shown", "Shown.")]
     assert complete(spec, [], "_", has_version = False) == []
     assert complete(spec, ["_helper"], "", has_version = False) == []
@@ -688,8 +680,6 @@ class Size(str, Enum):
 
 @pytest.mark.parametrize("enum", [Color, Level, Delay, Day, Nested, Mixed, Mode, Size])
 def test_an_enum_is_worded_as_the_help_words_it(enum: type[Enum]) -> None:
-    from kremy._help.type_wording import choice_values
-
     assert enum_words(enum) == choice_values(enum)
 
 
@@ -703,8 +693,6 @@ def test_an_enum_is_worded_as_the_help_words_it(enum: type[Enum]) -> None:
     Version,
     ])
 def test_a_choice_s_values_are_the_help_s(annotation: object) -> None:
-    from kremy._help.type_wording import choice_values
-
     assert values_of(annotation).words == choice_values(annotation)
 
 
@@ -748,8 +736,7 @@ def test_a_description_is_one_line() -> None:
             """
             return ""
 
-    spec = Main(Tabbed)._root                            # pyright: ignore[reportPrivateUsage]
-    assert spec is not None
+    spec = app_spec(Tabbed)
     assert complete(spec, [], "", has_version = False) == [Candidate("plain", "run", "First line continued.")]
     assert complete(spec, [], "--f", has_version = False) == [Candidate("plain", "--flagged", "A tab.")]
 
@@ -760,8 +747,7 @@ def test_a_command_s_own_version_flag_is_read_and_completed_as_its_own() -> None
             """Run."""
             return ""
 
-    spec = Main(Tools)._root                             # pyright: ignore[reportPrivateUsage]
-    assert spec is not None
+    spec = app_spec(Tools)
     assert complete(spec, ["run", "--version"], "", has_version = False) == _plain("v1", "v2")
     assert complete(spec, ["run", "--version", "v2"], "", has_version = False) == _plain("x", "y")
     assert complete(spec, ["run", "--version=v2", "x"], "--", has_version = False) == [_HELP]
@@ -793,7 +779,7 @@ def test_random_lines_never_raise(seed: int) -> None:
     chance = random.Random(seed)
     apps: list[AppSpec | CommandSpec] = [
         _with_plugins(),
-        _shop(version = "1", verbosity = True, log = True),
+        app_spec(Shop, version = "1", verbosity = True, log = True),
         _greet(),
         ]
     for _ in range(1500):
@@ -838,10 +824,8 @@ print(sorted(set(sys.modules) - before))
 
 
 def test_the_engine_loads_nothing_but_itself() -> None:
-    import subprocess
-    import sys
 
-    done = subprocess.run([sys.executable, "-c", _LOADS], capture_output = True, text = True, timeout = 60)
+    done = fresh_python("-c", _LOADS)
     assert (done.returncode, done.stdout) == (
         0,
         "['kremy._completion', 'kremy._completion.engine', 'kremy._completion.values']\n",

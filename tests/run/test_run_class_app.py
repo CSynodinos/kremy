@@ -3,6 +3,7 @@ A class app on the command line: the scanner with a path, values of every layer 
 help of a path, the path's problems worded with their fix lines.
 """
 from dataclasses import dataclass
+from functools import partial
 import asyncio
 import os
 from pathlib import Path
@@ -10,7 +11,6 @@ from typing import Any
 import random
 import re
 import shlex
-import sys
 
 import pytest
 from enforced.data_types import Port
@@ -20,8 +20,12 @@ from kremy._app import build_app_spec
 from kremy._errors import RunContext, WordedProblem, usage_problem_line
 from kremy._help import build_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
-from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome
+from kremy.testing import plain_text
+
+
+pytestmark = pytest.mark.usefixtures("posix_forms", "app_py")
 
 
 PROGRAM = "python3 app.py"
@@ -106,19 +110,7 @@ SPEC = build_app_spec(app_with(App, [Deploy, Status]))
 
 
 @pytest.fixture(autouse = True)
-def _posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """
-    The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name. Not for a
-    test with `tmp_path`: pytest reads `sys.platform` to make its folders, and would call `os.getuid` on Windows.
-    """
-    if "tmp_path" in request.fixturenames:
-        return
-    monkeypatch.setattr(sys, "platform", "linux")
-
-
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
+def _nothing_made_yet() -> None:
     made.clear()
 
 
@@ -352,7 +344,7 @@ def _fix_moves_on(argv: list[str]) -> None:
     ["deploy", "--verbose", "run", "v1"], ["deploy", "run", "v1", "--regoin", "eu"], ["make", "--fst"],
     ["deploy", "run", "--tag", "v1"], ["--verbose=1", "make"], ["make", "-vq"],
     ])
-def test_every_fix_works(argv: list[str]) -> None:
+def test_every_fix_of_a_path_works(argv: list[str]) -> None:
     _fix_moves_on(argv)
 
 
@@ -400,7 +392,13 @@ def test_every_problem_of_a_path_at_once(argv: list[str], expected: list[str], c
 def test_a_quoted_name_is_never_split_by_a_wrap(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("COLUMNS", "60")
     _, _, err = run(["status", "show", "--region", "eu"], capsys)
-    assert err.splitlines()[:2] == ['error: --region is a flag of "app.py deploy", not of', '"app.py status show"']
+    assert err == (
+        'error: --region is a flag of "app.py deploy", not of\n'
+        '"app.py status show"\n'
+        "usage: python3 app.py status show [<services: text>...]\n"
+        "       [flags]\n"
+        "see: python3 app.py status show --help\n"
+        )
 
 
 # ── the help of a path ────────────────────────────────────────────────────────────────────────
@@ -490,10 +488,10 @@ def test_an_app_command_s_help() -> None:
 
 
 def test_each_table_is_boxed_on_a_terminal() -> None:
-    plain = re.sub(r"\x1b\[[0-9;]*m", "", helped(("deploy", "run"), colour = True))
+    plain = plain_text(helped(("deploy", "run"), colour = True))
     titles = re.findall(r"╭─ (.+?) ─", plain)
     assert titles == ["Arguments", "Flags", "deploy flags", "Global flags"]
-    assert re.findall(r"╭─ (.+?) ─", re.sub(r"\x1b\[[0-9;]*m", "", helped((), colour = True))) == [
+    assert re.findall(r"╭─ (.+?) ─", plain_text(helped((), colour = True))) == [
         "Commands", "Global flags",
         ]
 
@@ -605,7 +603,6 @@ def test_random_lines_are_read_one_way_or_refused(seed: int) -> None:
 def test_an_app_whose_module_isn_t_in_sys_modules(tmp_path: object, capsys: pytest.CaptureFixture[str]) -> None:
     #* runpy runs a file under a name it removes afterwards: the help and the errors look names up, never crash.
     import runpy
-    from pathlib import Path
 
     assert isinstance(tmp_path, Path)
     source = tmp_path / "ran.py"
@@ -691,9 +688,7 @@ class _Own(BaseApp, groups = [Tools]):
         return self.version
 
 
-def _outcome(app: Any, line: list[str]) -> tuple[int, str, str]:
-    result = Runner(Main(app), program = "p").invoke(line, width = 200)
-    return result.exit_code, result.stdout, result.stderr
+_outcome = partial(outcome, program = "p", width = 200)
 
 
 def test_the_app_s_own_version_flag_has_a_value_before_help() -> None:

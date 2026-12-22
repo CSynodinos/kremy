@@ -4,10 +4,10 @@ names still lazy when `Main` builds; `__lazy_modules__` too. Each is a fresh int
 it: `lazy` is a syntax error before 3.15.
 """
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
+from helpers import fresh_python
 
 
 pytestmark = pytest.mark.skipif(sys.version_info < (3, 15), reason = "lazy imports are 3.15's")
@@ -85,13 +85,7 @@ def _run(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
     for name, text in _FILES.items():
         (tmp_path / name).parent.mkdir(exist_ok = True)
         (tmp_path / name).write_text(text)
-    done = subprocess.run(
-        [sys.executable, "app.py", *argv],
-        capture_output = True,
-        text = True,
-        cwd = tmp_path,
-        timeout = 60,
-        )
+    done = fresh_python("app.py", *argv, cwd = tmp_path)
     return done.returncode, done.stdout, done.stderr
 
 

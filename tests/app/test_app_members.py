@@ -3,16 +3,18 @@
 builtin.
 """
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import sys
+import types
 
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._app import build_app_spec
-from kremy._spec import CommandSpec, GroupSpec
+from kremy._spec import GroupSpec
 from cases.app_cases import App, Deploy, app_with, refused
+from helpers import refusal
 
 
 def _app_with(**members: object) -> type:
@@ -22,8 +24,6 @@ def _app_with(**members: object) -> type:
 
 
 def _group_with(**members: object) -> type:
-    import types
-
     def run(self: object) -> None: ...
 
     return types.new_class("G", (CommandGroup[App],), {}, lambda ns: ns.update(run = run, **members))
@@ -132,8 +132,6 @@ def test_a_flag_that_is_also_a_method() -> None:
     ("a__b", 'G: name = "a__b" has a double underscore. Use one'),
     ])
 def test_a_name_refused(name: str, message: str) -> None:
-    import types
-
     def run(self: object) -> None: ...
 
     group = types.new_class("G", (CommandGroup[App],), {"name": name}, lambda ns: ns.update(run = run))
@@ -180,7 +178,11 @@ def test_a_mixin_s_methods_and_flags(capsys: pytest.CaptureFixture[str]) -> None
                       (["ship", "run", "--retries", "2"], "ship in 3"), (["save", "now"], "save in 1")):
         assert (cli(argv), capsys.readouterr().out) == (0, f"{out}\n"), argv
     assert cli(["ship", "run", "--retries", "many"]) == 2
-    assert capsys.readouterr().err.splitlines()[0] == 'error: --retries: "many" is not an int'
+    assert capsys.readouterr().err.splitlines() == [
+        'error: --retries: "many" is not an int',
+        "usage: app ship run [--retries <int>]",
+        "see: app ship run --help",
+        ]
 
 
 def test_a_flag_mixin_that_is_no_dataclass_is_refused_at_its_line() -> None:
@@ -235,7 +237,10 @@ def test_a_member_shadowing_a_builtin_its_annotations_use_is_refused() -> None:
         )
     with pytest.raises(KremyDefinitionError) as caught:
         Main(app_with(Store, [Stock]))
-    assert str(caught.value).startswith("Stock.type is named like Python's type, so in Stock's body type is this")
+    assert str(caught.value) == (
+        "Stock.type is named like Python's type, so in Stock's body type is this member, and an annotation such as "
+        "type[str] can't use the builtin. Name it type_: it is still typed type"
+        )
     assert caught.value.about is Stock
 
 
@@ -282,9 +287,7 @@ def test_a_name_an_annotation_can_t_find_is_refused_by_its_command() -> None:
     class Shelf(BaseApp):                                   # a member named like a builtin: read first
         def list(self, *, count: Missing = 1) -> None: ...      # pyright: ignore[reportUndefinedVariable]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(solo)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(solo)) == (
         "solo: an annotation can't be resolved: name 'Missing' is not defined. Import it where solo is defined"
         )
     assert refused(Shop) == (

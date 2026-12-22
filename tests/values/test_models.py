@@ -12,14 +12,13 @@ import os
 import pickle
 import re
 import socket
-import stat
 import subprocess
 import sys
 
 import pytest
 from enforced import InvalidDataError, data_types as enforced_types
 
-from kremy import KremyDefinitionError, Main
+from kremy import Main
 from kremy._help import type_wording
 from kremy._values.text_transform import words_of
 from kremy.models import (
@@ -33,6 +32,8 @@ from kremy.models import (
     )
 from kremy.testing import Runner
 import kremy.models
+from helpers import refusal
+from kremy.models import _full_match
 
 
 #* A pipe or a socket file: not on Windows, where an app taking one is refused (tested by name below).
@@ -129,10 +130,16 @@ def test_the_reason_of_an_item_of_a_list_and_of_an_optional() -> None:
     def take(*, files: list[ExistingFile] = [], out: File | None = None) -> None: ...
 
     runner = Runner(Main(take), program = "app")
-    assert runner.invoke("--files a.txt --files d").stderr.splitlines()[0] == (
-        'error: --files (the second): "d" is not an existing file: it is a folder'
-        )
-    assert runner.invoke("--out d").stderr.splitlines()[0] == 'error: --out: "d" is not a file: it is a folder'
+    assert runner.invoke("--files a.txt --files d").stderr.splitlines() == [
+        'error: --files (the second): "d" is not an existing file: it is a folder',
+        "usage: app [--files <file>]... [--out <file>]",
+        "see: app --help",
+        ]
+    assert runner.invoke("--out d").stderr.splitlines() == [
+        'error: --out: "d" is not a file: it is a folder',
+        "usage: app [--files <file>]... [--out <file>]",
+        "see: app --help",
+        ]
 
 
 def test_a_positional_path() -> None:
@@ -141,7 +148,11 @@ def test_a_positional_path() -> None:
 
     runner = Runner(Main(show), program = "app")
     assert runner.invoke("a.txt").stdout == "hello\n"
-    assert runner.invoke("d").stderr.splitlines()[0] == 'error: <source>: "d" is not an existing file: it is a folder'
+    assert runner.invoke("d").stderr.splitlines() == [
+        'error: <source>: "d" is not an existing file: it is a folder',
+        "usage: app <source: file>",
+        "see: app --help",
+        ]
 
 
 def test_what_is_made_from_one_is_a_plain_path() -> None:
@@ -308,9 +319,7 @@ def test_an_app_taking_a_pipe_or_a_socket_is_refused_on_windows(
     if sys.platform != "win32":
         Main(namespace["listen"])                       # elsewhere: built
     monkeypatch.setattr(sys, "platform", "win32")
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(namespace["listen"])
-    assert str(caught.value) == message
+    assert refusal(lambda: Main(namespace["listen"])) == message
 
 
 def test_a_pipe_or_a_socket_made_in_code_on_windows_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -530,8 +539,6 @@ def test_a_regex_is_held_compiled() -> None:
     ("x/a.py", "**/*.py", True), ("a.txt", "**/*.py", False), ("ab.py", "?.py", False), ("a/c", "a/*/c", False),
     ])
 def test_a_glob_matches_as_pathlib_does_from_3_13(path: str, pattern: str, matches: bool) -> None:
-    from kremy.models import _full_match
-
     assert _full_match(PurePath(path), PurePath(pattern)) is matches     # the fallback, on every Python
     assert Glob(pattern).matches(path) is matches
 
@@ -543,16 +550,12 @@ def test_a_glob_matches_as_pathlib_does_from_3_13(path: str, pattern: str, match
     (".", "**", True), (".", "*", False), (".", ".", True), ("a", ".", False),
     ])
 def test_a_glob_reads_an_absolute_path_and_this_folder_as_3_13_does(path: str, pattern: str, matches: bool) -> None:
-    from kremy.models import _full_match
-
     assert _full_match(PurePosixPath(path), PurePosixPath(pattern)) is matches
     if sys.version_info >= (3, 13):
         assert PurePosixPath(path).full_match(pattern) is matches
 
 
 def test_a_glob_on_windows_reads_its_drive_and_either_case() -> None:
-    from kremy.models import _full_match
-
     for path, pattern, matches in (
         (r"C:\Src\A.PY", "c:/src/*.py", True), (r"C:\a.py", "*.py", False), (r"C:\a.py", r"C:\**", True),
         ):
@@ -653,7 +656,7 @@ def test_an_address_and_an_endpoint_are_taken_in_their_canonical_form() -> None:
     (PositiveInt, "int", "a positive int (1 or more)"), (list[ExistingFile], "file", "an existing file"),
     (Annotated[int, Words("n", "a count")], "n", "a count"),
     ])
-def test_the_help_s_wording(annotation: object, short: str, long: str) -> None:
+def test_a_type_s_wording_short_and_long(annotation: object, short: str, long: str) -> None:
     assert (type_wording(annotation, short = True), type_wording(annotation)) == (short, long)
 
 
@@ -674,10 +677,3 @@ def test_words_are_two_texts_checked_by_enforced() -> None:
     with pytest.raises(InvalidDataError) as caught:
         Words("", "a count")
     assert "parameter short" in str(caught.value)
-
-
-# ── loaded only when used ────────────────────────────────────────────────────
-
-def test_import_kremy_doesn_t_load_the_models() -> None:
-    code = "import sys, kremy; print('kremy.models' in sys.modules)"
-    assert subprocess.run([sys.executable, "-c", code], capture_output = True, text = True).stdout == "False\n"

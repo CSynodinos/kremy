@@ -11,7 +11,6 @@ from kremy._scan import UsageProblem, looks_like_flag
 from kremy.testing import Result, Runner
 from .apps import SECRET_MARK
 import re
-import shlex
 import sys
 
 

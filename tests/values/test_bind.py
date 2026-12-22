@@ -18,6 +18,7 @@ from enforced.data_types import Port, SecretStr
 from kremy._values.bind import BoundCall, ValueProblem, ValueProblems, bind_parameters
 from kremy._scan import scan_commandspec
 from kremy._spec import CommandSpec, KremyDefinitionError, build_function_spec, build_method_spec
+from helpers import refusal
 
 
 def bind(fn: Callable[..., object], argv: list[str]) -> BoundCall:
@@ -363,9 +364,7 @@ def test_the_reason_is_kept_whole() -> None:
 def test_bad_default_is_a_definition_error() -> None:
     def command(*, n: int = "many") -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        bind(command, [])
-    assert str(caught.value) == (
+    assert refusal(lambda: bind(command, [])) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -423,7 +422,7 @@ def test_a_failing_secret_is_never_echoed() -> None:
     assert all("hunter2" not in repr(problem) for problem in caught.value.problems)
 
 
-# ── what the review found untested (2026-11-28) ───────────────────────────────────────────────
+# ── what is bound, case by case ──────────────────────────────────────────────────────────────
 
 def test_wrapped_function_binds_through_the_wrapper() -> None:
     import functools
@@ -461,9 +460,7 @@ def test_unannotated_variadic_is_text() -> None:
 def test_bad_default_of_a_positional() -> None:
     def command(n: int = "many", /) -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        bind(command, [])
-    assert str(caught.value) == (
+    assert refusal(lambda: bind(command, [])) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -473,9 +470,7 @@ def test_bad_default_of_a_method_names_its_class() -> None:
         def show(self, *, port: int = "http") -> None: ...  # type: ignore[assignment]
 
     spec = build_method_spec(Status.show, path = ("status", "show"))
-    with pytest.raises(KremyDefinitionError) as caught:
-        bind_parameters(spec, scan_commandspec(spec, []))
-    assert str(caught.value) == (
+    assert refusal(lambda: bind_parameters(spec, scan_commandspec(spec, []))) == (
         "Status.show: the default of port doesn't fit its annotation: expected type: 'int', got type 'str'. Fix "
         "the default"
         )
@@ -521,7 +516,7 @@ def test_a_required_bool_positional_in_eight_spellings() -> None:
     assert problems(deploy, ["maybe"]) == [("<force>", None, "type", "maybe", "bool")]
 
 
-# ── a plain bool with a default is a switch: what comes after it is passed by name (2026-11-29) ─
+# ── a plain bool with a default is a switch: what comes after it is passed by name ──────────────
 
 def test_a_positional_after_a_plain_switch_is_passed_by_name() -> None:
     def deploy(tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
@@ -558,7 +553,7 @@ def test_a_plain_switch_first_is_not_taken_for_self() -> None:
     assert command(*bound.args, **bound.kwargs) == (True, 5)
 
 
-def test_a_plain_switch_in_a_method() -> None:
+def test_a_plain_switch_of_a_method_is_bound_by_name() -> None:
     class Deploy:
         def run(self, tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
             return (tag, dry_run, replicas)
@@ -577,7 +572,7 @@ def test_several_positionals_after_plain_switches() -> None:
     assert command(*bound.args, **bound.kwargs) == ("x", False, 2, True, "y")
 
 
-# ── a plain positional is typed by place or by name (2026-11-29) ──────────────────────────────
+# ── a plain positional is typed by place or by name ───────────────────────────────────────────
 
 def test_positionals_typed_by_name_are_given_by_place_when_they_can_be() -> None:
     def greet(name: str, times: int = 1) -> tuple[str, int]:

@@ -30,6 +30,7 @@ from kremy._run.program import (
     program_file_name,
     )
 from kremy._spec import KremyDefinitionError
+from helpers import fresh_python, refusal
 
 
 def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
@@ -40,9 +41,7 @@ def greet(name: str, times: int = 1, /, *, loud: bool = False) -> str:
 # ── building ──────────────────────────────────────────────────────────────────────────────────
 
 def test_what_isnt_a_function_is_refused() -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(print)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(print)) == (
         "Main takes a function written with def or async def, got the builtin print: write a def that calls it"
         )
 
@@ -51,9 +50,7 @@ def test_a_bad_default_is_found_when_main_builds() -> None:
     #* Before anything runs: not when a user first runs the command.
     def command(*, n: int = "many") -> None: ...  # type: ignore[assignment]
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(command)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(command)) == (
         "command: the default of n doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -187,7 +184,7 @@ def test_the_apps_exception_is_its_traceback(
 
 def test_an_invalid_data_error_from_the_app_is_not_a_usage_error() -> None:
     #* The check never calls the command: an InvalidDataError from inside it is the app's own.
-    from enforced import InvalidDataError, validate
+    from enforced import validate
 
     @validate
     def strict(x: int) -> int:
@@ -276,7 +273,7 @@ def test_a_list_given_is_not_sys_argv(monkeypatch: pytest.MonkeyPatch, capsys: p
         ],
     )
 def test_program_name(argv0: str, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    #* never the interpreter's full path (2026-11-29)
+    #* never the interpreter's full path
     monkeypatch.setattr(sys, "argv", [argv0])
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "executable", "/venv/bin/python")
@@ -415,7 +412,7 @@ def test_help_for_a_variadic_and_no_flags(monkeypatch: pytest.MonkeyPatch, capsy
     assert capsys.readouterr().out == "usage: mycli [<services: text>...]\n\nArguments\n  <services>...  text\n"
 
 
-def test_help_never_runs_the_command(capsys: pytest.CaptureFixture[str]) -> None:
+def test_help_never_runs_the_command() -> None:
     calls: list[object] = []
 
     def command(name: str, /) -> None:
@@ -473,11 +470,10 @@ def test_run_prints_a_refusal_without_a_traceback(
 
 def test_main_called_directly_raises_with_the_public_name(tmp_path: Path) -> None:
     #* Main(...) raises as Python raises: the traceback names the class by kremy's public path, not kremy._spec.
-    import subprocess
 
     script = tmp_path / "app.py"
     script.write_text("from kremy import Main\n\ndef main_app(cache: bool = True): ...\n\nMain(main_app)\n")
-    done = subprocess.run([sys.executable, str(script)], capture_output = True, text = True)
+    done = fresh_python(str(script))
     assert done.returncode == 1
     assert done.stderr.splitlines()[-1] == (
         "kremy.KremyDefinitionError: main_app: cache is a switch, and a switch's default must be False (typing it "
@@ -505,7 +501,7 @@ def test_a_required_bool_positional_end_to_end(capsys: pytest.CaptureFixture[str
     assert cli(["v1"]) == EXIT_USAGE
 
 
-# ── a plain bool with a default is a switch, end to end (2026-11-29) ──────────────────────────
+# ── a plain bool with a default is a switch, end to end ───────────────────────────────────────
 
 def test_a_plain_switch_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     def main_app(x: str, switch: bool = False, times: int = 1) -> str:

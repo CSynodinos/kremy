@@ -2,10 +2,14 @@
 `Main(..., version = ...)`: `--version` typed alone, anywhere before `--`, prints the version and gives 0, as `--help`
 does; for a function app and a class app alike.
 """
+from functools import partial
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
+import importlib.metadata as metadata
 import json
 import sys
+import types
 
 import pytest
 from enforced import InvalidDataError
@@ -15,6 +19,7 @@ from kremy._help import build_help_display
 from kremy._spec import AppSpec
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome, refusal
 
 
 def greet(name: str, /, *, loud: bool = False) -> str:
@@ -34,14 +39,7 @@ class Deploy(CommandGroup[App]):
         return tag
 
 
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["mycli"])
-
-
-def run(cli: Main, argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(cli, program = "mycli").invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+run = partial(outcome, program = "mycli")
 
 
 @pytest.mark.parametrize("argv", [
@@ -70,7 +68,12 @@ def test_after_dashes_it_is_a_positional() -> None:
 def test_it_takes_no_value() -> None:
     code, out, err = run(Main(greet, version = "1.4.0"), ["Ana", "--version=1"])
     assert (code, out) == (2, "")
-    assert err.splitlines()[:2] == ["error: --version takes no value", "write: mycli Ana --version"]
+    assert err.splitlines() == [
+        "error: --version takes no value",
+        "write: mycli Ana --version",
+        "usage: mycli <name: text> [--loud]",
+        "see: mycli --help",
+        ]
 
 
 def test_without_a_version_it_is_the_app_s_to_use() -> None:
@@ -79,18 +82,20 @@ def test_without_a_version_it_is_the_app_s_to_use() -> None:
 
     assert run(Main(show), ["--version", "3"]) == (0, "version 3\n", "")
     code, _, err = run(Main(greet), ["Ana", "--version"])
-    assert (code, err.splitlines()[0]) == (2, "error: --version is not a flag of mycli")
+    assert (code, err.splitlines()) == (2, [
+        "error: --version is not a flag of mycli",
+        "usage: mycli <name: text> [--loud]",
+        "see: mycli --help",
+        ])
 
 
-def test_from_the_installed_distribution(capsys: pytest.CaptureFixture[str]) -> None:
-    from importlib.metadata import version
-
+def test_from_the_installed_distribution() -> None:
     assert run(Main(greet, version = from_distribution("enforced")), ["--version"]) == (
         0, f"mycli {version('enforced')}\n", "",
         )
 
 
-def test_a_distribution_that_isn_t_installed(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_distribution_that_isn_t_installed() -> None:
     code, out, err = run(Main(greet, version = from_distribution("no-such-dist-xyz")), ["--version"])
     assert (code, out) == (1, "")
     assert err.splitlines()[0] == (
@@ -120,23 +125,17 @@ def _in_module(module: str) -> Any:
 
 @pytest.mark.parametrize("module", ["enforced", "enforced._validator._wrapping"])    # anywhere in the package
 def test_no_name_reads_the_distribution_that_holds_the_app(module: str) -> None:
-    from importlib.metadata import version
-
     cli = Main(_in_module(module), version = from_distribution())
     assert run(cli, ["--version"]) == (0, f"mycli {version('enforced')}\n", "")
 
 
 def test_no_name_for_a_class_app_reads_its_class_s_package() -> None:
-    from importlib.metadata import version
-
     app = app_with(App, [Deploy])
     app.__module__ = "enforced.cli"
     assert run(Main(app, version = from_distribution()), ["--version"]) == (0, f"mycli {version('enforced')}\n", "")
 
 
 def test_a_package_listed_twice_by_one_distribution_is_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    import importlib.metadata as metadata
-
     #* An editable install lists its package once per file that names it.
     monkeypatch.setattr(metadata, "packages_distributions", lambda: {"shop": ["shop-cli", "shop-cli"]})
     monkeypatch.setattr(metadata, "version", lambda name: {"shop-cli": "2.1.0"}[name])
@@ -164,7 +163,6 @@ class _Dist:
 
 def _installed(monkeypatch: pytest.MonkeyPatch, dists: list[_Dist], by_package: dict[str, list[str]]) -> None:
     """The environment as `importlib.metadata` reads it: these distributions, and the top-level map."""
-    import importlib.metadata as metadata
 
     monkeypatch.setattr(metadata, "distributions", lambda: iter(dists))
     monkeypatch.setattr(metadata, "packages_distributions", lambda: by_package)
@@ -173,7 +171,6 @@ def _installed(monkeypatch: pytest.MonkeyPatch, dists: list[_Dist], by_package: 
 
 def _module(monkeypatch: pytest.MonkeyPatch, name: str, file: Path) -> None:
     """A module of that name, loaded from that file."""
-    import types
 
     loaded = types.ModuleType(name)
     loaded.__file__ = str(file)
@@ -202,15 +199,13 @@ def test_a_namespace_package_is_found_by_the_file_its_distribution_installed(
     assert run(Main(_in_module("acme.shop.cli"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")
 
 
-def test_an_app_run_with_python_m_is_found_by_its_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_app_run_with_python_m_is_found_by_its_package(monkeypatch: pytest.MonkeyPatch) -> None:
     import importlib.machinery
-    import types
 
     main = types.ModuleType("__main__")
     main.__spec__ = importlib.machinery.ModuleSpec("shop.__main__", None)
     monkeypatch.setitem(sys.modules, "__main__", main)
     _installed(monkeypatch, [], {"shop": ["shop-cli", "shop-cli"]})              # an editable install lists one twice
-    import importlib.metadata as metadata
     monkeypatch.setattr(metadata, "version", lambda name: {"shop-cli": "2.1.0"}[name])
     assert run(Main(_in_module("__main__"), version = from_distribution()), ["--version"]) == (0, "mycli 2.1.0\n", "")
 
@@ -237,8 +232,6 @@ def test_an_app_run_with_python_m_is_found_by_its_package(tmp_path: Path, monkey
         ),
     ])
 def test_no_name_refused(monkeypatch: pytest.MonkeyPatch, module: str, by_package: dict[str, list[str]], message: str) -> None:
-    import types
-
     monkeypatch.setitem(sys.modules, "__main__", types.ModuleType("__main__"))      # a script: no spec
     _installed(monkeypatch, [], by_package)
     code, out, err = run(Main(_in_module(module), version = from_distribution()), ["--version"])
@@ -247,8 +240,6 @@ def test_no_name_refused(monkeypatch: pytest.MonkeyPatch, module: str, by_packag
 
 
 def test_a_broken_environment_is_a_refusal_never_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
-    import importlib.metadata as metadata
-
     def broken() -> object:
         raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
 
@@ -264,8 +255,6 @@ def test_a_broken_environment_is_a_refusal_never_a_traceback(monkeypatch: pytest
 
 
 def test_an_inferred_distribution_not_installed_quotes_what_was_written(monkeypatch: pytest.MonkeyPatch) -> None:
-    import importlib.metadata as metadata
-
     _installed(monkeypatch, [], {"shop": ["shop-cli"]})
 
     def missing(name: str) -> str:
@@ -280,7 +269,7 @@ def test_an_inferred_distribution_not_installed_quotes_what_was_written(monkeypa
         )
 
 
-def test_a_run_never_reads_the_distribution(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_run_never_reads_the_distribution() -> None:
     #* Read only when --version is typed: an app with no such distribution still runs.
     assert run(Main(greet, version = from_distribution("no-such-dist-xyz")), ["Ana"]) == (0, "Hello Ana\n", "")
 
@@ -295,9 +284,7 @@ def test_a_run_never_reads_the_distribution(capsys: pytest.CaptureFixture[str]) 
           "installed package; got the class int"),
     ])
 def test_a_version_refused(version: object, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(greet, version = version)                              # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: Main(greet, version = version)) == message  # type: ignore[arg-type]
 
 
 def test_a_flag_typed_version_is_refused_when_the_app_has_one() -> None:
@@ -383,6 +370,5 @@ def test_a_file_under_a_venv_s_site_packages_never_belongs_to_the_project_around
     site = tmp_path / ".venv" / "lib" / "python3.14" / "site-packages"
     _module(monkeypatch, "billing.cli", site / "billing" / "cli.py")
     _installed(monkeypatch, [_Dist("shop-cli", root = site, editable = tmp_path), _Dist("billing", root = site)], {"billing": ["billing"]})
-    import importlib.metadata as metadata
     monkeypatch.setattr(metadata, "version", lambda name: {"shop-cli": "9.9.9", "billing": "3.0.0"}[name])
     assert run(Main(_in_module("billing.cli"), version = from_distribution()), ["--version"]) == (0, "mycli 3.0.0\n", "")

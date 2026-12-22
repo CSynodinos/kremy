@@ -13,6 +13,7 @@ from enforced.data_types import SecretStr
 from kremy import Main
 from kremy.testing import Runner, plain_text
 from cases.help_cases import display
+from helpers import fresh_python
 
 
 def deploy(
@@ -221,11 +222,10 @@ def test_an_example_s_python_is_coloured() -> None:
 
 
 def test_an_example_s_text_is_unchanged_by_its_colour() -> None:
-    import re
 
     plain = display(doctested).render(width = 80, colour = False)
     coloured = display(doctested).render(width = 80, colour = True)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == f"\N{ONION} {plain}"        # the onion: a terminal's only
+    assert plain_text(coloured) == f"\N{ONION} {plain}"        # the onion: a terminal's only
     assert plain.endswith(
         "Example\n  >>> doctested(42, flag=True)\n  'done'\n  >>> for i in range(2):\n  ...     print(i)\n  0\n  ...\n"
         "  >>>x\n  mycli run --dry-run\n"
@@ -233,8 +233,6 @@ def test_an_example_s_text_is_unchanged_by_its_colour() -> None:
 
 
 def test_no_colour_never_loads_pygments() -> None:
-    import subprocess
-    import sys
 
     #* Not through this module: pytest itself loads pygments.
     code = (
@@ -247,7 +245,7 @@ def test_no_colour_never_loads_pygments() -> None:
         "plain = help.render(width = 80, colour = False)\n"
         "print('>>> f()' in plain, 'pygments' in sys.modules)\n"
         )
-    done = subprocess.run([sys.executable, "-c", code], capture_output = True, text = True, timeout = 60)
+    done = fresh_python("-c", code)
     assert (done.returncode, done.stdout) == (0, "True False\n"), done.stderr
 
 
@@ -278,10 +276,9 @@ Say hello.
 
 
 def test_on_a_terminal_the_tables_are_boxed() -> None:
-    import re
 
     coloured = display(_boxed_tool).render(width = 56, colour = True)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == _BOXED
+    assert plain_text(coloured) == _BOXED
 
 
 def test_anywhere_else_no_box() -> None:
@@ -293,12 +290,11 @@ def test_anywhere_else_no_box() -> None:
 
 def test_colour_none_boxes_when_stdout_counts_as_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     #* FORCE_COLOR makes rich take stdout for a terminal: the boxes come with the colour
-    import re
 
     monkeypatch.setenv("FORCE_COLOR", "1")
     monkeypatch.setenv("COLUMNS", "56")
     monkeypatch.delenv("NO_COLOR", raising = False)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", display(_boxed_tool).render()) == _BOXED
+    assert plain_text(display(_boxed_tool).render()) == _BOXED
 
 
 def test_the_boxes_and_their_titles_are_bold() -> None:

@@ -3,7 +3,6 @@
 Python ever shown; `KREMY_DEBUG` and the environment variables kremy reads.
 """
 from collections.abc import Callable
-import re
 import sys
 
 import pytest
@@ -68,7 +67,7 @@ def test_a_fix_line_is_never_wrapped() -> None:
 
 def test_rendered_boxed_on_a_terminal() -> None:
     coloured = display_of(greet, ["Ana", "--lod"]).render(width = 70, colour = True)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == (
+    assert plain_text(coloured) == (
         "╭─ Error ────────────────────────────────────────────────────────────╮\n"
         "│ --lod is not a flag of app.py                                      │\n"
         "│ write: python3 app.py Ana --loud                                   │\n"
@@ -81,7 +80,7 @@ def test_rendered_boxed_on_a_terminal() -> None:
 def test_a_fix_line_wider_than_the_box_goes_under_it_whole() -> None:
     #* inside, rich would wrap it; under the box the terminal does, and a copy keeps it one line
     coloured = display_of(greet, ["Ana", "--regoin=eu-west-1-long"]).render(width = 40, colour = True)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == (
+    assert plain_text(coloured) == (
         "╭─ Error ──────────────────────────────╮\n"
         "│ --regoin is not a flag of app.py     │\n"
         "╰──────────────────────────────────────╯\n"
@@ -96,9 +95,12 @@ def test_through_main_on_stderr_with_exit_2(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(sys, "platform", "linux")
     result = Runner(Main(greet), program = "app.py").invoke(["Ana", "--lod"], width = 200)
     assert (result.exit_code, result.stdout) == (2, "")
-    assert result.stderr.splitlines()[:2] == [
+    assert result.stderr.splitlines() == [
         "error: --lod is not a flag of app.py",
         "write: python3 app.py Ana --loud",
+        "usage: python3 app.py <name: text> [<times: int>] [--loud] [--region <eu|us>] [--dry-run] [-n <int>] "
+        "[--from <text>]",
+        "see: python3 app.py --help",
         ]
 
 
@@ -143,12 +145,12 @@ def test_no_value_error_shows_anything_python() -> None:
     [("1", True), ("true", True), ("True", True), ("yes", True), ("0", False), ("false", False), ("no", False),
      ("", False), ("  ", False)],
     )
-def test_env_flag_reads_enforced_s_spellings(value: str, on: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_is_env_on_reads_enforced_s_spellings(value: str, on: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KREMY_DEBUG", value)
     assert is_env_on(KremyEnv.DEBUG) is on
 
 
-def test_env_flag_unset_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_is_env_on_is_off_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KREMY_DEBUG", raising = False)
     assert is_env_on(KremyEnv.DEBUG) is False
 
@@ -186,7 +188,12 @@ def test_the_words_a_fix_corrects_are_bold_on_a_terminal() -> None:
     assert "│ write: app report --help " in plain_text(drawn)
     drawn = runner.invoke("report write --lod", terminal = True).stderr
     assert "\x1b[1;36m--loud\x1b[0m" in drawn and "\x1b[1m--loud" not in drawn.replace("\x1b[1;36m", "")
-    assert runner.invoke("reprt --help").stderr.splitlines()[1] == "write: app report --help"   # a pipe: plain
+    assert runner.invoke("reprt --help").stderr == (                                    # a pipe: plain
+        'error: "reprt" is not a command of app\n'
+        "write: app report --help\n"
+        "usage: app <command>\n"
+        "see: app --help\n"
+        )
 
 
 @pytest.mark.parametrize(("typed", "fix", "changed"), [

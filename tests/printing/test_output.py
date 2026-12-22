@@ -17,16 +17,14 @@ import sys
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main
+from kremy import BaseApp, CommandGroup, Main
 from kremy._printing.returns import check_return_annotation
 from kremy._printing.result_lines import printed_lines
-from cases.app_cases import app_with
+from cases.app_cases import app_with, refused
+from helpers import refusal
 
 
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app.py"])
-    monkeypatch.delenv("KREMY_DEBUG", raising = False)
+pytestmark = pytest.mark.usefixtures("app_py")
 
 
 class Pages:
@@ -145,12 +143,6 @@ def test_a_result_that_can_t_be_printed_is_refused_when_returned(
     assert code == 1
     assert err.splitlines()[0] == f"KremyDefinitionError: {message}"
     assert err.splitlines()[1].startswith("  at tests/printing/test_output.py:")
-
-
-def refused(app: Callable[..., object] | type) -> str:
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(app)
-    return str(caught.value)
 
 
 def test_a_return_annotation_that_can_t_be_printed_is_refused_when_main_builds() -> None:
@@ -281,7 +273,10 @@ def test_a_union_is_refused_only_when_none_of_it_can_be_printed(capsys: pytest.C
         "counts returns dict[str, int] | None, which can't be printed: its text would be its repr. Return a str (or "
         "something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )
-    assert refused(both).startswith("both returns dict[str, int] | ")
+    assert refused(both) == (
+        "both returns dict[str, int] | test_output.Report, which can't be printed: its text would be its repr. Return "
+        "a str (or something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
+        )
 
 
 def test_a_class_app_s_command_is_checked_too() -> None:
@@ -294,7 +289,10 @@ def test_a_class_app_s_command_is_checked_too() -> None:
     class Shelf(CommandGroup[Fine]):
         def shelved(self) -> list[str]: ...
 
-    assert refused(App).startswith("App.counts returns dict[str, int], which can't be printed")
+    assert refused(App) == (
+        "App.counts returns dict[str, int], which can't be printed: its text would be its repr. Return a str (or "
+        "something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
+        )
     Main(app_with(Fine, [Shelf]))
 
 
@@ -342,9 +340,7 @@ def test_a_union_that_may_be_printed_is_left_to_what_is_returned(annotation: obj
 def test_a_tuple_with_a_collection_after_its_first_item_is_refused() -> None:
     def command() -> tuple[str, list[int]]: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        check_return_annotation(command)
-    assert str(caught.value) == (
+    assert refusal(lambda: check_return_annotation(command)) == (
         "command returns tuple[str, list[int]]: each item is printed on a line of its own, and an item that is itself a "
         "collection is no line. Format each item as a str, or return JsonOut(item) for each to print it as JSON"
         )

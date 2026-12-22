@@ -4,16 +4,17 @@ after it, and what would clash with them is refused when the app is built.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from functools import partial
 from typing import Annotated
 import sys
 
 import pytest
 
-from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag
 from kremy import echo, verbosity_level
 from kremy._main_flags.verbosity import restore_verbosity, set_verbosity
 from kremy.testing import Runner
-from cases.app_cases import app_with
+from cases.app_cases import app_with, refused
 
 
 def greet(name: str = "world", *, loud: Annotated[bool, flag(short = "l")] = False) -> str:
@@ -93,7 +94,11 @@ def test_a_run_gives_back_the_level_it_found() -> None:
 def test_without_verbosity_the_flags_are_not_kremy_s() -> None:
     result = Runner(Main(greet), program = "app").invoke("-v")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[0] == "error: -v is not a flag of app"
+    assert result.stderr.splitlines() == [
+        "error: -v is not a flag of app",
+        "usage: app [<name: text>] [--loud]",
+        "see: app --help",
+        ]
 
 
 def test_the_help_lists_the_flag_when_verbosity_is_on_only() -> None:
@@ -113,16 +118,16 @@ def test_a_command_is_never_given_the_flag() -> None:
 def test_a_counted_flag_typed_twice_is_refused() -> None:
     result = function_app.invoke("-v -v")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[0] == "error: -v is typed twice: type it once, as -vv to count two"
+    assert result.stderr.splitlines() == [
+        "error: -v is typed twice: type it once, as -vv to count two",
+        "usage: app [<name: text>] [--loud] [--verbose]",
+        "see: app --help",
+        ]
 
 
 # ── what clashes ──────────────────────────────────────────────────────────────────────────────
 
-def _refused(app: object, groups: list[object] | None = None) -> str:
-    with pytest.raises(KremyDefinitionError) as caught:
-        made = app_with(app, groups) if isinstance(app, type) and groups is not None else app
-        Main(made, verbosity = True)  # type: ignore[arg-type]
-    return str(caught.value)
+_refused = partial(refused, verbosity = True)
 
 
 def test_a_flag_named_verbose_is_refused() -> None:

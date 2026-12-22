@@ -9,13 +9,13 @@ import os
 import shutil
 import types
 import subprocess
-import sys
 
 import pytest
 from enforced import InvalidDataError
 
 from kremy import AppParent, BaseApp, CommandGroup, KremyDefinitionError, flag
 from kremy._classes import FLAG_DOC, attach, class_name_keyword, declared_generic
+from helpers import refusal
 
 
 class App(BaseApp):
@@ -116,9 +116,7 @@ def test_a_command_method_is_checked_when_python_calls_it() -> None:
         ),
     ])
 def test_a_class_keyword_kremy_doesnt_take_is_refused(base: type, keyword: str, message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        types.new_class("X", (base,), {keyword: True})
-    assert str(caught.value) == message
+    assert refusal(lambda: types.new_class("X", (base,), {keyword: True})) == message
 
 
 def test_the_name_keyword_is_the_class_own() -> None:

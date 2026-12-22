@@ -10,6 +10,7 @@ from kremy._app import build_app_spec
 from kremy._help import build_help_display
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome
 
 NOTE = "(hidden) marks what the help leaves out without --help-all."
 
@@ -197,8 +198,7 @@ def test_a_command_with_nothing_hidden_anywhere_has_no_note() -> None:
         def go(self) -> str:
             return ""
 
-    result = Runner(Main(Open), program = "app").invoke("go --help-all")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "\n".join([
+    assert outcome(Open, "go --help-all") == (0, "\n".join([
         "usage: app go [--verbose]",
         "",
         "Global flags",
@@ -213,8 +213,7 @@ def test_a_function_app_s_help_all_lists_its_hidden_flag() -> None:
         """Say hello."""
         return name
 
-    result = Runner(Main(greet), program = "app").invoke("--help-all")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "\n".join([
+    assert outcome(greet, "--help-all") == (0, "\n".join([
         "usage: app <name: text> [--loud]",
         "",
         "Say hello.",
@@ -234,15 +233,22 @@ def test_a_function_app_s_help_all_lists_its_hidden_flag() -> None:
 def test_help_all_takes_no_value() -> None:
     result = cli.invoke("--help-all=x")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert result.stderr.splitlines()[0] == "error: --help-all takes no value"
+    assert result.stderr.splitlines() == [
+        "error: --help-all takes no value",
+        "error: app needs a command: status, plain, deploy",
+        "write: app --help-all <status|plain|deploy>",
+        "usage: app <command> [--verbose]",
+        "see: app --help",
+        ]
 
 
 def test_errors_and_suggestions_list_no_hidden_thing_after_help_all_either() -> None:
     result = cli.invoke("scret")
-    assert (result.exit_code, result.stderr.splitlines()[:2]) == (
-        2,
-        ['error: "scret" is not a command of app', "usage: app <command> [--verbose]"],
-        )
+    assert (result.exit_code, result.stderr.splitlines()) == (2, [
+        'error: "scret" is not a command of app',
+        "usage: app <command> [--verbose]",
+        "see: app --help",
+        ])
 
 
 def test_a_hidden_row_is_dim_and_slanted_with_colour_and_marked_without_it() -> None:

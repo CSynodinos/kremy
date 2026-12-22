@@ -94,6 +94,23 @@ def _the_program_s_name(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
+def app_py(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app started as a script: `python3 app.py`."""
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+
+
+@pytest.fixture
+def posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """
+    The messages as on Linux and macOS (`python3 app.py`, shlex's quoting): Windows' forms are tested by name. Not for a
+    test with `tmp_path`: pytest reads `sys.platform` to make its folders, and would call `os.getuid` on Windows.
+    """
+    if "tmp_path" in request.fixturenames:
+        return
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
+@pytest.fixture
 def soak_rounds(request: pytest.FixtureRequest) -> int:
     """How many rounds a soak test runs (`--soak`)."""
     return int(str(request.config.getoption("--soak")))

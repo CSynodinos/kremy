@@ -7,6 +7,7 @@ import pytest
 
 from kremy import AppParent, BaseApp, CommandGroup, Main, flag
 from kremy.testing import Runner
+from helpers import outcome
 
 
 ShopGroup = CommandGroup["Shop", AppParent]               # the app named as text: it lists these groups below
@@ -70,23 +71,18 @@ class Shop(BaseApp, groups = [Deploy, Billing, Sub]):
 shop = Runner(Main(Shop, depth = 4), program = "shop")
 
 
-def _out(argv: str) -> tuple[int, str, str]:
-    result = shop.invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
-
-
 @pytest.mark.parametrize(("argv", "printed"), [
     ("deploy plan", "ana\n"),
     ("deploy canary start --region us --user bo", "us bo\n"),
     ("deploy canary promote run --region us --percent 20", "us 20 ana, root is True\n"),
     ])
 def test_find_gives_the_group_above_by_its_class_however_far(argv: str, printed: str) -> None:
-    assert _out(argv) == (0, printed, "")
+    assert outcome(shop, argv) == (0, printed, "")
 
 
 def test_asking_for_its_own_class_warns_and_gives_the_object_itself() -> None:
     with pytest.warns(UserWarning) as warned:
-        code, out, _ = _out("deploy canary again")
+        code, out, _ = outcome(shop, "deploy canary again")
     assert code == 0 and out.startswith("Canary(")           # the object itself, printed
     assert [str(each.message) for each in warned] == [
         "Canary asked for a Canary above it, and that is itself: self.kremy.find(Canary) returns it. Remove the call, "
@@ -96,7 +92,7 @@ def test_asking_for_its_own_class_warns_and_gives_the_object_itself() -> None:
 
 def test_the_app_asking_for_its_own_class_is_itself_too() -> None:
     with pytest.warns(UserWarning) as warned:
-        assert _out("status") == (0, "user ana\n", "")
+        assert outcome(shop, "status") == (0, "user ana\n", "")
     assert [str(each.message) for each in warned] == [
         "Shop asked for a Shop above it, and that is itself: self.kremy.find(Shop) returns it. Remove the call, or "
         "ask for the group above Shop"
@@ -123,7 +119,7 @@ def test_the_app_asking_for_its_own_class_is_itself_too() -> None:
         ),
     ])
 def test_a_class_that_is_not_above_is_refused_with_what_is(argv: str, message: str, place: str) -> None:
-    code, out, err = _out(argv)
+    code, out, err = outcome(shop, argv)
     first, second = err.splitlines()
     assert (code, out) == (1, "")
     assert first == f"KremyDefinitionError: {message}"

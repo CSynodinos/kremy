@@ -2,8 +2,13 @@
 `kremy._spec.annotation_kinds`, `names` and `docstrings`: what an annotation is to a command line (a switch, a list, a
 dict, a value), how a name is typed, a docstring's `Args:` section.
 """
+from datetime import date, timedelta
+from decimal import Decimal
 from enum import Enum
+from fractions import Fraction
+from pathlib import Path
 from typing import Annotated, Literal, Optional
+from uuid import UUID
 
 import pytest
 
@@ -61,7 +66,7 @@ def test_flag_kind(annotation: object, kind: str) -> None:
     [
         ("", {}),
         ("Just a summary.", {}),
-        #* the other names of the section (2026-11-29): the help leaves out what is read here
+        #* the other names of the section: the help leaves out what is read here
         ("Run it.\n\nArguments:\n    tag: The tag.", {"tag": "The tag."}),
         ("Parameters:\n    n (int): How many.", {"n": "How many."}),
         ("Params:\n    n (int): How many.", {}),
@@ -154,7 +159,7 @@ def test_list_of_bool_is_a_list_flag() -> None:
         (tuple, "list"),
         (tuple[str, ...] | None, "list"),
         (Annotated[set[int], "a note"], "list"),
-        ],                                          # dict[str, int]: refused, no text makes one
+        ],
     )
 def test_list_kinds(annotation: object, kind: str) -> None:
     def command(*, flag = None) -> None: ...
@@ -198,7 +203,6 @@ def test_a_type_alias_reads_as_what_it_names() -> None:
 
 def test_the_standard_library_s_kinds_are_told_by_their_names() -> None:
     #* By the names along the class's MRO, the module's top package: nothing imported, a subclass found too.
-    from decimal import Decimal
     from pathlib import PosixPath
     from kremy._spec import is_one_of
 
@@ -214,7 +218,6 @@ def test_the_standard_library_s_kinds_are_told_by_their_names() -> None:
 def test_a_kind_is_found_when_its_module_left_sys_modules(monkeypatch: pytest.MonkeyPatch) -> None:
     #* A harness that clears sys.modules between tests: the class is still told by its names.
     import sys
-    from decimal import Decimal
     from kremy import Main
     from kremy.testing import Runner
 
@@ -227,10 +230,7 @@ def test_a_kind_is_found_when_its_module_left_sys_modules(monkeypatch: pytest.Mo
 
 def test_the_kinds_read_from_text_are_enforced_s() -> None:
     from datetime import date, datetime, time, timedelta
-    from decimal import Decimal
-    from fractions import Fraction
     from pathlib import Path, PurePath
-    from uuid import UUID
     from kremy._spec.annotation_kinds import reads_from_text
     kinds = (str, int, float, complex, bytes, Decimal, Fraction, UUID, PurePath, Path, date, datetime, time, timedelta)
     assert all(reads_from_text(kind) for kind in kinds)
@@ -238,11 +238,6 @@ def test_the_kinds_read_from_text_are_enforced_s() -> None:
 
 
 def test_a_command_with_stdlib_kinds_reads_them_from_text() -> None:
-    from datetime import date, timedelta
-    from decimal import Decimal
-    from fractions import Fraction
-    from pathlib import Path
-    from uuid import UUID
     from kremy._spec.annotation_kinds import unreadable_type
 
     class Day(date):

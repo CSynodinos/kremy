@@ -10,6 +10,7 @@ from enforced import InvalidDataError
 
 from kremy import Main, echo
 from kremy.testing import Runner
+from helpers import outcome
 
 
 def tell() -> None:
@@ -31,13 +32,11 @@ without = Runner(Main(tell), program = "app")
     ("-vvv", "one\ntwo\nthree\n"),
     ])
 def test_a_verbose_message_shows_at_its_level_and_above_on_stderr(argv: str, err: str) -> None:
-    result = with_verbosity.invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", err)
+    assert outcome(with_verbosity, argv) == (0, "always\n", err)
 
 
 def test_without_verbosity_only_level_0_prints() -> None:
-    result = without.invoke("")
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "always\n", "")
+    assert outcome(without, "") == (0, "always\n", "")
 
 
 def test_outside_a_run_only_level_0_prints(capsys: pytest.CaptureFixture[str]) -> None:

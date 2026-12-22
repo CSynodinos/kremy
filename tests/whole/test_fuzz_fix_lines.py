@@ -70,6 +70,21 @@ def _bundled(units: list[list[str]], data: st.DataObject) -> list[list[str]]:
     return [*kept[:at], bundle, *kept[at + 1:]]
 
 
+def _check_the_fix_runs(runner: Runner, wrong: list[str], call: tuple[str, dict[str, object]]) -> None:
+    """A mistyped line is refused with one fix, which, run, makes the call that was meant."""
+    #* No Windows shell can type a line separator in a word (nor kremy's own marker, U+E000, which it escapes as one):
+    #* its fix shows it as a placeholder, to be replaced by hand.
+    escaped = [char for char in "".join(wrong) if unicodedata.category(char) in ("Zl", "Zp") or char == "\ue000"]
+    assume(sys.platform != "win32" or not escaped)
+    result = runner.invoke(wrong)
+    fixes = [line.removeprefix("write: ") for line in result.stderr.splitlines() if line.startswith("write: ")]
+    assert result.exit_code == 2 and len(fixes) == 1, f"{wrong!r} got no fix:\n{result.stderr}"
+    fixed = split_fix_line(fixes[0])[1:]
+    CALLS.clear()
+    rerun = runner.invoke(fixed)
+    assert (rerun.exit_code, CALLS) == (0, [call]), f"{wrong!r} was fixed as {fixed!r}:\n{rerun.output}"
+
+
 @pytest.mark.fuzz
 @given(
     line = tool_lines(secrets = False),
@@ -83,17 +98,7 @@ def test_a_line_one_mistake_away_is_fixed_to_the_line_meant(
     ) -> None:
     units, expected = line
     wrong = [word for unit in mistake(units, data) for word in unit]
-    #* No Windows shell can type a line separator in a word (nor kremy's own marker, U+E000, which it escapes as one):
-    #* its fix shows it as a placeholder, to be replaced by hand.
-    escaped = [char for char in "".join(wrong) if unicodedata.category(char) in ("Zl", "Zp") or char == "\ue000"]
-    assume(sys.platform != "win32" or not escaped)
-    result = RUNNER.invoke(wrong)
-    fixes = [line.removeprefix("write: ") for line in result.stderr.splitlines() if line.startswith("write: ")]
-    assert result.exit_code == 2 and len(fixes) == 1, f"{wrong!r} got no fix:\n{result.stderr}"
-    fixed = split_fix_line(fixes[0])[1:]
-    CALLS.clear()
-    rerun = RUNNER.invoke(fixed)
-    assert (rerun.exit_code, CALLS) == (0, [("tool", expected)]), f"{wrong!r} was fixed as {fixed!r}:\n{rerun.output}"
+    _check_the_fix_runs(RUNNER, wrong, call = ("tool", expected))
 
 
 def test_a_positional_with_a_flag_s_name_is_no_flag_to_make_a_mistake_in() -> None:
@@ -173,12 +178,4 @@ def test_a_word_in_brackets_mistyped_is_fixed_to_the_line_meant(
     for mistake in mistakes:
         units = mistake(units, data)
     wrong = [word for unit in units for word in unit]
-    escaped = [char for char in "".join(wrong) if unicodedata.category(char) in ("Zl", "Zp") or char == "\ue000"]
-    assume(sys.platform != "win32" or not escaped)
-    result = LISTS_RUNNER.invoke(wrong)
-    fixes = [line.removeprefix("write: ") for line in result.stderr.splitlines() if line.startswith("write: ")]
-    assert result.exit_code == 2 and len(fixes) == 1, f"{wrong!r} got no fix:\n{result.stderr}"
-    fixed = split_fix_line(fixes[0])[1:]
-    CALLS.clear()
-    rerun = LISTS_RUNNER.invoke(fixed)
-    assert (rerun.exit_code, CALLS) == (0, [("lists", expected)]), f"{wrong!r} was fixed as {fixed!r}:\n{rerun.output}"
+    _check_the_fix_runs(LISTS_RUNNER, wrong, call = ("lists", expected))

@@ -1,14 +1,14 @@
 """
-`kremy._app`: the spec `Main` builds of a class app, `Main`'s list resolved in order, the names of each set.
+`kremy._app`: the spec `Main` builds of a class app, its `groups` resolved in order, the names of each set.
 
-Each kind's rules: `app/test_app_members.py`; the parent and every flag unique along a path: `app/test_app_checks.py`.
+Each kind's rules: `app/test_app_members.py`; the root and every flag unique along a path: `app/test_app_checks.py`.
 """
 from typing import Any
+import types
 
 import pytest
-from enforced import InvalidDataError
 
-from kremy import BaseApp, CommandGroup, Main, flag
+from kremy import BaseApp, CommandGroup, Main
 from kremy._app import build_app_spec
 from kremy._spec import REQUIRED, CommandSpec, GroupSpec
 from cases.app_cases import App, Deploy, Status, Clean, refused, app_with
@@ -74,7 +74,7 @@ def test_the_doc_is_the_class_own_never_dataclass_s() -> None:
     assert build_app_spec(app_with(App, [Plain])).children["plain"].doc == ""
 
 
-def test_main_without_a_list() -> None:
+def test_an_app_without_groups() -> None:
     assert list(build_app_spec(App).children) == ["version"]
 
 
@@ -167,8 +167,6 @@ def test_a_name_taken_twice() -> None:
 
 @pytest.mark.parametrize(("given", "shown"), [(Deploy, "the class Deploy"), ("x", "an object of type str"), (3, "an object of type int")])
 def test_groups_that_is_no_list_is_refused(given: Any, shown: str) -> None:
-    import types
-
     def check(self: object) -> None: ...
 
     odd = types.new_class("Odd", (BaseApp,), {"groups": given}, lambda ns: ns.update(check = check))
@@ -187,8 +185,6 @@ def test_an_item_of_the_app_s_groups_is_refused_with_its_place() -> None:
     (True, "an object of type bool"),
     ])
 def test_a_name_that_is_no_text_is_refused(name: object, shown: str) -> None:
-    import types
-
     def run(self: object) -> None: ...
 
     group = types.new_class("G", (CommandGroup[App],), {"name": name}, lambda ns: ns.update(run = run))

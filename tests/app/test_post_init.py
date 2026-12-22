@@ -10,6 +10,7 @@ import pytest
 from kremy import BaseApp, CommandGroup, Fail, Main, UsageError, flag
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner, plugin_runner
+from helpers import outcome
 
 
 made: list[str] = []
@@ -75,8 +76,7 @@ runner = Runner(Main(Shop), program = "shop")
 
 def _run(argv: str) -> tuple[int, str, str]:
     made.clear()
-    result = runner.invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+    return outcome(runner, argv)
 
 
 @pytest.mark.parametrize(("argv", "printed"), [
@@ -149,8 +149,7 @@ class Cache(PluginGroup[Shop]):
 def test_a_plugin_s_runs_too(argv: str, printed: str) -> None:
     runner = plugin_runner(Shop, [Ping, Cache])
     assert runner.disabled_plugins == ()
-    result = runner.invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(runner, argv) == (0, printed, "")
 
 
 built: list[str] = []

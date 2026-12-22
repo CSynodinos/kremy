@@ -16,6 +16,7 @@ from kremy._app import build_app_spec
 from kremy._spec import AppSpec, CommandSpec, Entry, Flag, GroupSpec, build_function_spec
 from kremy.testing import Runner
 from cases.app_cases import app_with
+from helpers import outcome
 
 
 def tool(
@@ -57,8 +58,7 @@ class_app = Runner(Main(app_with(App, [Deploy])), program = "app")
     ("-q", "False True 0\n"),
     ])
 def test_a_function_app_reads_bundled_switches(argv: str, printed: str) -> None:
-    result = function_app.invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(function_app, argv) == (0, printed, "")
 
 
 @pytest.mark.parametrize(("argv", "printed"), [
@@ -68,8 +68,7 @@ def test_a_function_app_reads_bundled_switches(argv: str, printed: str) -> None:
     ("deploy run -ld", "True True False\n"),            # a group's and the app's, in one word
     ])
 def test_a_class_app_reads_them_wherever_its_flags_are(argv: str, printed: str) -> None:
-    result = class_app.invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(class_app, argv) == (0, printed, "")
 
 
 def _first_lines(runner: Runner, argv: str, count: int = 2) -> list[str]:

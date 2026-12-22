@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from hypothesis import example, given, strategies as st
 
-from kremy import BaseApp, CommandGroup, Main, flag
+from kremy import BaseApp, CommandGroup, flag
 from kremy._app import Plugin, build_app_spec
 from kremy._completion.engine import _read_line              # pyright: ignore[reportPrivateUsage]
 from kremy._scan import ScannedCommand, UsageProblem, scan_app, scan_commandspec
@@ -21,6 +21,7 @@ from kremy.plugins import PluginGroup
 from fuzzing.apps import Shop, lists, tool
 from fuzzing.lines import lists_lines, shop_lines, tool_lines
 from fuzzing.strategies import argv_near
+from helpers import app_spec
 
 
 class Release(CommandGroup):
@@ -73,13 +74,7 @@ _WORDS = [
     ]
 
 
-def _shop() -> AppSpec:
-    spec = Main(Shop)._root                              # pyright: ignore[reportPrivateUsage]
-    assert isinstance(spec, AppSpec)
-    return spec
-
-
-SHOP, TOOL, LISTS = _shop(), build_function_spec(tool), build_function_spec(lists)
+SHOP, TOOL, LISTS = app_spec(Shop), build_function_spec(tool), build_function_spec(lists)
 
 
 def check_read_alike(app: AppSpec | CommandSpec, argv: list[str]) -> bool:

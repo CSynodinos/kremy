@@ -1,6 +1,6 @@
 """
-Plugins: loaded through one function, a `CommandGroup` (or a factory of one), checked as `Main`'s
-list is, named by their distribution in every message and in the help. Most tests give the plugins to
+Plugins: loaded through one function, a `CommandGroup` (or a factory of one), checked as the
+app's own groups are, named by their distribution in every message and in the help. Most tests give the plugins to
 `build_app_spec` directly; those further down read them through `entry_points`, patched.
 """
 from importlib.metadata import EntryPoint
@@ -20,6 +20,7 @@ from kremy._spec import GroupSpec
 import kremy._app.plugins as plugins_module
 from kremy._app.plugins import load_plugins
 from cases.app_cases import app_with
+from helpers import outcome, refusal
 
 
 class App(BaseApp):
@@ -302,7 +303,7 @@ def test_an_app_that_names_none_reads_no_entry_point(monkeypatch: pytest.MonkeyP
     assert "version" in build_app_spec(App).children
 
 
-def test_the_plugins_found_are_added_after_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_plugins_found_are_added_after_the_app_s_groups(monkeypatch: pytest.MonkeyPatch) -> None:
     class Named(App, plugins = "mycli"):
         pass
 
@@ -325,9 +326,7 @@ def test_a_plugins_name_refused(given: object) -> None:
 
     app = types.new_class("Odd", (BaseApp,), {"plugins": given}, lambda ns: ns.update(go = lambda self: None))
     shown = f'"{given}"' if isinstance(given, str) else "an object of type int"
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(app)
-    assert str(caught.value) == (
+    assert refusal(lambda: build_app_spec(app)) == (
         f'Odd: plugins = {shown} must name the app, as its plugins name it in their entry points: plugins = "mycli" '
         "reads the group mycli.plugins"
         )
@@ -447,7 +446,7 @@ def test_a_broken_plugin_is_found_by_its_name_as_a_command_is(monkeypatch: pytes
         )
 
 
-def test_the_help_lists_a_broken_plugin_with_broken_in_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_help_lists_a_broken_plugin_as_disabled_in_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
     cli = _app(monkeypatch, plugin(Cache), plugin(Loud, "loud", "mycli_loud"))
     plugins_box = cli.invoke("--help").stdout.split("Plugins\n", 1)[1].split("\n\n", 1)[0]
     assert " ".join(plugins_box.split()) == (
@@ -536,9 +535,7 @@ def test_the_app_s_own_bad_default_refuses_the_app_even_with_only_plugins(monkey
         count: int = flag(default = "x")                # type: ignore[assignment]
 
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: [plugin(Cache)])
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(Odd)
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(Odd)) == (
         "Odd: the default of count doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default"
         )
 
@@ -548,9 +545,7 @@ def test_the_app_s_own_version_flag_refuses_the_app_even_with_only_plugins(monke
         version: bool = False
 
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: [plugin(Cache)])
-    with pytest.raises(KremyDefinitionError) as caught:
-        Main(Versioned, version = "1.0")
-    assert str(caught.value) == (
+    assert refusal(lambda: Main(Versioned, version = "1.0")) == (
         "Versioned: version would be typed --version, which kremy keeps for the app's version "
         "(Main(..., version = ...)). Rename it"
         )
@@ -572,8 +567,7 @@ def _versioned(monkeypatch: pytest.MonkeyPatch, *, app_version: str | None = "9.
     ["cache --version", "cache stats --version", "cache --version stats", "cache stats --size 3 --version"],
     )
 def test_a_plugin_prints_its_own_version_anywhere_on_its_path(monkeypatch: pytest.MonkeyPatch, argv: str) -> None:
-    result = _versioned(monkeypatch).invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "mycli-cache 0.4.1\n", "")
+    assert outcome(_versioned(monkeypatch), argv) == (0, "mycli-cache 0.4.1\n", "")
 
 
 def test_the_apps_version_is_still_the_apps(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -590,13 +584,13 @@ def test_a_plugin_has_its_version_even_when_the_app_has_none(monkeypatch: pytest
 def test_a_plugin_without_a_version_has_no_version_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _versioned(monkeypatch).invoke("notify hello --version")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert _said(result).startswith("error: --version is not a flag of")
+    assert _said(result) == 'error: --version is not a flag of "app notify" write: app notify hello --verbose'
 
 
 def test_a_plugin_s_version_takes_no_value(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _versioned(monkeypatch).invoke("cache --version=1")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert _said(result).startswith("error: --version takes no value")
+    assert _said(result) == "error: --version takes no value write: app cache --version"
 
 
 def test_the_first_of_help_and_version_wins_on_a_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -632,7 +626,10 @@ def test_version_on_a_disabled_plugin_is_refused_never_the_apps(monkeypatch: pyt
     monkeypatch.setattr(plugins_module, "load_plugins", lambda group: found)
     result = Runner(Main(app_with(Named, [Deploy]), version = "9.9"), program = "app").invoke("loud --version")
     assert (result.exit_code, result.stdout) == (2, "")
-    assert _said(result).startswith('error: plugin "loud" (mycli_loud 1.0) is disabled:')
+    assert _said(result) == (
+        'error: plugin "loud" (mycli_loud 1.0) is disabled: --verbose is declared by Named and by plugin "loud" '
+        "(mycli_loud 1.0). Rename one of them. If it is not yours, update or uninstall mycli_loud"
+        )
 
 
 def test_an_app_s_own_flag_typed_version_is_its_own_on_a_plugin_s_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -683,5 +680,8 @@ def test_a_disabled_plugin_is_found_by_its_entry_point_s_name_and_its_command_wo
 
     cli = _app(monkeypatch, plugin(Stash, "bad", "mycli_bad"))
     said = _said(cli.invoke("stash"))
-    assert said.startswith('error: plugin "bad" (mycli_bad) is disabled: ')
+    assert said == (
+        'error: plugin "bad" (mycli_bad) is disabled: --verbose is declared by Named and by plugin "bad" (mycli_bad). '
+        "Rename one of them. If it is not yours, update or uninstall mycli_bad"
+        )
     assert _said(cli.invoke("bad")) == said

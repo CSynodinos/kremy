@@ -4,21 +4,15 @@ as well as `--verbose`, the help shows `-v, --verbose`, and a mistake's fix keep
 builds: one letter, not `h`, unique along the path, never on a positional typed by place only.
 """
 from typing import Annotated
-import sys
 
 import pytest
 from enforced import Check
 
-from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
+from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._help import build_help_display
-from kremy._spec import AppSpec, build_function_spec
-from kremy.testing import Runner
+from kremy._spec import build_function_spec
 from cases.app_cases import app_with
-
-
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app"])
+from helpers import app_spec, outcome, refusal
 
 
 def greet(
@@ -43,16 +37,11 @@ def person(name: Annotated[str, flag(short = "n")], *, polite: bool = False) -> 
     return f"{'Dear ' if polite else ''}{name}"
 
 
-def run(cli: Main, argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(cli, program = "app").invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
-
-
 def test_a_short_name_is_typed_as_the_long_one() -> None:
     cli = Main(greet)
-    assert run(cli, ["Ana", "-l", "-t", "2"]) == (0, "HELLO ANA HELLO ANA\n", "")
-    assert run(cli, ["Ana", "--loud", "--times=2"]) == (0, "HELLO ANA HELLO ANA\n", "")
-    assert run(Main(person), ["-n", "Ana", "--polite"]) == (0, "Dear Ana\n", "")
+    assert outcome(cli, ["Ana", "-l", "-t", "2"]) == (0, "HELLO ANA HELLO ANA\n", "")
+    assert outcome(cli, ["Ana", "--loud", "--times=2"]) == (0, "HELLO ANA HELLO ANA\n", "")
+    assert outcome(Main(person), ["-n", "Ana", "--polite"]) == (0, "Dear Ana\n", "")
 
 
 def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
@@ -64,8 +53,12 @@ def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
 
 
 def test_the_check_still_applies() -> None:
-    code, _, err = run(Main(greet), ["Ana", "-t", "0"])
-    assert (code, err.splitlines()[0]) == (2, 'error: -t: "0" is not an int: failed check n > 0')
+    code, _, err = outcome(Main(greet), ["Ana", "-t", "0"])
+    assert (code, err.splitlines()) == (2, [
+        'error: -t: "0" is not an int: failed check n > 0',
+        "usage: app <name: text> [--loud] [--times <int>]",
+        "see: app --help",
+        ])
 
 
 def test_the_help_shows_both() -> None:
@@ -84,7 +77,7 @@ def test_the_help_shows_both() -> None:
     (["Ana", "-l", "--loud"], "error: --loud is typed twice: type it once"),
     ])
 def test_a_mistake_s_fix_keeps_the_form_typed(argv: list[str], expected: str) -> None:
-    code, _, err = run(Main(greet), argv)
+    code, _, err = outcome(Main(greet), argv)
     assert code == 2
     assert "\n".join(err.splitlines()[:len(expected.splitlines())]) == expected
 
@@ -102,42 +95,38 @@ class Deploy(CommandGroup[App]):
 
 def test_a_class_app_s_short_names() -> None:
     cli = Main(app_with(App, [Deploy]))
-    assert run(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"]) == (0, "v1 us verbose=True dry=True\n", "")
-    assert run(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
-    code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"])
-    assert (code, err.splitlines()[0]) == (2, "error: --verbose is typed twice: type it once")
-    root = cli._root                                     # pyright: ignore[reportPrivateUsage]
-    assert isinstance(root, AppSpec)
+    assert outcome(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"]) == (0, "v1 us verbose=True dry=True\n", "")
+    assert outcome(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
+    code, _, err = outcome(cli, ["-v", "deploy", "run", "v1", "--verbose"])
+    assert (code, err.splitlines()) == (2, [
+        "error: --verbose is typed twice: type it once",
+        "usage: app deploy run <tag: text> [--dry-run] [--region <text>] [--verbose]",
+        "see: app deploy run --help",
+        ])
+    root = app_spec(app_with(App, [Deploy]))
     rows = build_help_display(root.node(("deploy", "run")), program = "app")
     assert [row.name for row in rows.flags] == ["-d, --dry-run"]
     assert [[row.name for row in group] for _, group in rows.flag_groups] == [["-r, --region"], ["-v, --verbose"]]
 
 
-def refused(make: object) -> str:
-    with pytest.raises(KremyDefinitionError) as caught:
-        if callable(make):
-            make()
-    return str(caught.value)
-
-
 def test_a_short_name_refused() -> None:
-    assert refused(lambda: flag(short = "vv")) == 'flag(short = "vv"): a short name is one letter, typed with one dash: short = "v"'
-    assert refused(lambda: flag(short = "h")) == 'flag(short = "h"): -h is kremy\'s, for the help. Choose another letter'
-    assert refused(lambda: flag(short = "1")) == 'flag(short = "1"): a short name is one letter, typed with one dash: short = "v"'
+    assert refusal(lambda: flag(short = "vv")) == 'flag(short = "vv"): a short name is one letter, typed with one dash: short = "v"'
+    assert refusal(lambda: flag(short = "h")) == 'flag(short = "h"): -h is kremy\'s, for the help. Choose another letter'
+    assert refusal(lambda: flag(short = "1")) == 'flag(short = "1"): a short name is one letter, typed with one dash: short = "v"'
 
     def by_place(name: Annotated[str, flag(short = "n")], /) -> None: ...
     def clash(*, n: int = 1, number: Annotated[int, flag(short = "n")] = 2) -> None: ...
     def with_default(*, loud: Annotated[bool, flag(default = False, short = "l")] = False) -> None: ...
     def with_doc(*, loud: Annotated[bool, flag(doc = "Shout.", short = "l")] = False) -> None: ...
 
-    assert refused(lambda: Main(by_place)) == (
+    assert refusal(lambda: Main(by_place)) == (
         "by_place: name is typed by place only, so it takes no short name. Remove its flag(short = ...)"
         )
-    assert refused(lambda: Main(clash)) == "clash: n and number would both be typed -n. Rename one of them"
-    assert refused(lambda: Main(with_default)) == (
+    assert refusal(lambda: Main(clash)) == "clash: n and number would both be typed -n. Rename one of them"
+    assert refusal(lambda: Main(with_default)) == (
         "with_default: loud's flag() takes no default in a signature: the parameter's own is it (loud: ... = <default>)"
         )
-    assert refused(lambda: Main(with_doc)) == (
+    assert refusal(lambda: Main(with_doc)) == (
         "with_doc: loud's flag() takes no doc in a signature: it is the docstring's Args: entry for loud"
         )
 
@@ -150,8 +139,8 @@ def test_a_short_name_is_unique_along_the_path() -> None:
         verbose: bool = flag(default = False, short = "v")
         vast: bool = flag(default = False, short = "v")
 
-    assert refused(lambda: Main(app_with(App, [Quiet]))) == "-v is declared by App and by Quiet.go. Rename one of them"
-    assert refused(lambda: Main(Twice)) == "Twice: verbose and vast would both be typed -v. Rename one of them"
+    assert refusal(lambda: Main(app_with(App, [Quiet]))) == "-v is declared by App and by Quiet.go. Rename one of them"
+    assert refusal(lambda: Main(Twice)) == "Twice: verbose and vast would both be typed -v. Rename one of them"
 
 
 class Shop(BaseApp):
@@ -184,9 +173,11 @@ def test_a_value_problem_names_the_form_typed(
     argv: list[str],
     expected: list[str],
     ) -> None:
-    code, _, err = run(Main(app_with(Shop, [Stock])), argv)
+    code, _, err = outcome(Main(app_with(Shop, [Stock])), argv)
     assert code == 2
-    assert err.splitlines()[:len(expected)] == expected
+    assert err.splitlines() == [
+        *expected, "usage: app stock add [<name: text>] --token <text> [flags]", "see: app stock add --help",
+        ]
 
 
 def test_a_list_typed_before_and_after_the_path_keeps_each_form() -> None:
@@ -196,11 +187,13 @@ def test_a_list_typed_before_and_after_the_path_keeps_each_form() -> None:
         def go(self) -> str:
             return "gone"
 
-    code, _, err = run(Main(Tagged), ["-t", "1", "go", "--tags", "x", "-t", "y"])
+    code, _, err = outcome(Main(Tagged), ["-t", "1", "go", "--tags", "x", "-t", "y"])
     assert code == 2
-    assert err.splitlines()[:2] == [
+    assert err.splitlines() == [
         'error: --tags (the second): "x" is not an int',
         'error: -t (the third): "y" is not an int',
+        "usage: app go [--tags <int>]...",
+        "see: app go --help",
         ]
 
 
@@ -219,7 +212,7 @@ class OneLetterGlobal(BaseApp):
 
 
 def test_a_command_s_short_name_clashes_with_the_apps_one_letter_flag() -> None:
-    assert refused(lambda: Main(OneLetterGlobal)) == (
+    assert refusal(lambda: Main(OneLetterGlobal)) == (
         "-q is declared by OneLetterGlobal and by OneLetterGlobal.ping. Rename one of them"
         )
 
@@ -230,7 +223,7 @@ def test_a_group_s_short_name_clashes_with_the_apps() -> None:
 
         def run(self) -> None: ...
 
-    assert refused(lambda: Main(app_with(Global, [Queue]))) == "-q is declared by Global and by Queue. Rename one of them"
+    assert refusal(lambda: Main(app_with(Global, [Queue]))) == "-q is declared by Global and by Queue. Rename one of them"
 
 
 def test_a_command_s_short_name_clashes_with_its_groups_one_letter_flag() -> None:
@@ -239,14 +232,14 @@ def test_a_command_s_short_name_clashes_with_its_groups_one_letter_flag() -> Non
 
         def run(self, *, zero: Annotated[bool, flag(short = "z")] = False) -> None: ...
 
-    assert refused(lambda: Main(app_with(Global, [Tidy]))) == "-z is declared by Tidy and by Tidy.run. Rename one of them"
+    assert refusal(lambda: Main(app_with(Global, [Tidy]))) == "-z is declared by Tidy and by Tidy.run. Rename one of them"
 
 
 def test_a_group_method_s_short_name_clashes_with_the_apps() -> None:
     class Build(CommandGroup[Global]):
         def site(self, *, queue: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
-    assert refused(lambda: Main(app_with(Global, [Build]))) == (
+    assert refusal(lambda: Main(app_with(Global, [Build]))) == (
         "-q is declared by Global and by Build.site. Rename one of them"
         )
 
@@ -275,8 +268,8 @@ def test_the_same_short_name_in_branches_that_never_meet_is_fine() -> None:
             return f"right {exact}"
 
     cli = Main(app_with(Global, [Left, Right]))
-    assert run(cli, ["left", "go", "-x"]) == (0, "left True\n", "")
-    assert run(cli, ["right", "go", "-x"]) == (0, "right True\n", "")
+    assert outcome(cli, ["left", "go", "-x"]) == (0, "left True\n", "")
+    assert outcome(cli, ["right", "go", "-x"]) == (0, "right True\n", "")
 
 
 # ── every clash is reported, with every name that shares the form ─────────────────────────────
@@ -289,7 +282,7 @@ def test_three_names_sharing_a_short_name_are_all_named() -> None:
         quest: Annotated[bool, flag(short = "q")] = False,
         ) -> None: ...
 
-    assert refused(lambda: Main(three)) == (
+    assert refusal(lambda: Main(three)) == (
         "three: quiet, queue and quest would all be typed -q. Rename them, so each form is typed once"
         )
 
@@ -303,7 +296,7 @@ def test_every_form_that_clashes_is_reported_at_once() -> None:
         number: Annotated[int, flag(short = "n")] = 2,
         ) -> None: ...
 
-    assert refused(lambda: Main(two)) == (
+    assert refusal(lambda: Main(two)) == (
         "two: quiet and queue would both be typed -q; n and number would both be typed -n. "
         "Rename them, so each form is typed once"
         )
@@ -317,7 +310,7 @@ def test_the_flags_of_a_class_are_reported_the_same_way() -> None:
 
         def ping(self) -> None: ...
 
-    assert refused(lambda: Main(Many)) == (
+    assert refusal(lambda: Main(Many)) == (
         "Many: quiet, queue and quest would all be typed -q. Rename them, so each form is typed once"
         )
 
@@ -328,7 +321,7 @@ def test_three_levels_sharing_a_short_name_are_all_named() -> None:
 
         def run(self, *, quest: Annotated[bool, flag(short = "q")] = False) -> None: ...
 
-    assert refused(lambda: Main(app_with(Global, [Mid]))) == (
+    assert refusal(lambda: Main(app_with(Global, [Mid]))) == (
         "-q is declared by Global, by Mid and by Mid.run. Rename them, so each form is typed once"
         )
 
@@ -338,5 +331,5 @@ def test_a_one_letter_name_given_its_own_letter_is_typed_one_way() -> None:
         return str(n)
 
     cli = Main(tool)
-    assert run(cli, ["-n"]) == (0, "True\n", "")
+    assert outcome(cli, ["-n"]) == (0, "True\n", "")
     assert [row.name for row in build_help_display(build_function_spec(tool), program = "app").flags] == ["-n"]

@@ -12,6 +12,7 @@ from enforced import InvalidDataError
 
 from kremy import BaseApp, CommandGroup, JsonOut, Main
 from kremy.testing import Runner
+from helpers import outcome
 
 
 def add(x: int, y: int) -> int:
@@ -174,8 +175,7 @@ def test_the_first_failure_of_a_run_is_the_one_kept() -> None:
     (Main(App), "tools ping", "pong\n"),                        # a staticmethod
     ])
 def test_a_result_that_fits_runs_as_always(cli: Main, argv: str, printed: str) -> None:
-    result = Runner(cli, strict = True).invoke(argv)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
+    assert outcome(Runner(cli, strict = True), argv) == (0, printed, "")
 
 
 # ── not checked ───────────────────────────────────────────────────────────────────────────────

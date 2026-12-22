@@ -22,8 +22,9 @@ from kremy._errors import RunContext, WordedProblem, value_problem_line
 from kremy._errors.value_problems import _as_a, _ordinal
 from kremy._help import type_wording
 from kremy._scan import UsageProblem, scan_commandspec
-from kremy._spec import KremyDefinitionError, build_function_spec
-from cases.errors_cases import PROGRAM, greet, copy, Region, deploy, display_of
+from kremy._spec import CommandSpec, KremyDefinitionError, build_function_spec
+from cases.errors_cases import PROGRAM, copy, Region, deploy, display_of
+from helpers import refusal
 
 
 def value_lines(fn: Callable[..., object], argv: list[str]) -> list[str]:
@@ -31,7 +32,7 @@ def value_lines(fn: Callable[..., object], argv: list[str]) -> list[str]:
     scanned = scan_commandspec(spec, argv)
     with pytest.raises(ValueProblems) as caught:
         bind_parameters(spec, scanned)
-    context = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
+    context = RunContext(argv = tuple(argv), program = PROGRAM, target = spec.target, spec = spec, scanned = scanned)
     return [value_problem_line(problem, context).text for problem in caught.value.problems]
 
 
@@ -97,7 +98,6 @@ def _sizes(sizes: list[int], *, token: str) -> None: ...
     (_send, ["Ana", "--token", "x", "--port", "y"], [
         "error: app needs --retries <int>",
         'error: --port: "y" is not a port (1-65535)',
-        "usage: app <name: text> [<files: text>...] --token <secret> --retries <int> [--port <port>]",
         ]),
     #* ... unless one line fixes both
     (_sizes, ["1,2"], [
@@ -113,7 +113,10 @@ def test_a_missing_flag_is_named_and_written(
     ) -> None:
     result = Runner(Main(command)).invoke(argv, width = 200)
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[:len(expected)] == expected
+    usage = "<sizes: [int,...]> --token <text>" if command is _sizes else (
+        "<name: text> [<files: text>...] --token <secret> --retries <int> [--port <port>]"
+        )
+    assert result.stderr.splitlines() == [*expected, f"usage: app {usage}", "see: app --help"]
 
 def test_a_secret_is_never_shown() -> None:
     def login(*, token: Annotated[SecretStr, Check(lambda value: len(value) > 8)]) -> None: ...
@@ -257,13 +260,12 @@ def _expected(spec_positionals: list[tuple[str, bool, bool]], named_order: list[
 
 
 def _check_arrangement(
-    fn: Callable[..., object],
+    spec: CommandSpec,
     named_order: list[str],
     count_placed: int,
     rng: random.Random,
     ) -> bool:
     """Type one arrangement, its flags shuffled among the words; False when the scanner refuses it (too few, many)."""
-    spec = build_function_spec(fn)
     words = [f"w{index}" for index in range(count_placed)]
     chunks: list[list[str]] = [[word] for word in words]
     for name in named_order:
@@ -276,7 +278,7 @@ def _check_arrangement(
     except UsageProblem:
         return False
     expected = _expected([(p.name, p.variadic, bool(p.form)) for p in spec.positionals], typed_named, words)
-    context = RunContext(argv = tuple(argv), program = PROGRAM, target = fn, spec = spec, scanned = scanned)
+    context = RunContext(argv = tuple(argv), program = PROGRAM, target = spec.target, spec = spec, scanned = scanned)
     if not expected:
         bind_parameters(spec, scanned)
         return True
@@ -310,8 +312,7 @@ def test_the_hint_in_every_arrangement(count: int) -> None:
                 orders = list(permutations(chosen)) if size <= 3 else [tuple(rng.sample(chosen, size))]
                 for order in orders:
                     for placed in range(count + 3):
-                        fn = namespace["f"]
-                        checked += _check_arrangement(fn, list(order), placed, rng)  # type: ignore[arg-type]
+                        checked += _check_arrangement(spec, list(order), placed, rng)
     assert checked > 0
 
 
@@ -328,7 +329,7 @@ def test_the_hint_on_random_signatures(seed: int) -> None:
             continue
         nameable = [p.name for p in spec.positionals if p.form]
         named = rng.sample(nameable, rng.randint(0, len(nameable)))
-        _check_arrangement(namespace["f"], named, rng.randint(0, 6), rng)  # type: ignore[arg-type]
+        _check_arrangement(spec, named, rng.randint(0, 6), rng)
 
 
 class Level(Enum):
@@ -360,9 +361,7 @@ class Nothing(Enum):
 def test_an_enum_no_command_line_can_type_is_refused(annotation: object, message: str) -> None:
     namespace: dict[str, object] = {"annotation": annotation}
     exec("def f(*, x: annotation = None) -> None: ...", namespace)
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(namespace["f"])  # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: build_function_spec(namespace["f"])) == message  # type: ignore[arg-type]
 
 
 def test_an_enum_of_text_or_numbers_is_accepted() -> None:
@@ -438,13 +437,16 @@ def test_an_enum_read_by_value_only(capsys: pytest.CaptureFixture[str]) -> None:
         (["3"], 'error: <rank>: "3" is not one of 1 | 2'),
         (["1", "--mixed", "2.0"], 'error: --mixed: "2.0" is not one of a | 2'),
         ):
-        assert (cli(argv), capsys.readouterr().err.splitlines()[0]) == (2, first)
+        assert (cli(argv), capsys.readouterr().err.splitlines()) == (2, [
+            first,
+            "usage: app <rank: 1|2> [--mixed <a|2>] [--ranks <1|2>]...",
+            "see: app --help",
+            ])
 
 
 def test_a_reason_s_own_verdict_is_not_said_twice() -> None:
     #* enforced's reason for a duration starts with its own verdict ("not a duration: ..."): kremy's sentence has said
     #* it, so only what follows is kept.
-    from datetime import timedelta
     from kremy._errors.value_problems import _reason_after_verdict
 
     def wait(*, every: timedelta = timedelta(hours = 1)) -> None: ...

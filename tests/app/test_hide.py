@@ -10,6 +10,7 @@ from kremy._help import build_help_display
 from kremy.testing import Runner
 from cases.app_cases import app_with
 from kremy.plugins import PluginGroup
+from helpers import outcome, refusal
 
 
 @hide_flags("trace")
@@ -62,11 +63,6 @@ class Debug(CommandGroup[App]):
 cli = Runner(Main(app_with(App, [Deploy, Debug])), program = "app")
 
 
-def _out(argv: str) -> tuple[int, str, str]:
-    result = cli.invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
-
-
 # ── typed and checked as any other ───────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("argv", "printed"), [
@@ -82,17 +78,17 @@ def _out(argv: str) -> tuple[int, str, str]:
     ("deploy run v1 --fast", "run v1 dump=False fast=True retries=0\n"),
     ])
 def test_a_hidden_thing_is_typed_as_any_other(argv: str, printed: str) -> None:
-    assert _out(argv) == (0, printed, "")
+    assert outcome(cli, argv) == (0, printed, "")
 
 
 def test_a_hidden_flag_s_value_is_checked_and_the_mistake_names_it() -> None:
-    assert _out("deploy run v1 --retries many") == (2, "", "\n".join([
+    assert outcome(cli, "deploy run v1 --retries many") == (2, "", "\n".join([
         'error: --retries: "many" is not an int',
         "usage: app deploy run <tag: text> [--fast] [--region <text>] [--verbose]",
         "see: app deploy run --help",
         "",
         ]))
-    assert _out("deploy run v1 --retries") == (2, "", "\n".join([
+    assert outcome(cli, "deploy run v1 --retries") == (2, "", "\n".join([
         "error: --retries needs a value",
         "write: app deploy run v1 --retries <int>",
         "usage: app deploy run <tag: text> [--fast] [--region <text>] [--verbose]",
@@ -104,7 +100,7 @@ def test_a_hidden_flag_s_value_is_checked_and_the_mistake_names_it() -> None:
 # ── never listed ─────────────────────────────────────────────────────────────────────────────
 
 def test_the_app_s_help_lists_neither_a_hidden_command_nor_a_hidden_group_nor_a_hidden_flag() -> None:
-    assert _out("--help") == (0, "\n".join([
+    assert outcome(cli, "--help") == (0, "\n".join([
         "usage: app <command> [--verbose]",
         "",
         "The app.",
@@ -120,7 +116,7 @@ def test_the_app_s_help_lists_neither_a_hidden_command_nor_a_hidden_group_nor_a_
 
 
 def test_a_group_s_help_lists_neither_its_hidden_command() -> None:
-    assert _out("deploy --help") == (0, "\n".join([
+    assert outcome(cli, "deploy --help") == (0, "\n".join([
         "usage: app deploy <command> [--region <text>] [--verbose]",
         "",
         "Put a release on the servers.",
@@ -138,7 +134,7 @@ def test_a_group_s_help_lists_neither_its_hidden_command() -> None:
 
 
 def test_a_command_s_help_lists_neither_its_hidden_flag_nor_a_hidden_flag_of_the_app() -> None:
-    assert _out("deploy run --help") == (0, "\n".join([
+    assert outcome(cli, "deploy run --help") == (0, "\n".join([
         "usage: app deploy run <tag: text> [--fast] [--region <text>] [--verbose]",
         "",
         "Deploy the release.",
@@ -159,7 +155,7 @@ def test_a_command_s_help_lists_neither_its_hidden_flag_nor_a_hidden_flag_of_the
 
 
 def test_the_help_of_a_hidden_group_the_user_typed_is_shown_whole() -> None:
-    assert _out("debug --help") == (0, "\n".join([
+    assert outcome(cli, "debug --help") == (0, "\n".join([
         "usage: app debug <command> [--depth <int>] [--verbose]",
         "",
         "Look inside.",
@@ -177,7 +173,7 @@ def test_the_help_of_a_hidden_group_the_user_typed_is_shown_whole() -> None:
 
 
 def test_the_help_of_a_command_of_a_hidden_group_leaves_out_its_hidden_flags() -> None:
-    assert _out("debug probe --help") == (0, "\n".join([
+    assert outcome(cli, "debug probe --help") == (0, "\n".join([
         "usage: app debug probe [--depth <int>] [--verbose]",
         "",
         "Probe.",
@@ -220,11 +216,11 @@ _STATUS_TAIL = ["usage: app status [--verbose]", "see: app status --help"]
     ("status --depth 3", ['error: --depth is not a flag of "app status"', *_STATUS_TAIL]),
     ])
 def test_a_mistake_never_suggests_or_lists_a_hidden_thing(argv: str, lines: list[str]) -> None:
-    assert _out(argv) == (2, "", "\n".join([*lines, ""]))
+    assert outcome(cli, argv) == (2, "", "\n".join([*lines, ""]))
 
 
 def test_a_hidden_flag_the_user_typed_is_named_with_the_visible_command_it_belongs_to() -> None:
-    assert _out("status --dump") == (2, "", "\n".join([
+    assert outcome(cli, "status --dump") == (2, "", "\n".join([
         'error: --dump is a flag of "app deploy run", not of "app status"',
         *_STATUS_TAIL,
         "",
@@ -241,7 +237,7 @@ def test_a_hidden_thing_is_in_no_display_it_was_not_typed_in() -> None:
         "status --force", "status --depth 3", "deploy run v1 --forc",
         ]
     for argv in lines:
-        _, out, err = _out(argv)
+        _, out, err = outcome(cli, argv)
         shown = out + err
         assert not [word for word in hidden if word in shown], (argv, shown)
 
@@ -277,30 +273,23 @@ def test_a_hidden_plugin_is_typed_and_never_listed() -> None:
 
 # ── refused, with the fix ────────────────────────────────────────────────────────────────────
 
-def _refusal(make: object) -> str:
-    assert callable(make)
-    with pytest.raises(KremyDefinitionError) as caught:
-        make()
-    return str(caught.value)
-
-
 def test_hide_takes_no_names() -> None:
-    assert _refusal(lambda: hide("trace")) == (  # pyright: ignore[reportCallIssue, reportArgumentType]
+    assert refusal(lambda: hide("trace")) == (  # pyright: ignore[reportCallIssue, reportArgumentType]
         '@hide takes no names: it hides the group or method it decorates. To hide flags write '
         '@hide_flags("trace")'
         )
 
 
 def test_hide_flags_takes_names_in_text() -> None:
-    assert _refusal(lambda: hide_flags()) == '@hide_flags takes the names of the flags to hide: @hide_flags("trace")'
-    refusal = _refusal(lambda: hide_flags(3))  # pyright: ignore[reportArgumentType]
-    assert refusal == "@hide_flags takes flag names in text, got an object of type int"
+    assert refusal(lambda: hide_flags()) == '@hide_flags takes the names of the flags to hide: @hide_flags("trace")'
+    message = refusal(lambda: hide_flags(3))  # pyright: ignore[reportArgumentType]
+    assert message == "@hide_flags takes flag names in text, got an object of type int"
 
 
 def test_the_decorators_take_a_class_or_a_method() -> None:
-    refusal = _refusal(lambda: hide(5))  # pyright: ignore[reportArgumentType, reportUnknownLambdaType]
-    assert refusal == "@hide decorates a group or a method, got an object of type int"
-    assert _refusal(lambda: hide_flags("x")(5)) == (  # pyright: ignore[reportArgumentType]
+    message = refusal(lambda: hide(5))  # pyright: ignore[reportArgumentType, reportUnknownLambdaType]
+    assert message == "@hide decorates a group or a method, got an object of type int"
+    assert refusal(lambda: hide_flags("x")(5)) == (  # pyright: ignore[reportArgumentType]
         "@hide_flags decorates an app, a group, a method or a function, got an object of type int"
         )
 
@@ -313,7 +302,7 @@ def test_a_hidden_flag_that_is_not_a_flag_is_refused_naming_the_flags() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd: hide_flags names zzz, which is no flag of Odd (its flags: q). Fix the name, or remove it"
         )
 
@@ -326,7 +315,7 @@ def test_a_hidden_flag_without_a_default_is_refused() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd: hide_flags names token, which has no default. A hidden flag is never listed, so no usage line would say "
         "it is required: give it a default, or remove it from hide_flags"
         )
@@ -338,7 +327,7 @@ def test_a_positional_can_not_be_hidden() -> None:
         def go(self, name: str, /) -> str:
             return name
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd.go: hide_flags names name, which is a positional argument, and only flags can be hidden. Make it "
         "keyword-only (after *), or remove it from hide_flags"
         )
@@ -353,7 +342,7 @@ def test_hiding_a_thing_and_its_flags_is_a_conflict() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd is hidden, so its flags are never listed: remove @hide_flags, or remove @hide to keep it visible and "
         "hide only some flags"
         )
@@ -369,7 +358,7 @@ def test_hiding_a_command_and_its_flags_is_a_conflict() -> None:
         def other(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd.go is hidden, so its flags are never listed: remove @hide_flags, or remove @hide to keep it visible and "
         "hide only some flags"
         )
@@ -391,7 +380,7 @@ def test_a_group_whose_commands_are_all_hidden_is_refused() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Every command of Odd is hidden, so the group would list none: remove @hide from one of them, or hide the "
         "group (@hide on class Odd)"
         )
@@ -402,7 +391,7 @@ def test_a_function_app_can_hide_flags_not_itself() -> None:
     def only() -> str:
         return ""
 
-    assert _refusal(lambda: Main(only)) == (
+    assert refusal(lambda: Main(only)) == (
         "only is the app's only command, and an app with nothing to list can't hide it: remove @hide (@hide_flags "
         "hides flags)"
         )
@@ -414,7 +403,7 @@ def test_the_app_can_not_be_hidden() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(Odd)) == (
+    assert refusal(lambda: Main(Odd)) == (
         "Odd is the app, and the app is where the help starts: remove @hide (@hide_flags hides flags, @hide a group "
         "or a command)"
         )
@@ -429,7 +418,7 @@ def test_a_private_method_is_not_hidden_but_not_there_at_all() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Odd._inner is private (it starts with _), so it is not on the command line, and hiding it says nothing: "
         "remove @hide or @hide_flags"
         )
@@ -453,7 +442,7 @@ def test_an_app_whose_commands_are_all_hidden_is_refused() -> None:
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(Odd)) == (
+    assert refusal(lambda: Main(Odd)) == (
         "Every command of Odd is hidden, so the app would list none: remove @hide from one of them"
         )
 
@@ -476,7 +465,7 @@ def test_a_hidden_group_whose_commands_are_all_hidden_is_not_told_to_hide_itself
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Every command of Odd is hidden, so the group would list none: remove @hide from one of them"
         )
 
@@ -508,7 +497,7 @@ def test_a_set_of_flags_marked_above_its_flags_decorator_is_refused_where_it_is_
         def go(self) -> str:
             return ""
 
-    assert _refusal(lambda: Main(app_with(App, [Odd]))) == (
+    assert refusal(lambda: Main(app_with(App, [Odd]))) == (
         "Shared is a set of flags, and a set of flags can't be hidden whole: remove @hide. @hide_flags hides flags "
         "(on the class that takes them, or on this one)"
         )
@@ -519,7 +508,7 @@ def test_a_decorator_above_a_classmethod_or_property_says_it_is_no_command(kind:
     def body(self: object) -> str:
         return ""
 
-    assert _refusal(lambda: hide(kind(body))) == (
+    assert refusal(lambda: hide(kind(body))) == (
         f"@hide is above a {kind.__name__}, which is no command: a command is a method, def name(self, ...), or a "
         "staticmethod"
         )

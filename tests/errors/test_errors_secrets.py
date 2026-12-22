@@ -13,6 +13,7 @@ from enforced import Check
 from kremy import BaseApp, CommandGroup, JsonIn, Main, TextTransform, flag
 from kremy.models import SecretStr
 from kremy.testing import Runner
+from helpers import outcome
 
 
 def login(*, password: SecretStr, times: int = 1) -> None:
@@ -144,7 +145,7 @@ def test_a_secret_with_a_value_problem_is_never_shown() -> None:
         )
 
 
-def test_a_plain_value_equal_to_nothing_secret_is_written_as_typed() -> None:
+def test_the_plain_value_beside_a_secret_is_written_as_typed() -> None:
     assert _stderr(by_place, ["ana", "hunter2", "--tims", "2"]) == (
         "error: --tims is not a flag of app\n"
         "write: app ana <secret> --times 2\n"
@@ -606,7 +607,10 @@ def test_a_list_in_brackets_of_named_secrets_is_hidden() -> None:
 def test_a_reason_that_quotes_a_secret_is_left_out(annotation: Any, typed: str, problem: str) -> None:
     #* An app's own `transform` writes its reason from what it was given: one that holds none of it is still told.
     result = Runner(Main(_taking(annotation)), program = "app").invoke(["--token", typed], width = 200)
-    assert result.stderr.splitlines()[0] == f"error: --token: {problem}"
+    shown = {Parsed: "secret", Worded: "token"}.get(annotation, "json")
+    assert result.stderr.splitlines() == [
+        f"error: --token: {problem}", f"usage: app --token <{shown}> [--times <int>]", "see: app --help",
+        ]
 
 
 @pytest.mark.parametrize(("annotation", "default", "usage", "row"), [
@@ -638,8 +642,7 @@ def test_a_flag_s_secret_default_is_never_in_the_help(
     def go(*, flag = default) -> None: ...
 
     go.__annotations__["flag"] = annotation
-    result = Runner(Main(go), program = "app").invoke(ask)
-    assert (result.exit_code, result.stdout, result.stderr) == (0, f"usage: app {usage}\n\nFlags\n  --flag  {row}\n", "")
+    assert outcome(go, ask) == (0, f"usage: app {usage}\n\nFlags\n  --flag  {row}\n", "")
 
 
 @pytest.mark.parametrize(("annotation", "default", "wording"), [

@@ -17,7 +17,8 @@ from enforced.data_types import Port, SecretStr
 
 import pytest
 
-from kremy._spec import KremyDefinitionError, Positional, build_function_spec, build_method_spec
+from kremy._spec import Positional, build_function_spec, build_method_spec
+from helpers import refusal
 
 
 def kwargs_(name: str, /, **options: str) -> None: ...
@@ -55,7 +56,7 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
             ),
         (
             bool_plain_default,
-            #* plain, with a default: a switch (2026-11-29), so a default of True is refused as for any switch
+            #* plain, with a default: a switch, so a default of True is refused as for any switch
             "bool_plain_default: force is a switch, and a switch's default must be False (typing it always sets "
             "True): no_force: bool = False",
             ),
@@ -135,18 +136,14 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
     ids = lambda value: value.__name__ if callable(value) else None,
     )
 def test_parameter_is_refused(fn: Callable[..., object], message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(fn)
-    assert str(caught.value) == message
+    assert refusal(lambda: build_function_spec(fn)) == message
 
 
 def test_refused_in_a_method_names_the_class() -> None:
     class Status:
         def show(self, *, port: bool = True) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_method_spec(Status.show, path = ("status", "show"))
-    assert str(caught.value) == (
+    assert refusal(lambda: build_method_spec(Status.show, path = ("status", "show"))) == (
         "Status.show: port is a switch, and a switch's default must be False (typing it always sets True): no_port: "
         "bool = False"
         )
@@ -155,9 +152,10 @@ def test_refused_in_a_method_names_the_class() -> None:
 def test_first_refusal_in_signature_order() -> None:
     def two_wrongs(force: bool = False, /, **options: str) -> None: ...
 
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(two_wrongs)
-    assert str(caught.value).startswith("two_wrongs: force is a bool with a default before /")
+    assert refusal(lambda: build_function_spec(two_wrongs)) == (
+        "two_wrongs: force is a bool with a default before /, which can only be a switch, and a switch is typed by "
+        "name. Move it after the /, or make it keyword-only: *, force: bool = False"
+        )
 
 
 def test_positionals_named_h_and_help_are_accepted() -> None:
@@ -201,10 +199,8 @@ def kwargs_private(**_options: str) -> None: ...
         ],
     ids = lambda value: value.__name__ if callable(value) else None,
     )
-def test_more_parameters_refused(fn: Callable[..., object], message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(fn)
-    assert str(caught.value) == message
+def test_a_private_or_keyword_parameter_is_refused(fn: Callable[..., object], message: str) -> None:
+    assert refusal(lambda: build_function_spec(fn)) == message
 
 
 def test_variadic_bool_is_accepted() -> None:
@@ -282,10 +278,8 @@ def not_imported(x: "Nowhere", /) -> None: ...  # type: ignore[name-defined]  # 
         ],
     ids = lambda value: value.__name__ if callable(value) else None,
     )
-def test_rest_of_m1_refused(fn: Callable[..., object], message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(fn)
-    assert str(caught.value) == message
+def test_a_parameter_no_line_could_type_is_refused(fn: Callable[..., object], message: str) -> None:
+    assert refusal(lambda: build_function_spec(fn)) == message
 
 
 def test_private_names_keep_their_own_rule() -> None:
@@ -309,9 +303,7 @@ def fixed_annotated(*, point: Annotated[tuple[int, int], "a note"] = (0, 0)) -> 
     )
 def test_fixed_length_tuple_is_refused(fn: Callable[..., object]) -> None:
     name = next(iter(fn.__annotations__))
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(fn)
-    assert str(caught.value) == (
+    assert refusal(lambda: build_function_spec(fn)) == (
         f"{fn.__name__}: {name} is a fixed-length tuple, and each word on the command line is one value. Write "
         "tuple[T, ...] for several of one type, or one parameter per item"
         )
@@ -405,9 +397,7 @@ def plain_double(dry__run: bool = False) -> None: ...
     ids = lambda value: value.__name__ if callable(value) else None,
     )
 def test_plain_switch_refused(fn: Callable[..., object], message: str) -> None:
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(fn)
-    assert str(caught.value) == message
+    assert refusal(lambda: build_function_spec(fn)) == message
 
 
 @pytest.mark.parametrize(
@@ -441,9 +431,7 @@ def test_a_positional_typed_by_name_is_refused_where_a_flag_would_be(source: str
     namespace: dict[str, object] = {}
     exec(source, namespace)
     function = next(value for key, value in namespace.items() if key != "__builtins__")
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(function)  # type: ignore[arg-type]
-    assert str(caught.value) == message
+    assert refusal(lambda: build_function_spec(function)) == message  # type: ignore[arg-type]
 
 
 def test_a_positional_by_place_only_shares_no_name_with_flags() -> None:
@@ -496,9 +484,7 @@ _DICT_POSITIONAL = (
 def test_a_type_no_text_makes_is_refused(annotation: object, said: str) -> None:
     namespace: dict[str, object] = {"annotation": annotation}
     exec("def f(p: annotation, /) -> None: ...", namespace)
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_function_spec(namespace["f"])               # type: ignore[arg-type]
-    assert str(caught.value) == f"f: {said}"
+    assert refusal(lambda: build_function_spec(namespace["f"])) == f"f: {said}"  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("annotation", [
@@ -527,6 +513,4 @@ def test_a_class_s_flag_of_no_text_is_refused_and_its_private_state_is_not() -> 
         def go(self) -> None: ...
 
     build_app_spec(Ok)
-    with pytest.raises(KremyDefinitionError) as caught:
-        build_app_spec(Bad)
-    assert str(caught.value) == "Bad: env is a Pos, " + _FIX.format("Pos")
+    assert refusal(lambda: build_app_spec(Bad)) == "Bad: env is a Pos, " + _FIX.format("Pos")

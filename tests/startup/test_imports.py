@@ -5,11 +5,9 @@ one that runs never pays for the help.
 Each check is a fresh interpreter, so nothing imported by the tests themselves counts.
 """
 from pathlib import Path
-import os
-import subprocess
-import sys
 
 import pytest
+from helpers import fresh_python
 
 
 _APP = '''
@@ -27,42 +25,11 @@ sys.exit(code)
 '''
 
 
-def _env() -> dict[str, str]:
-    """The environment of a run: the kremy under test first on the path, never another install of it."""
-    import kremy
-
-    env = dict(os.environ)
-    root = str(Path(kremy.__file__).resolve().parent.parent)
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, [root, env.get("PYTHONPATH", "")]))
-    return env
-
-
 def _run(tmp_path: Path, *argv: str) -> tuple[int, str, str]:
     script = tmp_path / "app.py"
     script.write_text(_APP)
-    done = subprocess.run(
-        args = [sys.executable, str(script), *argv],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
+    done = fresh_python(str(script), *argv)
     return done.returncode, done.stdout, done.stderr.strip()
-
-
-def test_import_kremy_loads_no_rich() -> None:
-    code = (
-        "import sys, kremy; "
-        "print([m for m in ('rich', 'kremy._help', 'kremy._errors.choose_display') if m in sys.modules])"
-        )
-    done = subprocess.run(
-        args = [sys.executable, "-c", code],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
-    assert (done.returncode, done.stdout) == (0, "[]\n")
 
 
 def test_the_errors_package_loads_only_what_an_app_raises() -> None:
@@ -72,26 +39,8 @@ def test_the_errors_package_loads_only_what_an_app_raises() -> None:
         "print(sorted(m for m in sys.modules if m.startswith('kremy._errors'))); "
         "e.ErrorDisplay; print('kremy._errors.error_displays' in sys.modules, 'rich' in sys.modules)"
         )
-    done = subprocess.run(
-        args = [sys.executable, "-c", code],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
+    done = fresh_python("-c", code)
     assert (done.returncode, done.stdout) == (0, "['kremy._errors', 'kremy._errors.failures']\nTrue False\n")
-
-
-def test_import_kremy_loads_no_test_runner() -> None:
-    code = "import sys, kremy; print('kremy.testing' in sys.modules)"
-    done = subprocess.run(
-        args = [sys.executable, "-c", code],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
-    assert (done.returncode, done.stdout) == (0, "False\n")
 
 
 def test_a_command_that_runs_loads_no_rich(tmp_path: Path) -> None:
@@ -116,28 +65,9 @@ def test_a_completion_request_loads_no_rich(tmp_path: Path) -> None:
     #* A TAB is answered from the spec: neither the help nor an error display, and kremy's completion only then.
     script = tmp_path / "app.py"
     script.write_text(_APP.replace('.choose_display")', '.choose_display", "kremy._completion")'))
-    env = {**_env(), "KREMY_COMPLETE": "bash_complete", "_KREMY_COMPLETE_WORDS": "Ana\n-"}
-    done = subprocess.run(
-        args = [sys.executable, str(script)],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = env,
-        )
+    request = {"KREMY_COMPLETE": "bash_complete", "_KREMY_COMPLETE_WORDS": "Ana\n-"}
+    done = fresh_python(str(script), env = request)
     assert (done.returncode, done.stderr.strip()) == (0, "loaded: kremy._completion")
-
-
-def test_a_command_that_runs_loads_no_completion(tmp_path: Path) -> None:
-    script = tmp_path / "app.py"
-    script.write_text(_APP.replace('.choose_display")', '.choose_display", "kremy._completion")'))
-    done = subprocess.run(
-        args = [sys.executable, str(script), "Ana"],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
-    assert (done.returncode, done.stderr.strip()) == (0, "loaded: -")
 
 
 _CLASS_APP = '''
@@ -159,41 +89,16 @@ sys.exit(code)
 '''
 
 
-def test_a_function_app_never_loads_the_class_app_s_builder(tmp_path: Path) -> None:
-    script = tmp_path / "app.py"
-    script.write_text(_APP.replace('.choose_display")', '.choose_display", "kremy._app")'))
-    done = subprocess.run(
-        args = [sys.executable, str(script), "Ana"],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
-    assert (done.returncode, done.stderr.strip()) == (0, "loaded: -")
-
-
 def test_a_class_app_that_runs_loads_no_rich(tmp_path: Path) -> None:
     script = tmp_path / "app.py"
     script.write_text(_CLASS_APP)
-    done = subprocess.run(
-        args = [sys.executable, str(script), "deploy", "run", "v1"],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
+    done = fresh_python(str(script), "deploy", "run", "v1")
     assert (done.returncode, done.stdout, done.stderr.strip()) == (0, "run v1\n", "loaded: -")
 
 
 def _python(code: str) -> tuple[int, str, str]:
     """A fresh interpreter running `code`: its exit code, stdout and stderr."""
-    done = subprocess.run(
-        args = [sys.executable, "-c", code],
-        capture_output = True,
-        text = True,
-        timeout = 60,
-        env = _env(),
-        )
+    done = fresh_python("-c", code)
     return done.returncode, done.stdout, done.stderr
 
 

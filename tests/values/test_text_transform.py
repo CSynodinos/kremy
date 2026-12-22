@@ -2,9 +2,9 @@
 `TextTransform[T]`: a type of the app's own, made from the one word typed by `transform`. The command reads `.value`; a
 `ValueError`'s reason is reworded as any value's; `words` is the help's wording, short and long.
 """
+from functools import partial
 import inspect
 from types import new_class
-import sys
 
 import pytest
 from enforced import validate
@@ -12,12 +12,7 @@ from enforced import validate
 from kremy import KremyDefinitionError, Main, TextTransform
 from kremy._help import build_help_display
 from kremy._spec import build_function_spec
-from kremy.testing import Runner
-
-
-@pytest.fixture(autouse = True)
-def _program(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["app"])
+from helpers import outcome, refusal
 
 
 class KeyValueFlag(TextTransform[tuple[str, str]]):
@@ -51,9 +46,7 @@ def deploy(target: Point, /, *, env: list[KeyValueFlag] = []) -> str:
     return f"{target.value} " + " ".join(f"{key}={value}" for key, value in (pair.value for pair in env))
 
 
-def run(argv: list[str]) -> tuple[int, str, str]:
-    result = Runner(Main(deploy), program = "app").invoke(argv)
-    return result.exit_code, result.stdout, result.stderr
+run = partial(outcome, deploy)
 
 
 def test_the_command_reads_value() -> None:
@@ -63,12 +56,20 @@ def test_the_command_reads_value() -> None:
 def test_a_wrong_word_is_reworded() -> None:
     code, _, err = run(["3,4", "--env", "A=1", "--env", "oops"])
     assert code == 2
-    assert err.splitlines()[0] == 'error: --env (the second): "oops" is not a KEY=VALUE pair: write it as KEY=VALUE'
+    assert err.splitlines() == [
+        'error: --env (the second): "oops" is not a KEY=VALUE pair: write it as KEY=VALUE',
+        "usage: app <target: Point[text]> [--env <key=value>]...",
+        "see: app --help",
+        ]
     code, _, err = run(["x,4"])
-    assert err.splitlines()[0] == 'error: <target>: "x,4" is not a Point[text]: write it as X,Y'
+    assert err.splitlines() == [
+        'error: <target>: "x,4" is not a Point[text]: write it as X,Y',
+        "usage: app <target: Point[text]> [--env <key=value>]...",
+        "see: app --help",
+        ]
 
 
-def test_the_help_s_wording() -> None:
+def test_the_help_shows_a_transform_s_words() -> None:
     display = build_help_display(build_function_spec(deploy), program = "app")
     assert display.usage == "app <target: Point[text]> [--env <key=value>]..."
     assert (display.positionals[0].wording, display.flags[0].wording) == ("Point[text]", "repeatable a KEY=VALUE pair")
@@ -163,7 +164,7 @@ def test_a_transform_returning_its_type_is_kept_whole() -> None:
         Point("x")
 
 
-_PARSE_OF_TEXT = (
+_TRANSFORM_OF_TEXT = (
     "Text.transform returned an object of type str, and Text is a TextTransform[int]: make transform return its int, or raise "
     "ValueError when the word is wrong"
     )
@@ -175,9 +176,8 @@ def test_a_transform_returning_another_type_is_refused_however_it_is_made() -> N
 
     with pytest.raises(KremyDefinitionError) as made:
         Text("7")
-    with pytest.raises(KremyDefinitionError) as converted:
-        take(["7"])                                             # type: ignore[list-item]  # through a list's conversion
-    assert str(made.value) == str(converted.value) == _PARSE_OF_TEXT
+    assert str(made.value) == _TRANSFORM_OF_TEXT
+    assert refusal(lambda: take(["7"])) == _TRANSFORM_OF_TEXT       # type: ignore[list-item]  # through a list's conversion
     assert made.value.about is Text
 
 
@@ -185,7 +185,7 @@ def test_a_list_of_a_wrong_transform_refuses_the_app(capsys: pytest.CaptureFixtu
     def take(*, value: list[Text]) -> None: ...
 
     assert Main(take)(["--value", "7"]) == 1
-    assert capsys.readouterr().err.splitlines()[0] == f"KremyDefinitionError: {_PARSE_OF_TEXT}"
+    assert capsys.readouterr().err.splitlines()[0] == f"KremyDefinitionError: {_TRANSFORM_OF_TEXT}"
 
 
 class Ratio(TextTransform[float]):

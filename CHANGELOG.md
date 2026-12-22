@@ -100,6 +100,8 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
     was glued to its flag (`--token:s3cret`, `--tokens3cret`): it is now `<secret>`;
   - in a `write:` line that read a secret flag misspelled as another flag (`vault run --toen s3cret`, where `run` has
     `--times`): there is none now;
+  - in the `write:` line of a bundle that ends in a secret with a dash first and a space in it (`-qp-my s3cret`), which
+    kept what follows the space;
   - in a `TableOut` cell, now masked as when it is printed.
 - **`Executable("./ls")` ran the system's `ls`:** pathlib drops the `./`, and a name with no folder is looked for on
   `PATH`. A program of the current folder is now held as its whole path. A folder of a program's name (`git/`) no longer
@@ -131,7 +133,8 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 - An `Args:` entry whose type has parentheses of its own (`cb (Callable[[int], str], default f()): ...`) lost its doc.
 - A plugin that calls `sys.exit` as it is imported or made ended the app; it is disabled, as any that fails.
 - **A `write:` line** cut a value that holds ` or `, and didn't quote a program whose path has a space; `--n1_000` for
-  the flag `-n` had none (now `-n 1_000`).
+  the flag `-n` had none (now `-n 1_000`), and a bundle's value with a dash first and a space in it (`-qt-5 degrees`)
+  had none or was written without its quotes.
 - A value that isn't one of a type's choices is told their values alone (`is not one of red | blue`), whatever wraps the
   type, and `a UUID` (was `an UUID`).
 - The usage line under an error lists `--verbose` and `--log` whatever the error was.

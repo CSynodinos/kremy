@@ -72,7 +72,7 @@ def test_a_class_app_reads_them_wherever_its_flags_are(argv: str, printed: str) 
     assert (result.exit_code, result.stdout, result.stderr) == (0, printed, "")
 
 
-def _first_lines(runner: Runner, argv: str, count: int = 2) -> list[str]:
+def _first_lines(runner: Runner, argv: str | list[str], count: int = 2) -> list[str]:
     result = runner.invoke(argv)
     assert (result.exit_code, result.stdout) == (2, "")
     return result.stderr.splitlines()[:count]
@@ -108,6 +108,21 @@ def test_a_value_in_the_bundle_is_written_apart_and_kept(argv: str, written: str
         f"write: app {written}\n"
         f"{_FUNCTION_TAIL}"
         )
+
+
+def test_a_value_starting_with_a_dash_in_the_bundle_keeps_its_spaces() -> None:
+    def note(*, quiet: Annotated[bool, flag(short = "q")] = False, text: Annotated[str, flag(short = "t")] = "") -> str:
+        return repr(text)
+
+    runner = Runner(Main(note), program = "app")
+    assert _first_lines(runner, ["-qt-5 degrees"]) == [
+        "error: -qt-5 degrees: -t takes a value, so it is a word of its own",
+        "write: app -q -t '-5 degrees'",
+        ]
+    assert _first_lines(runner, ["-qt-x y"]) == [
+        "error: -qt-x y: -t takes a value, so it is a word of its own",
+        "write: app -q '-t=-x y'",
+        ]
 
 
 def test_a_value_in_the_bundle_leaves_the_next_word_to_be_read() -> None:

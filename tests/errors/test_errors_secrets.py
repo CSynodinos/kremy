@@ -463,6 +463,10 @@ _TOO_MANY = "app takes at most 2 arguments (<user>, <password>)"
     (login, ["--password", "correct", "-s3cret"], "error: <secret> is not a flag of app\n"),
     #* ... or what starts with a flag's letter, no fix line writing it.
     (put, ["bob", "-ns3cret"], "error: -n<secret>: a flag's value is a word of its own\nerror: app needs <key>\n"),
+    (put, ["bob", "-n-5=s3cret"], "error: -n<secret>: a flag's value is a word of its own\nerror: app needs <key>\n"),
+    #* A dash first and a space in it, glued to a bundle's last letter: hidden whole.
+    (user_short, ["ana", "-qp-my s3cret"],
+     "error: -qp<secret>: -p takes a value, so it is a word of its own\nwrite: app ana -q -p=<secret>\n"),
     #* The rest of a word that starts with what takes a secret.
     (login, ["--password:s3cret"], "error: --password:<secret> is not a flag of app\nwrite: app --password <secret>\n"),
     (login, ["--passwords3cret"], "error: --password<secret> is not a flag of app\nwrite: app --password <secret>\n"),

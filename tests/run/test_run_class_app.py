@@ -22,6 +22,7 @@ from kremy._help import build_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
 from cases.app_cases import app_with
 from helpers import outcome
+from kremy.testing import plain_text
 
 
 pytestmark = pytest.mark.usefixtures("posix_forms", "app_py")
@@ -481,10 +482,10 @@ def test_an_app_command_s_help() -> None:
 
 
 def test_each_table_is_boxed_on_a_terminal() -> None:
-    plain = re.sub(r"\x1b\[[0-9;]*m", "", helped(("deploy", "run"), colour = True))
+    plain = plain_text(helped(("deploy", "run"), colour = True))
     titles = re.findall(r"╭─ (.+?) ─", plain)
     assert titles == ["Arguments", "Flags", "deploy flags", "Global flags"]
-    assert re.findall(r"╭─ (.+?) ─", re.sub(r"\x1b\[[0-9;]*m", "", helped((), colour = True))) == [
+    assert re.findall(r"╭─ (.+?) ─", plain_text(helped((), colour = True))) == [
         "Commands", "Global flags",
         ]
 

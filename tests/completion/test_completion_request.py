@@ -3,7 +3,7 @@ The answer to `KREMY_COMPLETE`: a shell's script, a request's candidates (a line
 started through Python refused, an exception swallowed; and the app itself never run, entered or levelled.
 """
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 import sys
 
 import pytest
@@ -60,7 +60,13 @@ def answered(monkeypatch: pytest.MonkeyPatch) -> tuple[Calls, list[Candidate]]:
     calls: Calls = []
     given: list[Candidate] = []
 
-    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, has_version: bool) -> list[Candidate]:
+    def complete(
+        app: AppSpec | CommandSpec,
+        words: Sequence[str],
+        current: str,
+        *,
+        has_version: bool,
+        ) -> list[Candidate]:
         calls.append((app, list(words), current, has_version))
         return given
 
@@ -73,7 +79,8 @@ def answered(monkeypatch: pytest.MonkeyPatch) -> tuple[Calls, list[Candidate]]:
 @pytest.mark.parametrize("shell", SHELLS)
 def test_a_script_request_prints_the_shell_s_script_for_the_program(shell: str) -> None:
     result = Runner(Main(greet), program = "mycli").invoke([], env = {"KREMY_COMPLETE": shell})
-    assert result == Result(exit_code = 0, stdout = _script(shell, "mycli"), stderr = "", output = _script(shell, "mycli"))
+    script = _script(shell, "mycli")
+    assert result == Result(exit_code = 0, stdout = script, stderr = "", output = script)
 
 
 def test_a_class_app_s_script_is_for_its_program() -> None:
@@ -86,7 +93,10 @@ def test_the_words_typed_after_the_program_are_ignored_by_a_script_request() -> 
     assert (result.exit_code, result.stdout, result.stderr) == (0, _script("fish", "mycli"), "")
 
 
-def test_on_windows_the_command_is_named_without_its_exe(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_on_windows_the_command_is_named_without_its_exe(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "argv", ["C:\\venv\\Scripts\\mycli.exe"])
     monkeypatch.setenv("KREMY_COMPLETE", "bash")
@@ -94,7 +104,10 @@ def test_on_windows_the_command_is_named_without_its_exe(monkeypatch: pytest.Mon
     assert capsys.readouterr() == (_script("bash", "mycli"), "")
 
 
-def test_off_windows_an_exe_suffix_is_part_of_the_name(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_off_windows_an_exe_suffix_is_part_of_the_name(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "argv", ["/opt/bin/mycli.exe"])
     monkeypatch.setenv("KREMY_COMPLETE", "bash")
@@ -302,7 +315,7 @@ def test_every_shell_s_request_is_answered_alike(answered: tuple[Calls, list[Can
 # ── a request: what goes wrong is swallowed ──────────────────────────────────
 
 def _breaking(monkeypatch: pytest.MonkeyPatch) -> None:
-    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, has_version: bool) -> list[Candidate]:
+    def complete(*given: object, **options: object) -> list[Candidate]:
         raise RuntimeError("the engine broke")
 
     monkeypatch.setattr(engine, "complete", complete)
@@ -359,9 +372,9 @@ def test_a_request_never_runs_enters_or_levels_the_app(
     seen: list[int] = []
     original = engine.complete
 
-    def complete(app: AppSpec | CommandSpec, words: Sequence[str], current: str, *, has_version: bool) -> list[Candidate]:
+    def complete(*given: Any, **options: Any) -> list[Candidate]:
         seen.append(verbosity_level())
-        return original(app, words, current, has_version = has_version)
+        return original(*given, **options)
 
     monkeypatch.setattr(engine, "complete", complete)
     runner = Runner(Main(Watched, verbosity = True), program = "watched")

@@ -3,7 +3,6 @@
 Python ever shown; `KREMY_DEBUG` and the environment variables kremy reads.
 """
 from collections.abc import Callable
-import re
 import sys
 
 import pytest
@@ -68,7 +67,7 @@ def test_a_fix_line_is_never_wrapped() -> None:
 
 def test_rendered_boxed_on_a_terminal() -> None:
     coloured = display_of(greet, ["Ana", "--lod"]).render(width = 70, colour = True)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == (
+    assert plain_text(coloured) == (
         "╭─ Error ────────────────────────────────────────────────────────────╮\n"
         "│ --lod is not a flag of app.py                                      │\n"
         "│ write: python3 app.py Ana --loud                                   │\n"
@@ -81,7 +80,7 @@ def test_rendered_boxed_on_a_terminal() -> None:
 def test_a_fix_line_wider_than_the_box_goes_under_it_whole() -> None:
     #* inside, rich would wrap it; under the box the terminal does, and a copy keeps it one line
     coloured = display_of(greet, ["Ana", "--regoin=eu-west-1-long"]).render(width = 40, colour = True)
-    assert re.sub(r"\x1b\[[0-9;]*m", "", coloured) == (
+    assert plain_text(coloured) == (
         "╭─ Error ──────────────────────────────╮\n"
         "│ --regoin is not a flag of app.py     │\n"
         "╰──────────────────────────────────────╯\n"

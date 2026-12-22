@@ -10,9 +10,9 @@ from enforced import Check
 
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._help import build_help_display
-from kremy._spec import AppSpec, build_function_spec
+from kremy._spec import build_function_spec
 from cases.app_cases import app_with
-from helpers import outcome, refusal
+from helpers import app_spec, outcome, refusal
 
 
 def greet(
@@ -95,8 +95,7 @@ def test_a_class_app_s_short_names() -> None:
     assert outcome(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
     code, _, err = outcome(cli, ["-v", "deploy", "run", "v1", "--verbose"])
     assert (code, err.splitlines()[0]) == (2, "error: --verbose is typed twice: type it once")
-    root = cli._root                                     # pyright: ignore[reportPrivateUsage]
-    assert isinstance(root, AppSpec)
+    root = app_spec(app_with(App, [Deploy]))
     rows = build_help_display(root.node(("deploy", "run")), program = "app")
     assert [row.name for row in rows.flags] == ["-d, --dry-run"]
     assert [[row.name for row in group] for _, group in rows.flag_groups] == [["-r, --region"], ["-v, --verbose"]]

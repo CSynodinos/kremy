@@ -311,7 +311,7 @@ def _cell_text(value: object, row: int, column: str) -> str:
     if value is None:
         return ""
     if isinstance(value, str):
-        return value
+        return str(value)                               # a SecretStr's is its mask, as when it is printed
 
     from ._printing.returns import is_worded
     from ._printing.wording import value_wording_maker

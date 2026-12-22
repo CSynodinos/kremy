@@ -162,7 +162,7 @@ class Main:
             plugins = self._plugins,
             check_app = self._check_app_layer,
             check = self._check_plugin,
-            depth = depth if depth is not None else 3,
+            depth = depth,
             )
         own = {name: node for name, node in spec.children.items() if name not in spec.plugins}
         checked: set[type] = {app}

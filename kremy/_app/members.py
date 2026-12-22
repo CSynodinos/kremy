@@ -6,7 +6,15 @@ the fix.
 from .checks import is_protocol
 from .flag_fields import RESERVED_NAME, field_default
 from .._classes import BaseApp, CommandGroup, KremyBase, PluginCommand, PluginGroup
-from .._spec import REQUIRED, KremyDefinitionError, annotation_name, hidden_flag_names, is_hidden, joined_with_and, value_as_code
+from .._spec import (
+    REQUIRED,
+    KremyDefinitionError,
+    annotation_name,
+    hidden_flag_names,
+    is_hidden,
+    joined_with_and,
+    value_as_code,
+    )
 from collections.abc import Callable, Iterator
 from dataclasses import Field, fields
 from types import FunctionType
@@ -46,7 +54,8 @@ def check_class_can_be_made(cls: type) -> None:
                 f"{abstract[0]}: ... = <default>"
                 )
         raise KremyDefinitionError(
-            f"{label} leaves {joined_with_and(abstract)} abstract, so no {label} can be made. Write def {abstract[0]}(self, ...) in {label}"
+            f"{label} leaves {joined_with_and(abstract)} abstract, so no {label} can be made. "
+            f"Write def {abstract[0]}(self, ...) in {label}"
             )
     if cls.__dictoffset__ == 0:
         raise KremyDefinitionError(

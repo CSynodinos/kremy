@@ -3,7 +3,7 @@ What a spec is made of: a command (`CommandSpec`), a group (`GroupSpec`), a clas
 a path (`LayerSpec`), a positional and a flag, a disabled plugin; the markers for no default and no annotation; and
 `KremyDefinitionError`, what refuses an app.
 """
-from typing import Final, Literal
+from typing import ClassVar, Final, Literal
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -211,8 +211,6 @@ class GroupSpec:
         private_methods (frozenset[str]): Its private methods' names, refused by name when typed.
         doc (str): The class's own docstring, cleaned, or empty.
         layers (tuple[LayerSpec, ...]): The app's layer, each group's above it, then its own.
-        plugin (str): The distribution it came from, for a plugin; empty otherwise.
-        positionals (tuple[Positional, ...]): None: a group takes none.
         hidden (bool): Typed as any group, but never listed or suggested, nor its commands (`hide`).
     """
     path: tuple[str, ...]
@@ -222,9 +220,8 @@ class GroupSpec:
     private_methods: frozenset[str] = frozenset()
     doc: str = ""
     layers: tuple[LayerSpec, ...] = ()
-    plugin: str = ""
-    positionals: tuple[Positional, ...] = ()
     hidden: bool = False
+    positionals: ClassVar[tuple[Positional, ...]] = ()      # a group takes none
 
 
 @dataclass(frozen = True, slots = True)
@@ -273,8 +270,6 @@ class AppSpec:
         plugin_versions (dict[str, str]): What `--version` prints on a plugin's path (`mycli-cache 0.4.1`), by its
             command's name; only for a plugin whose distribution has a version.
         disabled_plugins (tuple[DisabledPlugin, ...]): The plugins that were disabled, each with its reason.
-        path (tuple[str, ...]): Empty: no word reaches the app.
-        positionals (tuple[Positional, ...]): None.
     """
     target: type
     flags: tuple[Flag, ...]
@@ -285,8 +280,8 @@ class AppSpec:
     plugins: dict[str, str] = field(default_factory = dict[str, str])
     plugin_versions: dict[str, str] = field(default_factory = dict[str, str])
     disabled_plugins: tuple[DisabledPlugin, ...] = ()
-    path: tuple[str, ...] = ()
-    positionals: tuple[Positional, ...] = ()
+    path: ClassVar[tuple[str, ...]] = ()                    # no word reaches the app
+    positionals: ClassVar[tuple[Positional, ...]] = ()
 
     def node(self, path: tuple[str, ...]) -> "AppSpec | GroupSpec | CommandSpec":
         """What a path the scanner read reaches: the app for `()`, a group, or a command."""

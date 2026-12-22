@@ -2,6 +2,7 @@
 A refusal raised while a module is imported (`@flags` above a class with a method) is shown as `run` shows one when
 nothing catches it; every other exception goes to the hook that was there.
 """
+from pathlib import Path
 import sys
 from types import TracebackType
 
@@ -36,7 +37,12 @@ def test_an_uncaught_refusal_is_shown_as_kremy_shows_one(hooked: list[BaseExcept
     error = _refusal()
     sys.excepthook(type(error), error, error.__traceback__)
     shown = capsys.readouterr().err
-    assert shown.startswith("KremyDefinitionError: ") and "Odd" in shown
+    line = _refusal.__code__.co_firstlineno + 2         # `@flags`, above `class Odd`
+    assert shown == (
+        "KremyDefinitionError: Odd has a method, go(): a @flags class holds flags only. Put the method in a plain class "
+        "and mix both in\n"
+        f"  at {Path('tests/test_errors_uncaught.py')}:{line}, in _refusal.<locals>.Odd\n"
+        )
     assert hooked == []                                # drawn by kremy, not passed on
 
 

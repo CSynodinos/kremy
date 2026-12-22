@@ -262,10 +262,7 @@ def test_problem_kinds(annotation: object, text: str, kind: str, expected: str) 
     def command(*, x) -> None: ...
 
     command.__annotations__ = {"x": annotation}
-    ((typed_as, item, got_kind, got_text, got_expected),) = problems(command, ["-x", text])
-    assert (typed_as, item, got_kind, got_text) == ("-x", None, kind, text)
-    assert got_expected                                 # enforced names it: the help's wording rewrites it
-    assert expected in got_expected or got_expected in expected
+    assert problems(command, ["-x", text]) == [("-x", None, kind, text, expected)]
 
 
 def test_items_of_a_list_flag() -> None:

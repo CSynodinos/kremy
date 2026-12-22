@@ -230,8 +230,11 @@ def test_a_word_without_a_key() -> None:
 def test_a_key_typed_twice_has_no_fix_line() -> None:
     result = runner.invoke("--env A=1 --limit cpu=1 --env A=2")
     assert result.exit_code == 2
-    assert result.stderr.splitlines()[:2] == ["error: --env gives A twice: type it once", result.stderr.splitlines()[1]]
-    assert not result.stderr.splitlines()[1].startswith("write:")
+    assert result.stderr == (
+        "error: --env gives A twice: type it once\n"
+        "usage: app [--env <KEY=VALUE>]... [--limit <KEY=int>]... [--bare <KEY=VALUE>]...\n"
+        "see: app --help\n"
+        )
 
 
 def test_the_same_key_in_two_flags_is_fine() -> None:
@@ -281,12 +284,21 @@ def test_a_value_problem_names_the_form_typed() -> None:
 
 
 def test_a_secret_value_is_never_shown() -> None:
-    def tagged(*, tokens: dict[str, SecretStr] = {}) -> str:
+    def tagged(*, tokens: dict[str, SecretStr] = {"main": SecretStr("s3cret")}) -> str:
         return ",".join(tokens)
 
-    result = Runner(Main(tagged)).invoke("--tokens a=1 --tokens b=2")
-    assert (result.exit_code, result.stdout) == (0, "a,b\n")
-    assert Runner(Main(tagged)).invoke("--tokens a=1").stdout == "a\n"
+    app = Runner(Main(tagged))
+    assert (app.invoke("--tokens a=1 --tokens b=2").stdout, app.invoke("").stdout) == ("a,b\n", "main\n")
+    usage = "usage: app [--tokens <KEY=secret>]...\n"
+    assert app.invoke("--tokens s3cret").stderr == (
+        'error: --tokens needs KEY=VALUE: "<secret>" has no =\n'
+        f"write: app --tokens <KEY=secret>\n{usage}see: app --help\n"
+        )
+    assert app.invoke("--tokens =s3cret").stderr == (
+        'error: --tokens needs a key before the =: "=<secret>"\n'
+        f"write: app --tokens <KEY=secret>\n{usage}see: app --help\n"
+        )
+    assert app.invoke("--help").stdout == f"{usage}\nFlags\n  --tokens  repeatable KEY=secret text\n"
 
 
 def test_a_value_problem_with_another_flag_s_problem() -> None:

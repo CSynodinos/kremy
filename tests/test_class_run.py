@@ -314,8 +314,7 @@ def worded(argv: list[str]) -> ErrorLine:
     (["deploy", "run", "v1", "--fast"], '--fast is a flag of "app.py make", not of "app.py deploy run"', ""),
     (["deploy", "run", "v1", "--regoin", "eu"], '--regoin is not a flag of "app.py deploy run"',
      "python3 app.py deploy run v1 --region eu"),
-    (["make", "--_version", "x"], '--_version is not a flag of "app.py make"', "python3 app.py make --version x"[:0] or
-     "python3 app.py make --verbose x"),
+    (["make", "--_version", "x"], '--_version is not a flag of "app.py make"', "python3 app.py make --verbose x"),
     (["deploy", "run", "--tag", "v1"], "tag is typed by place, never by name", "python3 app.py deploy run v1"),
     (["deploy", "run"], '"app.py deploy run" needs <tag>', "python3 app.py deploy run <tag>"),
     (["--verbose", "make", "--verbose"], "--verbose is given twice: type it once", ""),
@@ -565,7 +564,7 @@ def test_random_lines_are_read_one_way_or_refused(seed: int) -> None:
         except UsageProblem as problem:
             ctx = RunContext(argv = tuple(argv), program = PROGRAM, target = App)
             line = usage_problem_line(problem, ctx)
-            assert line.text and "_" + "kind" not in line.text and problem.kind not in line.text, (argv, line)
+            assert line.text and problem.kind not in line.text, (argv, line)
             continue
         assert scan_app(SPEC, argv) == first        # the same words, the same reading
 

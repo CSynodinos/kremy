@@ -134,8 +134,7 @@ def shop_lines(draw: st.DrawFn) -> tuple[list[str], tuple[str, dict[str, object]
         expected = {"target": target, "replicas": replicas, "dry_run": dry_run}
     elif path == "deploy rollback":
         version = draw(st.integers(min_value = -9, max_value = 99))
-        #* By place, or by name (a plain positional may be): a negative number by place reads as a flag.
-        by_name = version < 0 or draw(st.booleans())
+        by_name = draw(st.booleans())                   # by place, or by name: a plain positional may be
         flags += [draw(_valued("--version", str(version)))] if by_name else []
         placed = [] if by_name else [str(version)]
         expected = {"version": version}

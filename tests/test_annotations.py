@@ -5,7 +5,7 @@
 from collections.abc import Iterator, Mapping, Sequence
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, NamedTuple, NewType, Optional, TypedDict
+from typing import Annotated, Any, Generic, Literal, NamedTuple, NewType, Optional, TypedDict
 
 import pytest
 
@@ -30,6 +30,8 @@ type Flipped[K, V] = dict[V, K]
 type Same[T] = T
 type Noted[T] = Annotated[T, "a note"]
 type Maybe[T] = T | None
+type Several[*Ts] = tuple[*Ts]
+type Ending[T, *Ts] = tuple[*Ts, T]
 type Nothing = None
 type Itself = Itself  # pyright: ignore[reportGeneralTypeIssues]
 type OrNone = OrNone | None  # pyright: ignore[reportGeneralTypeIssues]
@@ -50,6 +52,8 @@ MoreIds = NewType("MoreIds", Ids)
     (Same[Many[int]], list[int]),
     (Noted[int], int),
     (Maybe[int], int),
+    (Several[int, str], tuple[int, str]),
+    (Ending[int, str, float], tuple[str, float, int]),
     (Ids, list[int]),
     (Optional[MoreIds], list[int]),
     (int | str | None, int | str | None),
@@ -163,3 +167,7 @@ def test_what_holds_no_secret(annotation: object) -> None:
 def test_what_literals_and_annotated_hold_is_found_through_the_wrappers() -> None:
     assert literal_values(Many[Literal["a", 1]] | Literal[None]) == ("a", 1, None)
     assert metadata_in(Annotated[Noted[list[Annotated[int, "in"]]], "out"]) == ("out", "a note", "in")
+
+
+def test_a_bare_generic_is_one_class() -> None:
+    assert list(classes_in(Generic)) == [Generic]

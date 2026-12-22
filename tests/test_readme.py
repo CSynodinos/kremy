@@ -6,6 +6,7 @@ each is shown.
 """
 from pathlib import Path
 import importlib.util
+import re
 import sys
 
 import pytest
@@ -35,12 +36,20 @@ def test_every_command_prints_what_the_readme_says(made: tuple[dict[Path, str], 
 
 
 def test_the_pages_run_their_examples() -> None:
-    found = [block for page in examples.PAGES for block in examples.blocks(page.read_text(encoding = "utf-8"))]
-    readme = examples.blocks(examples.README.read_text(encoding = "utf-8"))
+    found = [block for page in examples.PAGES for block in examples.read_page(page.read_text(encoding = "utf-8"))[0]]
+    readme, _ = examples.read_page(examples.README.read_text(encoding = "utf-8"))
     assert sum(len(examples.commands(block)) for block in readme if block.kind == "console") >= 12
     assert sum(len(examples.commands(block)) for block in found if block.kind == "console") >= 60
     assert all({"file", "test", "not run"} & block.marks.keys() for block in found if block.kind == "python")
     assert any("test" in block.marks for block in found), "the test runner's example is never run"
+
+
+def test_every_page_of_the_site_is_run() -> None:
+    #* In the order of the site's menu, which its examples build on. The home page is the README.
+    config = (ROOT / "mkdocs.yml").read_text(encoding = "utf-8")
+    pages = re.findall(r"^  - [^:]+: ([\w-]+)\.md$", config, re.MULTILINE)
+    assert pages[0] == "index" and pages[-1] == "changelog"
+    assert [page.stem for page in examples.PAGES] == ["README", *pages[1:-1]]
 
 
 @_AS_ON_LINUX
@@ -65,7 +74,7 @@ def test_a_wrong_output_is_caught(tmp_path: Path) -> None:
         "\n```python\nprint('never marked')\n```\n",
         encoding = "utf-8",
         )
-    failures = examples.run_readme(readme).failures
+    failures = examples.run_pages([readme]).failures
     assert len(failures) == 2
     assert any(failure.startswith("README line 17: a python block needs") for failure in failures)
     assert any("--- the page says:\nhello\n--- it prints:\nhi" in failure for failure in failures)
@@ -80,10 +89,40 @@ def test_a_file_that_holds_something_else_is_caught(tmp_path: Path) -> None:
         "\n<!-- holds: missing.txt -->\n```text\nanything\n```\n",
         encoding = "utf-8",
         )
-    assert examples.run_readme(readme).failures == [
+    assert examples.run_pages([readme]).failures == [
         "README line 18: out.txt\n--- the page says:\nnot said\n--- it holds:\nsaid",
         "README line 23: missing.txt\n--- the page says:\nanything\n--- it holds:\n(no file missing.txt)",
         ]
+
+
+def test_a_marker_that_marks_nothing_is_caught(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "<!-- instal -->\n```toml\n[project]\n```\n"
+        "<!-- render: x -->\n```text\nplain\n```\n"
+        "<!-- holds: out.txt -->\nwords between\n\n```text\nplain\n```\n"
+        "<!-- file: app -->\n```python\nprint()\n",
+        encoding = "utf-8",
+        )
+    assert examples.run_pages([readme]).failures == [
+        "README line 1: <!-- instal --> is no marker: write one of file, test, not run, install, render, holds",
+        "README line 5: <!-- render --> goes before a console block, not a text one",
+        "README line 9: <!-- holds --> is before no block",
+        "README line 16: the ```python block is never closed",
+        ]
+
+
+def test_an_example_runs_the_same_whatever_the_shell_has_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in (("KREMY_COMPLETE", "bash"), ("FORCE_COLOR", "1"), ("COLUMNS", "20"), ("KREMY_DEBUG", "1")):
+        monkeypatch.setenv(name, value)
+    readme = tmp_path / "README.md"
+    app = "from kremy import run\n\ndef hi(name: str) -> str:\n    return name\n\nrun(hi)\n"
+    readme.write_text(
+        f"<!-- file: hi -->\n```python\n{app}```\n```console\n$ hi --nam a\n"
+        "error: --nam is not a flag of hi\nwrite: hi --name a\nusage: hi <name: text>\nsee: hi --help\n```\n",
+        encoding = "utf-8",
+        )
+    assert examples.run_pages([readme]).failures == []
 
 
 def test_a_failing_test_is_caught(tmp_path: Path) -> None:
@@ -92,7 +131,7 @@ def test_a_failing_test_is_caught(tmp_path: Path) -> None:
         "<!-- test: test_x.py -->\n```python\ndef test_ok():\n    pass\n\n\ndef test_bad():\n    assert 1 == 2\n```\n",
         encoding = "utf-8",
         )
-    [failure] = examples.run_readme(readme).failures
+    [failure] = examples.run_pages([readme]).failures
     assert failure.startswith("README line 3: test_x.py fails\ntest_bad:\nTraceback (most recent call last):\n")
     assert failure.endswith("\nAssertionError")
     assert "test_ok" not in failure

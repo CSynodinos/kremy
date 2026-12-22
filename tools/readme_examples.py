@@ -18,7 +18,8 @@ Their fenced blocks, in order, after a marker (an HTML comment, which GitHub and
 
 A ```console block holds `$ command` lines, each followed by its exact output (plain, as in a log), compared
 whole. Each command runs in a fresh interpreter, in one folder for all the pages, `COLUMNS` fixed. Every
-```python block has a marker: an example that is never run is one that may be wrong.
+```python block has a marker, and a marker misspelled or before another kind of block is a failure: an example that is
+never run is one that may be wrong.
 
     python tools/readme_examples.py            write the images again
     python tools/readme_examples.py --check    only say what is wrong or out of date
@@ -40,42 +41,75 @@ ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 #* The README, then the site's pages in the order of `mkdocs.yml`'s nav: the order their examples build on each other.
 PAGES = [README, *(ROOT / "docs" / f"{name}.md" for name in (
-    "functions", "class-apps", "values", "errors", "output", "plugins", "testing",
+    "functions", "class-apps", "values", "errors", "output", "plugins", "completion", "testing",
     ))]
 IMAGES = ROOT / "assets" / "readme"
 #* The width every example is run at: a README's code block shows about this much on GitHub and on PyPI.
 WIDTH = 80
 
 
-# ── the blocks of the README ─────────────────────────────────────────────────
+# ── the blocks of a page ──────────────────────────────────────────────────────
 
 @dataclass
 class Block:
     kind: str                                   # python, toml, console, or another fence's language
     source: str
-    line: int                                   # where the code starts in the README
+    line: int                                   # where the code starts in the page
     marks: dict[str, str] = field(default_factory = dict)
 
 
-def blocks(text: str) -> list[Block]:
-    """Every fenced block, with the markers just before it (HTML lines between them are skipped)."""
+#* Each marker, and the kind of block it goes before (`None`: any).
+_MARKERS: dict[str, str | None] = {
+    "file": "python",
+    "test": "python",
+    "not run": "python",
+    "install": "toml",
+    "render": "console",
+    "holds": None,
+    }
+
+
+def read_page(text: str) -> tuple[list[Block], list[str]]:
+    """
+    Every fenced block, with the markers just before it (HTML lines between them are skipped); and the page's mistakes,
+    each naming its line: a marker there is none of, one before another kind of block or before none, a fence never
+    closed. Skipped in silence, each would leave an example that is never run.
+    """
     found: list[Block] = []
+    mistakes: list[str] = []
     lines = text.splitlines()
-    marks: dict[str, str] = {}
+    marks: dict[str, tuple[str, int]] = {}              # each marker's value and line
+
+    def lost_marks() -> None:
+        mistakes.extend(f"line {number}: <!-- {name} --> is before no block" for name, (_, number) in marks.items())
+        marks.clear()
+
     index = 0
     while index < len(lines):
         line = lines[index].strip()
         if (marker := re.fullmatch(r"<!--\s*([\w ]+?)\s*(?::\s*(\S+))?\s*-->", line)) is not None:
-            marks[marker[1]] = marker[2] or ""
+            if marker[1] in _MARKERS:
+                marks[marker[1]] = (marker[2] or "", index + 1)
+            else:
+                mistakes.append(f"line {index + 1}: <!-- {marker[1]} --> is no marker: write one of {', '.join(_MARKERS)}")
         elif line.startswith("```") and len(line) > 3:
-            end = next(j for j in range(index + 1, len(lines)) if lines[j].strip() == "```")
-            found.append(Block(line[3:].strip(), "\n".join(lines[index + 1:end]), index + 2, marks))
-            marks = {}
+            kind = line[3:].strip()
+            end = next((j for j in range(index + 1, len(lines)) if lines[j].strip() == "```"), None)
+            if end is None:
+                mistakes.append(f"line {index + 1}: the ```{kind} block is never closed")
+                return found, mistakes
+            for name, (_, number) in marks.items():
+                if _MARKERS[name] not in (None, kind):
+                    mistakes.append(f"line {number}: <!-- {name} --> goes before a {_MARKERS[name]} block, not a {kind} one")
+            values = {name: value for name, (value, _) in marks.items()}
+            found.append(Block(kind, "\n".join(lines[index + 1:end]), index + 2, values))
+            marks.clear()
             index = end
         elif line and not line.startswith("<"):
-            marks = {}                          # a marker belongs to the block right after it
+            lost_marks()                                # a marker belongs to the block right after it
         index += 1
-    return found
+    lost_marks()
+    return found, mistakes
 
 
 def _without_carets(text: str) -> str:
@@ -97,69 +131,97 @@ def commands(block: Block) -> list[tuple[str, str]]:
 # ── running them ─────────────────────────────────────────────────────────────
 
 @dataclass
-class Ran:
+class CommandRun:
     block: Block
     command: str
     expected: str
-    plain: str                                  # the output with colours off, as the README shows it
+    plain: str                                  # the output with colours off, as the page shows it
     coloured: str = ""                          # with colours on (a rendered block only)
 
 
 @dataclass
 class Outcome:
-    ran: list[Ran] = field(default_factory = list)
+    runs: list[CommandRun] = field(default_factory = list)
     failures: list[str] = field(default_factory = list)
 
 
-def run_readme(readme: Path | list[Path] = PAGES, *, colours: bool = False) -> Outcome:
+def run_pages(pages: list[Path] = PAGES, *, colours: bool = False) -> Outcome:
     """Every block of every page, in order: the apps written, the distributions installed, the commands run."""
-    pages = [readme] if isinstance(readme, Path) else readme
-    outcome = Outcome()
     with tempfile.TemporaryDirectory() as folder:
+        run = _Run(Path(folder), colours)
+        for page in pages:
+            found, mistakes = read_page(page.read_text(encoding = "utf-8"))
+            run.outcome.failures += [f"{_page_name(page)} {mistake}" for mistake in mistakes]
+            for block in found:
+                run.block(block, f"{_page_name(page)} line {block.line}")
+    return run.outcome
+
+
+class _Run:
+    """One run of the pages: its folder of apps, its installed distributions, and what came of it."""
+
+    def __init__(self, folder: Path, colours: bool) -> None:
         #* Resolved: on macOS the temporary folder is a link (/var to /private/var), and a traceback names the real path.
-        apps, site = Path(folder, "apps").resolve(), Path(folder, "site").resolve()
-        apps.mkdir()
-        site.mkdir()
-        for page, block in ((page, block) for page in pages for block in blocks(page.read_text(encoding = "utf-8"))):
-            where = f"{_page_name(page)} line {block.line}"
-            if block.kind == "python":
-                try:
-                    compile(block.source, where, "exec", dont_inherit = True)
-                except SyntaxError as error:
-                    outcome.failures.append(f"{where}: {error}")
-                    continue
-                if "file" in block.marks:
-                    (apps / block.marks["file"]).write_text(block.source + "\n", encoding = "utf-8")
-                elif "test" in block.marks:
-                    (apps / block.marks["test"]).write_text(block.source + "\n", encoding = "utf-8")
-                    failed = _run_tests(block.marks["test"], apps, site)
-                    if failed:
-                        outcome.failures.append(f"{where}: {block.marks['test']} fails\n{failed}")
-                elif "not run" not in block.marks:
-                    outcome.failures.append(
-                        f"{where}: a python block needs <!-- file: NAME -->, <!-- test: NAME --> or <!-- not run -->"
-                        )
-            elif "holds" in block.marks:
-                path = apps / block.marks["holds"]
-                held = path.read_text(encoding = "utf-8").rstrip() if path.is_file() else f"(no file {path.name})"
-                if held != block.source.rstrip():
-                    outcome.failures.append(
-                        f"{where}: {block.marks['holds']}\n--- the page says:\n{block.source}\n--- it holds:\n{held}"
-                        )
-            elif block.kind == "toml" and "install" in block.marks:
-                _install(tomllib.loads(block.source), site)
-            elif block.kind == "console":
-                for command, expected in commands(block):
-                    plain = _run(command, apps, site, colour = False)
-                    ran = Ran(block, command, expected, plain)
-                    if colours and "render" in block.marks:
-                        ran.coloured = _run(command, apps, site, colour = True)
-                    if _without_carets(plain) != _without_carets(expected):
-                        outcome.failures.append(
-                            f"{where}: $ {command}\n--- the page says:\n{expected}\n--- it prints:\n{plain}"
-                            )
-                    outcome.ran.append(ran)
-    return outcome
+        self.apps, self.site = Path(folder, "apps").resolve(), Path(folder, "site").resolve()
+        self.apps.mkdir()
+        self.site.mkdir()
+        self.colours = colours
+        self.outcome = Outcome()
+        return
+
+    def block(self, block: Block, where: str) -> None:
+        """Do what a block asks, by its kind and its marker."""
+        if block.kind == "python":
+            self._python(block, where)
+        elif "holds" in block.marks:
+            self._holds(block, where)
+        elif "install" in block.marks:
+            _install(tomllib.loads(block.source), self.site)
+        elif block.kind == "console":
+            self._console(block, where)
+        return
+
+    def _python(self, block: Block, where: str) -> None:
+        """An app or a test module, written to its file (and the test run); a fragment, only compiled."""
+        try:
+            compile(block.source, where, "exec", dont_inherit = True)
+        except SyntaxError as error:
+            self.outcome.failures.append(f"{where}: {error}")
+            return
+        name = block.marks.get("file") or block.marks.get("test")
+        if name:
+            (self.apps / name).write_text(block.source + "\n", encoding = "utf-8")
+        elif "not run" not in block.marks:
+            self.outcome.failures.append(
+                f"{where}: a python block needs <!-- file: NAME -->, <!-- test: NAME --> or <!-- not run -->"
+                )
+        if "test" in block.marks and (failed := _run_tests(block.marks["test"], self.apps, self.site)):
+            self.outcome.failures.append(f"{where}: {block.marks['test']} fails\n{failed}")
+        return
+
+    def _holds(self, block: Block, where: str) -> None:
+        """What a file written by the commands above holds, compared whole."""
+        path = self.apps / block.marks["holds"]
+        held = path.read_text(encoding = "utf-8").rstrip() if path.is_file() else f"(no file {path.name})"
+        if held != block.source.rstrip():
+            self.outcome.failures.append(
+                f"{where}: {block.marks['holds']}\n--- the page says:\n{block.source}\n--- it holds:\n{held}"
+                )
+        return
+
+    def _console(self, block: Block, where: str) -> None:
+        """Each `$ command`, run, and its output compared whole."""
+        for command, expected in commands(block):
+            plain = _run(command, self.apps, self.site, colour = False)
+            done = CommandRun(block, command, expected, plain)
+            if self.colours and "render" in block.marks:
+                done.coloured = _run(command, self.apps, self.site, colour = True)
+            if _without_carets(plain) != _without_carets(expected):
+                self.outcome.failures.append(
+                    f"{where}: $ {command}\n--- the page says:\n{expected}\n--- it prints:\n{plain}"
+                    )
+            self.outcome.runs.append(done)
+        return
 
 
 def _page_name(page: Path) -> str:
@@ -193,10 +255,19 @@ def _path(apps: Path, site: Path) -> str:
     return os.pathsep.join([str(apps), str(site), str(ROOT)])
 
 
+def _clean_environment(apps: Path, site: Path) -> dict[str, str]:
+    """The environment an example runs in, whatever the shell this tool is run from has set for its own programs."""
+    kept_out = (
+        "FORCE_COLOR", "NO_COLOR", "TTY_COMPATIBLE", "TTY_INTERACTIVE", "TERM", "COLORTERM", "COLUMNS", "LINES",
+        "KREMY_DEBUG", "KREMY_COMPLETE",
+        )
+    env = {key: value for key, value in os.environ.items() if key not in kept_out}
+    return env | {"PYTHONPATH": _path(apps, site), "PYTHONIOENCODING": "utf-8"}
+
+
 def _run_tests(file: str, apps: Path, site: Path) -> str:
     """A test module's `test_` functions, called in a fresh interpreter: what failed, or nothing."""
-    env = {key: value for key, value in os.environ.items() if key not in ("FORCE_COLOR", "NO_COLOR", "KREMY_DEBUG")}
-    env |= {"PYTHONPATH": _path(apps, site), "PYTHONIOENCODING": "utf-8"}
+    env = _clean_environment(apps, site)
     done = subprocess.run(
         [sys.executable, "-c", _CALL_TESTS, file.removesuffix(".py")],
         cwd = apps,
@@ -237,12 +308,10 @@ def without_folder(output: str, folder: Path) -> str:
 def _run(command: str, apps: Path, site: Path, *, colour: bool) -> str:
     """One `$ command`: `NAME=value` words set its environment, `python3 x.py` runs a script, `greet` the file."""
     words = shlex.split(command)
-    env = {key: value for key, value in os.environ.items()
-           if key not in ("FORCE_COLOR", "NO_COLOR", "KREMY_DEBUG", "TERM", "COLORTERM", "COLUMNS", "LINES")}
+    env = _clean_environment(apps, site) | {"COLUMNS": str(WIDTH)}
     while words and re.fullmatch(r"[A-Z_]+=.*", words[0]):
         key, _, value = words.pop(0).partition("=")
         env[key] = value
-    env |= {"COLUMNS": str(WIDTH), "PYTHONPATH": _path(apps, site), "PYTHONIOENCODING": "utf-8"}
     if colour:
         env |= {"FORCE_COLOR": "1", "TERM": "xterm"}
     script = words[1:] if words[0] in ("python3", "python") else words
@@ -272,18 +341,18 @@ def _themes() -> dict[str, object]:
         }
 
 
-def svg(ran: list[Ran], theme: str) -> str:
+def svg(runs: list[CommandRun], theme: str) -> str:
     """A rendered block's commands and their coloured output, drawn by rich as a terminal window."""
     from rich.console import Console
     from rich.text import Text
 
     console = Console(record = True, width = WIDTH, file = StringIO(), force_terminal = True, color_system = "standard")
-    for index, one in enumerate(ran):
+    for index, one in enumerate(runs):
         if index:
             console.print()
         console.print(Text("$ ", style = "dim") + Text(one.command, style = "bold"))
         console.print(Text.from_ansi(one.coloured), soft_wrap = True)
-    program = shlex.split(ran[0].command)
+    program = shlex.split(runs[0].command)
     title = next((word for word in program if not re.fullmatch(r"[A-Z_]+=.*", word)), "")
     return _drawn_onion(console.export_svg(title = title, theme = _themes()[theme]))  # type: ignore[arg-type]
 
@@ -315,14 +384,14 @@ def _drawn_onion(drawn: str) -> str:
     return _ONION_TEXT.sub(shapes, drawn)
 
 
-def images(readme: Path | list[Path] = PAGES) -> tuple[dict[Path, str], list[str]]:
+def images(pages: list[Path] = PAGES) -> tuple[dict[Path, str], list[str]]:
     """Every image the pages ask for (path -> SVG), and what didn't print as they say."""
-    outcome = run_readme(readme, colours = True)
-    by_name: dict[str, list[Ran]] = {}
-    for one in outcome.ran:
+    outcome = run_pages(pages, colours = True)
+    by_name: dict[str, list[CommandRun]] = {}
+    for one in outcome.runs:
         if "render" in one.block.marks:
             by_name.setdefault(one.block.marks["render"], []).append(one)
-    made = {IMAGES / f"{name}-{theme}.svg": svg(ran, theme) for name, ran in by_name.items() for theme in ("light", "dark")}
+    made = {IMAGES / f"{name}-{theme}.svg": svg(runs, theme) for name, runs in by_name.items() for theme in ("light", "dark")}
     return made, outcome.failures
 
 

@@ -1,7 +1,7 @@
 """
-`kremy._app`: the spec `Main` builds of a class app, `Main`'s list resolved in order, the names of each set.
+`kremy._app`: the spec `Main` builds of a class app, its `groups` resolved in order, the names of each set.
 
-Each kind's rules: `app/test_app_members.py`; the parent and every flag unique along a path: `app/test_app_checks.py`.
+Each kind's rules: `app/test_app_members.py`; the root and every flag unique along a path: `app/test_app_checks.py`.
 """
 from typing import Any
 
@@ -73,7 +73,7 @@ def test_the_doc_is_the_class_own_never_dataclass_s() -> None:
     assert build_app_spec(app_with(App, [Plain])).children["plain"].doc == ""
 
 
-def test_main_without_a_list() -> None:
+def test_an_app_without_groups() -> None:
     assert list(build_app_spec(App).children) == ["version"]
 
 

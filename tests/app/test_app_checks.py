@@ -26,7 +26,7 @@ class Needs(Protocol):
     token: str
 
 
-def test_the_parent_checked_against_the_app() -> None:
+def test_the_root_checked_against_the_app() -> None:
     class Other(BaseApp):
         def check(self) -> None: ...
 
@@ -57,7 +57,7 @@ def test_a_class_with_no_generic_goes_where_it_is_listed() -> None:
     assert list(build_app_spec(app_with(App, [Bare])).children)[-1] == "bare"
 
 
-def test_protocol_itself_is_no_parent() -> None:
+def test_protocol_itself_is_no_root() -> None:
     #* typing.Protocol names no member: it is refused as a class the app isn't, on every Python.
     class Vague(CommandGroup[Protocol]):            # type: ignore[type-var]
         def go(self) -> None: ...
@@ -67,7 +67,7 @@ def test_protocol_itself_is_no_parent() -> None:
         )
 
 
-def test_a_parent_the_app_fits() -> None:
+def test_a_root_the_app_fits() -> None:
     class Sub(App):
         pass
 

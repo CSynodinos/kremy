@@ -404,7 +404,7 @@ def test_a_class_listed_twice_is_refused() -> None:
     )
 
 
-def test_commands_must_be_a_list() -> None:
+def test_a_group_s_groups_must_be_a_list() -> None:
     class Odd(CommandGroup, groups = Db):                         # type: ignore[arg-type]
         def go(self) -> None: ...
 
@@ -414,7 +414,7 @@ def test_commands_must_be_a_list() -> None:
         )
 
 
-def test_an_item_of_commands_is_refused_as_an_item_of_main_s_list_is() -> None:
+def test_an_item_of_a_group_s_groups_is_refused_as_the_app_s_is() -> None:
     def boom() -> type:
         raise RuntimeError("no config")
 

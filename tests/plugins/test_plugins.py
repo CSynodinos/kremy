@@ -1,6 +1,6 @@
 """
-Plugins: loaded through one function, a `CommandGroup` (or a factory of one), checked as `Main`'s
-list is, named by their distribution in every message and in the help. Most tests give the plugins to
+Plugins: loaded through one function, a `CommandGroup` (or a factory of one), checked as the
+app's own groups are, named by their distribution in every message and in the help. Most tests give the plugins to
 `build_app_spec` directly; those further down read them through `entry_points`, patched.
 """
 from importlib.metadata import EntryPoint
@@ -291,7 +291,7 @@ def test_an_app_that_names_none_reads_no_entry_point(monkeypatch: pytest.MonkeyP
     assert "version" in build_app_spec(App).children
 
 
-def test_the_plugins_found_are_added_after_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_plugins_found_are_added_after_the_app_s_groups(monkeypatch: pytest.MonkeyPatch) -> None:
     class Named(App, plugins = "mycli"):
         pass
 

@@ -56,7 +56,7 @@ def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
 
 
 def test_every_kind_has_a_case() -> None:
-    #* The function app's kinds (a dict flag's three included); the five path kinds wait for the class app.
+    #* The function app's kinds (a dict flag's three included); a path's five are a class app's.
     assert {case[2] for case in USAGE_CASES} == {
         "unknown_flag", "dash_count", "bundled_value", "glued_value", "switch_value", "help_value", "missing_value",
         "given_twice", "too_few", "too_many", "positional_as_flag", "pair_no_equals", "pair_no_key", "pair_key_twice",

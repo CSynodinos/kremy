@@ -154,7 +154,7 @@ def test_list_of_bool_is_a_list_flag() -> None:
         (tuple, "list"),
         (tuple[str, ...] | None, "list"),
         (Annotated[set[int], "a note"], "list"),
-        ],                                          # dict[str, int]: refused, no text makes one
+        ],
     )
 def test_list_kinds(annotation: object, kind: str) -> None:
     def command(*, flag = None) -> None: ...

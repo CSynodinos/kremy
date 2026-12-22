@@ -198,7 +198,7 @@ def kwargs_private(**_options: str) -> None: ...
         ],
     ids = lambda value: value.__name__ if callable(value) else None,
     )
-def test_more_parameters_refused(fn: Callable[..., object], message: str) -> None:
+def test_a_private_or_keyword_parameter_is_refused(fn: Callable[..., object], message: str) -> None:
     assert refusal(lambda: build_function_spec(fn)) == message
 
 
@@ -277,7 +277,7 @@ def not_imported(x: "Nowhere", /) -> None: ...  # type: ignore[name-defined]  # 
         ],
     ids = lambda value: value.__name__ if callable(value) else None,
     )
-def test_rest_of_m1_refused(fn: Callable[..., object], message: str) -> None:
+def test_a_parameter_no_line_could_type_is_refused(fn: Callable[..., object], message: str) -> None:
     assert refusal(lambda: build_function_spec(fn)) == message
 
 

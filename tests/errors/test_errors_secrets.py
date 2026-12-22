@@ -145,7 +145,7 @@ def test_a_secret_with_a_value_problem_is_never_shown() -> None:
         )
 
 
-def test_a_plain_value_equal_to_nothing_secret_is_written_as_typed() -> None:
+def test_the_plain_value_beside_a_secret_is_written_as_typed() -> None:
     assert _stderr(by_place, ["ana", "hunter2", "--tims", "2"]) == (
         "error: --tims is not a flag of app\n"
         "write: app ana <secret> --times 2\n"

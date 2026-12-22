@@ -156,7 +156,7 @@ def test_a_transform_returning_its_type_is_kept_whole() -> None:
         Point("x")
 
 
-_PARSE_OF_TEXT = (
+_TRANSFORM_OF_TEXT = (
     "Text.transform returned an object of type str, and Text is a TextTransform[int]: make transform return its int, or raise "
     "ValueError when the word is wrong"
     )
@@ -168,8 +168,8 @@ def test_a_transform_returning_another_type_is_refused_however_it_is_made() -> N
 
     with pytest.raises(KremyDefinitionError) as made:
         Text("7")
-    assert str(made.value) == _PARSE_OF_TEXT
-    assert refusal(lambda: take(["7"])) == _PARSE_OF_TEXT       # type: ignore[list-item]  # through a list's conversion
+    assert str(made.value) == _TRANSFORM_OF_TEXT
+    assert refusal(lambda: take(["7"])) == _TRANSFORM_OF_TEXT       # type: ignore[list-item]  # through a list's conversion
     assert made.value.about is Text
 
 
@@ -177,7 +177,7 @@ def test_a_list_of_a_wrong_transform_refuses_the_app(capsys: pytest.CaptureFixtu
     def take(*, value: list[Text]) -> None: ...
 
     assert Main(take)(["--value", "7"]) == 1
-    assert capsys.readouterr().err.splitlines()[0] == f"KremyDefinitionError: {_PARSE_OF_TEXT}"
+    assert capsys.readouterr().err.splitlines()[0] == f"KremyDefinitionError: {_TRANSFORM_OF_TEXT}"
 
 
 class Ratio(TextTransform[float]):

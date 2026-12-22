@@ -115,6 +115,7 @@ def test_ctrl_c_is_exit_130() -> None:
     (None, 0, ""),
     (0, 0, ""),
     (3, 3, ""),
+    (True, 1, ""),                                                  # an int, and a Result holds one
     ("gone wrong", 1, "gone wrong\n"),                              # as Python prints it, and exits 1
     ])
 def test_sys_exit_in_the_app(code: int | str | None, exit_code: int, stderr: str) -> None:
@@ -271,6 +272,13 @@ def test_everything_is_put_back_when_a_run_raises() -> None:
     with pytest.raises(_Escapes):
         Runner(Main(escape)).invoke([], stdin = "x", env = {"KREMY_TEST_VALUE": "1"}, terminal = True)
     assert _state() == before
+
+
+def test_everything_is_put_back_when_a_variable_can_t_be_set(runner: Runner) -> None:
+    before = (sys.argv, sys.stdin, sys.stdout, sys.stderr, dict(os.environ))
+    with pytest.raises(ValueError):                     # Python's: no variable may have a "=" in its name
+        runner.invoke("Ana", env = {"KREMY_TEST_SET_FIRST": "1", "A=B": "x"}, width = 33)
+    assert (sys.argv, sys.stdin, sys.stdout, sys.stderr, dict(os.environ)) == before
 
 
 # ── wrong arguments: enforced's ──────────────────────────────────────────────

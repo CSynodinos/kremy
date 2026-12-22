@@ -1,11 +1,15 @@
+"""
+Testing an app: `Runner` runs its command lines in this process and captures what they write, `plugin_runner` does so
+with plugins added and nothing installed, and `plain_text` takes the colours out of a terminal run's output.
+"""
 from ._run.main import Main, disabled_plugins
 from ._run.strict import STRICT_FAILURES
 from ._classes import BaseApp
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from enforced import enforce, dataclass, validate
 from enforced.data_types import PositiveInt
-from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, TextIO, Self, cast
+from collections.abc import Callable, Generator, Sequence
+from typing import TYPE_CHECKING, Any, Self, cast
 import io
 import os
 import re
@@ -147,14 +151,14 @@ class Runner:
         failures: list[BaseException] | None = [] if self.__strict else None
         token = STRICT_FAILURES.set(failures)
         try:
-            with _TestRunnerSandbox(**sandbox_cfg) as sandbox:
+            with _TestRunnerSandbox(**sandbox_cfg).entered() as sandbox:
                 try:
                     exit_code: int = self.__cli(passed_argv)
                 except SystemExit as exit_event:    # sys.exit()
                     if exit_event.code is None:
                         exit_code = 0
                     elif isinstance(exit_event.code, int):
-                        exit_code = exit_event.code
+                        exit_code = int(exit_event.code)    # `sys.exit(failed)`: Python exits 1 for True
                     else:
                         print(exit_event.code, file = sys.stderr)
                         exit_code = 1
@@ -287,7 +291,7 @@ class _TestRunnerSandbox:
         stdin (str): The input to provide to the CLI command via stdin. Defaults to an empty string.
 
     Context:
-        * Environemnt
+        * Environment
         * Standard streams (stdin, stdout, stderr)
         * Terminal simulation switch
         * Terminal width (if terminal simulation is enabled)
@@ -314,42 +318,32 @@ class _TestRunnerSandbox:
         self.__terminal = terminal
         self.__width = width
         self.__env = env
-        self.__env_bak = {}
-        self.__argv_bak: list[str] = sys.argv
-        self.__stdin_bak: TextIO | Any = sys.stdin
         self.__output = io.StringIO()                       # both streams, in the order they were written
         self.__stdin = _Stream(terminal, stdin)
         self.__stdout = _Stream(terminal, shared = self.__output)
         self.__stderr = _Stream(terminal, shared = self.__output)
         return
 
-    def __enter__(self) -> Self:
-        #* What kremy names the program by: `app` reads as `app`, never `python3 /path/to/app.py`.
-        self.__argv_bak = sys.argv
-        sys.argv = [self.__program]
-        self.__env_bak = dict(os.environ)
-        self.__set_terminal_env()
-        if self.__env is not None:
-            for k, v in self.__env.items():
-                if v is None:
-                    os.environ.pop(k, None)
+    @contextmanager
+    def entered(self) -> Generator[Self, None, None]:
+        """The process as the test asked for it; put back whatever happens, a variable it can't set included."""
+        argv, environment, stdin = sys.argv, dict(os.environ), sys.stdin
+        try:
+            #* What kremy names the program by: `app` reads as `app`, never `python3 /path/to/app.py`.
+            sys.argv = [self.__program]
+            self.__set_terminal_env()
+            for name, value in (self.__env or {}).items():
+                if value is None:
+                    os.environ.pop(name, None)
                 else:
-                    os.environ[k] = str(v)
-        self.__stdin_bak = sys.stdin
-        sys.stdin = self.__stdin
-        self._stdout_sink = redirect_stdout(self.__stdout)
-        self._stderr_sink = redirect_stderr(self.__stderr)
-        self._stdout_sink.__enter__()
-        self._stderr_sink.__enter__()
-        return self
-
-    def __exit__(self, exc_type: type | None, exc_val: BaseException | None, exc_tb: Any) -> None:
-        sys.argv = self.__argv_bak
-        os.environ.clear()
-        os.environ.update(self.__env_bak)
-        self._stderr_sink.__exit__(exc_type, exc_val, exc_tb)
-        self._stdout_sink.__exit__(exc_type, exc_val, exc_tb)
-        sys.stdin = self.__stdin_bak
+                    os.environ[name] = str(value)
+            sys.stdin = self.__stdin
+            with redirect_stdout(self.__stdout), redirect_stderr(self.__stderr):
+                yield self
+        finally:
+            sys.argv, sys.stdin = argv, stdin
+            os.environ.clear()
+            os.environ.update(environment)
         return
 
     def __set_terminal_env(self) -> None:

@@ -71,5 +71,6 @@ A value JSON can't hold (`bytes`, a `timedelta`, NaN) is refused at the line tha
 it is (`JsonOut can't write orders[2].total: a timedelta has no JSON form`), exit 1.
 
 The exit code says what happened: **0** it ran, **2** the command line was wrong (your code never ran), **1** your
-code raised, or kremy refused the app itself, **130** Ctrl-C. An `int` a command returns is printed, never taken for
+code raised, or kremy refused the app itself, **130** Ctrl-C, **141** what reads the
+output closed it (`mycli | head`; the run ends without a word, as `cat` does). An `int` a command returns is printed, never taken for
 the code: `sys.exit(code)` sets it, as anywhere in Python.

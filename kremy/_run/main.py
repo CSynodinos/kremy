@@ -58,11 +58,13 @@ if TYPE_CHECKING:
 __all__ = ["Main", "disabled_plugins", "run"]
 
 
-#* The exit codes: what ran, the app refused (the developer's mistake), a wrong command line, the shell's for Ctrl-C.
+#* The exit codes: what ran, the app refused (the developer's mistake), a wrong command line, the shell's for Ctrl-C
+#* and for a program whose output lost its reader (`mycli | head`): 128 and the signal's number, SIGINT and SIGPIPE.
 EXIT_OK: Final[int] = 0
 EXIT_DEFINITION: Final[int] = 1
 EXIT_USAGE: Final[int] = 2
 EXIT_INTERRUPTED: Final[int] = 130
+EXIT_READER_GONE: Final[int] = 141
 
 
 class Main:
@@ -238,7 +240,8 @@ class Main:
     @validate(deep = True)
     def __call__(self, argv: list[str] | None = None) -> int:
         """
-        Run one command line.
+        Run one command line; or, with `KREMY_COMPLETE` set in the environment, answer that completion request instead
+        (a shell's script, or what TAB offers) and run nothing.
 
         Args:
             argv (list[str] | None): The words after the program's name; `None` reads `sys.argv[1:]` and ends with
@@ -246,34 +249,49 @@ class Main:
 
         Returns:
             int: 0 when the command ran (its result printed), 2 for a wrong command line, 1 for the app's own
-                exception (its traceback on stderr), 130 for Ctrl-C. `sys.exit` in the app exits as anywhere.
+                exception (its traceback on stderr), 130 for Ctrl-C, 141 when what reads the output closed it
+                (`mycli | head`), with nothing said. `sys.exit` in the app exits as anywhere.
         """
         words = sys.argv[1:] if argv is None else list(argv)
+        try:
+            code = self._run_or_complete(words)
+        except KeyboardInterrupt:
+            #* Ctrl-C: no traceback, the shell's code.
+            from .streams import write_to_stderr
+            write_to_stderr("\n")
+            code = EXIT_INTERRUPTED
+        except SystemExit as leaving:
+            if _output_has_lost_its_reader() and leaving.code in (None, EXIT_OK):
+                raise SystemExit(EXIT_READER_GONE) from None
+            raise
+        except OSError as error:                        # kremy's own printing (the help): the command's is caught before
+            if not _is_the_reader_gone(error):
+                raise
+            code = EXIT_READER_GONE
+        #* What is still in the buffer is written here, not by Python at exit, which would complain and exit 120.
+        if _output_has_lost_its_reader() and code == EXIT_OK:
+            code = EXIT_READER_GONE
+        if argv is None:
+            sys.exit(code)
+        return code
+
+    def _run_or_complete(self, argv: list[str]) -> int:
+        """The exit code of a run at its own verbosity level, or of the completion request the environment holds."""
         #* A completion request (`KremyEnv.COMPLETE`, read by its name: a run never loads `_kremy_env`) is answered
         #* from the spec: the app is never run, no layer entered, no level set.
         if request := os.environ.get("KREMY_COMPLETE"):
             from .._completion.request import answer
-            code = answer(
+            return answer(
                 request,
                 self._app if self._app is not None else self._spec,
                 version = self._version is not None,
                 program = program_name() or self._fallback_name(),
                 )
-            if argv is None:
-                sys.exit(code)
-            return code
         previous = set_level(0)
         try:
-            code = self._run(words)
-        except KeyboardInterrupt:
-            #* Ctrl-C: no traceback, the shell's code.
-            sys.stderr.write("\n")
-            code = EXIT_INTERRUPTED
+            return self._run(argv)
         finally:
             restore(previous)
-        if argv is None:
-            sys.exit(code)
-        return code
 
     def _run(self, argv: list[str]) -> int:
         """Scan, bind, call and print for one command line, and the exit code: the part of `__call__` that never exits."""
@@ -353,7 +371,7 @@ class Main:
                 debug = env_flag(KremyEnv.DEBUG),
                 )
             display = error_renderer(problem, context)
-            print(display.render(), end = "", file = sys.stderr)
+            _show_on_stderr(display.render())
             return display.exit_code
         with run_log:
             try:
@@ -402,11 +420,17 @@ class Main:
                 scanned = scanned,
                 debug = env_flag(KremyEnv.DEBUG),
                 )
+            #* The output's reader gone (`mycli | head`) is no error of the app's: nothing said, but with KREMY_DEBUG.
+            if isinstance(error, OSError) and _is_the_reader_gone(error):
+                _log_kremy_error_if_a_log_is_open("stopped: what read the output closed it")
+                if env_flag(KremyEnv.DEBUG):
+                    _show_on_stderr(traceback_display(error, context).render())
+                return EXIT_READER_GONE
             #* A result that can't be printed is a refusal (KremyDefinitionError), at the command's definition.
             on_purpose = isinstance(error, (Fail, UsageError, KremyDefinitionError))
             display = error_renderer(error, context) if on_purpose else traceback_display(error, context)
             rendered = display.render()
-            print(rendered, end = "", file = sys.stderr)
+            _show_on_stderr(rendered)
             _log_kremy_error_if_a_log_is_open(rendered)  # the command's error is in the log, as echo's messages are
             return display.exit_code
         return EXIT_OK
@@ -483,7 +507,7 @@ class Main:
             except KremyDefinitionError as refusal:
                 from .._errors import RunContext, error_renderer
                 display = error_renderer(refusal, RunContext(argv = tuple(argv), program = program, target = self._target()))
-                print(display.render(), end = "", file = sys.stderr)
+                _show_on_stderr(display.render())
                 return display.exit_code
         else:
             assert version is not None
@@ -543,7 +567,7 @@ def run(
             debug = env_flag(KremyEnv.DEBUG),
             )
         display = error_renderer(error, context)
-        print(display.render(), end = "", file = sys.stderr)
+        _show_on_stderr(display.render())
         sys.exit(display.exit_code)
     cli()
     raise AssertionError("unreachable: Main()() exits")    # for a type checker: Main.__call__ returns when given argv
@@ -555,6 +579,31 @@ def _class_kind(app: object) -> Literal["app", "group"] | None:
         return None                                     # a function app never loads the classes
     from .._classes import BaseApp, CommandGroup
     return "app" if issubclass(app, BaseApp) else "group" if issubclass(app, CommandGroup) else None
+
+
+def _show_on_stderr(text: str) -> None:
+    """An error's display, on the standard error."""
+    from .streams import write_to_stderr                # only when something is shown there
+    write_to_stderr(text)
+    return
+
+
+def _is_the_reader_gone(error: OSError) -> bool:
+    """Whether a write failed because what reads kremy's output closed it, and not a pipe or a socket of the app's."""
+    from .streams import reader_has_gone                # only when a write failed
+    return reader_has_gone(error)
+
+
+def _output_has_lost_its_reader() -> bool:
+    """Flush what was printed: whether that failed because nothing reads it any more."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:                      # pyright: ignore[reportUnnecessaryComparison]
+                stream.flush()
+        except (OSError, ValueError):
+            from .streams import flush_standard_streams     # only when a flush failed
+            return flush_standard_streams()
+    return False
 
 
 def _log_kremy_error_if_a_log_is_open(text: str) -> None:

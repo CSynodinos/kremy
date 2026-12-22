@@ -221,7 +221,7 @@ def test_every_public_name_is_its_module_s() -> None:
     import importlib
     import kremy
     for name in kremy.__all__:
-        module = importlib.import_module(kremy._WHERE[name], "kremy")  # pyright: ignore[reportPrivateUsage]
+        module = importlib.import_module(kremy._MODULE_OF[name], "kremy")  # pyright: ignore[reportPrivateUsage]
         assert getattr(kremy, name) is getattr(module, name), name
     namespace: dict[str, object] = {}
     exec("from kremy import *", namespace)
@@ -238,4 +238,4 @@ def test_a_name_kremy_has_none_of_is_an_attribute_error() -> None:
 
 def test_every_public_name_is_listed_where_it_is_imported_from() -> None:
     import kremy
-    assert sorted(kremy._WHERE) == sorted(kremy.__all__)  # pyright: ignore[reportPrivateUsage]
+    assert sorted(kremy._MODULE_OF) == sorted(kremy.__all__)  # pyright: ignore[reportPrivateUsage]

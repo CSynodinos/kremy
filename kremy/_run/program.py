@@ -1,17 +1,34 @@
 """
-The program, as the user types it: how it was started (`python3 app.py`, `mycli`), and its name in a sentence.
+The program, as the user types it: how it was started (`python3 app.py`, `mycli`), its name in a sentence, and the codes
+it exits with.
 """
+from typing import Final
 import sys
 
 
 __all__ = [
+    "EXIT_FAILED",
+    "EXIT_INTERRUPTED",
+    "EXIT_OK",
+    "EXIT_READER_GONE",
+    "EXIT_USAGE",
     "path_parts",
-    "program_name",
-    "program_word",
+    "program_as_typed",
+    "program_file_name",
     ]
 
 
-def program_name() -> str:
+#* The exit codes: what ran, the app that failed or is refused (the developer's mistake), a wrong command line, the
+#* shell's for Ctrl-C and for a program whose output lost its reader (`mycli | head`): 128 and the signal's number,
+#* SIGINT and SIGPIPE.
+EXIT_OK: Final = 0
+EXIT_FAILED: Final = 1
+EXIT_USAGE: Final = 2
+EXIT_INTERRUPTED: Final = 130
+EXIT_READER_GONE: Final = 141
+
+
+def program_as_typed() -> str:
     """
     How the program was started, as the user would type it again: a script as `python3 app.py` (`python app.py` on
     Windows), a package's `__main__.py` as `python3 -m mytool`, an installed script by its file name (`mycli`).
@@ -53,11 +70,11 @@ def _quoted(path: str) -> str:
     return quote(path)
 
 
-def program_word(program: str) -> str:
+def program_file_name(program: str) -> str:
     """The program as a sentence names it: its last word's file name (`mycli`, `app.py`, `mytool` of `-m mytool`)."""
     last = program.split()[-1] if program.split() else program
     if last.endswith(('"', "'")) and " " in program:
-        #* Quoted by `program_name`: `python3 'my app.py'`, or Windows' `python "my app.py"`.
+        #* Quoted by `program_as_typed`: `python3 'my app.py'`, or Windows' `python "my app.py"`.
         if sys.platform == "win32":
             last = program[:-1].rpartition('"')[2]
         else:

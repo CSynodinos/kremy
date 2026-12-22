@@ -122,8 +122,8 @@ class Shop(BaseApp, groups = [Deploy]):
 
 def _shop(**options: Any) -> AppSpec:
     """The app as `Main` scans it."""
-    spec = Main(Shop, **options)._app                   # pyright: ignore[reportPrivateUsage]
-    assert spec is not None
+    spec = Main(Shop, **options)._root                   # pyright: ignore[reportPrivateUsage]
+    assert isinstance(spec, AppSpec)
     return spec
 
 
@@ -198,7 +198,7 @@ def test_an_underscore_is_typed_as_a_dash() -> None:
             """Dry it."""
             return ""
 
-    spec = Main(Tools)._app                             # pyright: ignore[reportPrivateUsage]
+    spec = Main(Tools)._root                             # pyright: ignore[reportPrivateUsage]
     assert spec is not None
     assert complete(spec, [], "dry_r", has_version = False) == [Candidate("plain", "dry-run", "Try it.")]
     assert complete(spec, [], "dry-", has_version = False) == [
@@ -342,7 +342,7 @@ def test_an_int_flag_glued_to_its_number_is_read() -> None:
             """Ping."""
             return ""
 
-    spec = Main(Ping)._app                              # pyright: ignore[reportPrivateUsage]
+    spec = Main(Ping)._root                              # pyright: ignore[reportPrivateUsage]
     assert spec is not None
     assert complete(spec, ["ping", "-c5"], "--", has_version = False) == [Candidate("plain", "--quiet", ""), _HELP]
 
@@ -457,7 +457,7 @@ def test_a_private_method_is_never_offered() -> None:
         def _helper(self) -> str:
             return ""
 
-    spec = Main(Secretive)._app                         # pyright: ignore[reportPrivateUsage]
+    spec = Main(Secretive)._root                         # pyright: ignore[reportPrivateUsage]
     assert spec is not None
     assert complete(spec, [], "", has_version = False) == [Candidate("plain", "shown", "Shown.")]
     assert complete(spec, [], "_", has_version = False) == []
@@ -576,7 +576,9 @@ def greet(name: Literal["ana", "bo"], times: int = 1, /, *, loud: bool = False, 
 
 
 def _greet() -> CommandSpec:
-    return Main(greet, version = "1.0", verbosity = True)._spec  # pyright: ignore[reportPrivateUsage]
+    spec = Main(greet, version = "1.0", verbosity = True)._root  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(spec, CommandSpec)
+    return spec
 
 
 def test_a_function_app_completes_as_a_command() -> None:
@@ -730,7 +732,7 @@ def test_a_value_the_shell_cannot_take_is_left_out() -> None:
     def odd(word: Literal["a\tb", "c\nd", "", "ok"]) -> str:
         return word
 
-    spec = Main(odd)._spec                              # pyright: ignore[reportPrivateUsage]
+    spec = Main(odd)._root                              # pyright: ignore[reportPrivateUsage]
     assert complete(spec, [], "", has_version = False) == _plain("ok")
 
 
@@ -746,7 +748,7 @@ def test_a_description_is_one_line() -> None:
             """
             return ""
 
-    spec = Main(Tabbed)._app                            # pyright: ignore[reportPrivateUsage]
+    spec = Main(Tabbed)._root                            # pyright: ignore[reportPrivateUsage]
     assert spec is not None
     assert complete(spec, [], "", has_version = False) == [Candidate("plain", "run", "First line continued.")]
     assert complete(spec, [], "--f", has_version = False) == [Candidate("plain", "--flagged", "A tab.")]
@@ -758,7 +760,7 @@ def test_a_command_s_own_version_flag_is_read_and_completed_as_its_own() -> None
             """Run."""
             return ""
 
-    spec = Main(Tools)._app                             # pyright: ignore[reportPrivateUsage]
+    spec = Main(Tools)._root                             # pyright: ignore[reportPrivateUsage]
     assert spec is not None
     assert complete(spec, ["run", "--version"], "", has_version = False) == _plain("v1", "v2")
     assert complete(spec, ["run", "--version", "v2"], "", has_version = False) == _plain("x", "y")
@@ -825,7 +827,7 @@ class App(BaseApp, groups = [Deploy]):
     """The app."""
     quiet: bool = flag(default = False, short = "q", doc = "Hush.")
 
-spec = Main(App, verbosity = True)._app
+spec = Main(App, verbosity = True)._root
 before = set(sys.modules)
 from kremy._completion.engine import complete
 lines = [([], ""), ([], "-"), (["deploy"], ""), (["deploy", "run"], ""), (["deploy", "run", "--color"], "")]

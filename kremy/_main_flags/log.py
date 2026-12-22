@@ -14,21 +14,12 @@ ignored: logging never stops the app.
 
 `logging` is imported only when a run has a log: a CLI is started for every command.
 """
-from .._spec import (
-    AppSpec,
-    CommandSpec,
-    Flag,
-    GroupSpec,
-    KremyDefinitionError,
-    Positional,
-    every_command,
-    function_label,
-    )
-from .added import with_kremy_flag
+from .._printing.terminal import strip_escapes
+from .._spec import Entry, Flag
+from .kept import KeptFlag
 from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
-import re
 import threading
 import time
 
@@ -41,12 +32,10 @@ __all__ = [
     "LOGGER_NAME",
     "RunLog",
     "Level",
-    "check_flags_log_free",
-    "check_log_free",
-    "check_node_log_free",
     "current_log_file",
     "any_run_has_a_log",
     "get_kremy_logger",
+    "kept_log",
     "log_echo",
     "log_kremy_error",
     "log_kremy_note",
@@ -54,7 +43,6 @@ __all__ = [
     "set_format",
     "set_stderr_level",
     "open_run_log",
-    "with_log_flag",
     ]
 
 
@@ -63,84 +51,37 @@ type Level = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 #* The logger kremy writes what is printed to: its own, never passed up to the root (the root's handlers are the app's).
 LOGGER_NAME: Final = "kremy.log"
 DEFAULT_FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
-_FLAG_DOC: Final = "Append what echo prints, errors and log records to this file."
-#* A terminal's escape sequences, as `echo` strips them: the log is plain text.
-_ANSI: Final = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 
 # ── the flag ─────────────────────────────────────────────────────────────────
 
-def _log_flag(of_class: type | None) -> Flag:
+def kept_log() -> KeptFlag:
+    """
+    What an app with `Main(..., log = True)` keeps for kremy: `--log`. A command or a group may be named `log`
+    (`app log`): only the flag is kremy's.
+    """
     from ..models import File
 
-    return Flag(
-        name = "log",
-        form = "--log",
-        annotation = File,
-        kind = "value",
-        default = None,
-        declared_by = "kremy",
-        doc = _FLAG_DOC,
-        layer_class = of_class,
-        )
-
-
-def with_log_flag(spec: CommandSpec | AppSpec) -> CommandSpec | AppSpec:
-    """The spec with kremy's `--log` among its flags: a function app's own, a class app's global."""
-    return with_kremy_flag(spec, _log_flag)
-
-
-def check_log_free(spec: CommandSpec | AppSpec) -> None:
-    """
-    Refuse a flag or a positional that would be typed `--log`, or is named `log`, at any level of the app. A command or
-    a group may be named `log` (`app log`): only the flag is kremy's.
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    if isinstance(spec, CommandSpec):
-        _check_entries(spec.flags, spec.positionals, function_label(spec.target))
-        return
-    check_flags_log_free(spec.flags, spec.target.__name__)
-    for name, node in spec.children.items():
-        if name not in spec.plugins:                    # a plugin's were checked when it was added
-            check_node_log_free(node)
-    return
-
-
-def check_flags_log_free(flags: tuple[Flag, ...], owner: str) -> None:
-    """
-    `check_log_free` for one class's flags (the app's, checked before any plugin is added).
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    _check_entries(flags, (), owner)
-    return
-
-
-def check_node_log_free(node: CommandSpec | GroupSpec) -> None:
-    """
-    `check_log_free` for one command or group of a class app: what a plugin must pass on its own.
-
-    Raises:
-        KremyDefinitionError: Naming it, with the fix.
-    """
-    for command in (every_command(node.children) if isinstance(node, GroupSpec) else (node,)):
-        owner = command.layers[-1].cls.__name__
-        _check_entries(command.flags, command.positionals, f"{owner}.{command.target.__name__}")
-    return
-
-
-def _check_entries(flags: tuple[Flag, ...], positionals: tuple[Positional, ...], owner: str) -> None:
-    for entry in (*flags, *positionals):
+    def clash(entry: Entry) -> str | None:
         if entry.form == "--log" or entry.name == "log":
-            shown = entry.declared_by if isinstance(entry, Flag) and entry.declared_by else owner
-            raise KremyDefinitionError(
-                f"{shown}: {entry.name} would be typed --log, which kremy keeps for the log (Main(..., log = True)). "
-                "Rename it, or leave the log off"
+            return (
+                f"{entry.name} would be typed --log, which kremy keeps for the log (Main(..., log = True)). Rename it, "
+                "or leave the log off"
                 )
-    return
+        return None
+
+    return KeptFlag(
+        clash = clash,
+        flag = Flag(
+            name = "log",
+            form = "--log",
+            annotation = File,
+            kind = "value",
+            default = None,
+            declared_by = "kremy",
+            doc = "Append what echo prints, errors and log records to this file.",
+            ),
+        )
 
 
 # ── the settings (`kremy.log`) ───────────────────────────────────────────────
@@ -357,7 +298,7 @@ def log_echo(text: str, to_stderr: bool, verbose: bool, printed: bool) -> None:
     else:
         level = int(_log_settings["stderr_level"])
     name = f"{LOGGER_NAME}.{stream}" if printed else LOGGER_NAME
-    for line in _ANSI.sub("", text).splitlines():
+    for line in strip_escapes(text).splitlines():
         _write_line_as_record(name, level, line)
     return
 
@@ -366,7 +307,7 @@ def log_kremy_error(text: str) -> None:
     """An error kremy showed for the command (its message, or its traceback), at `ERROR`, colour codes stripped."""
     if not _open_runs:
         return
-    for line in _ANSI.sub("", text).splitlines():
+    for line in strip_escapes(text).splitlines():
         _write_line_as_record(f"{LOGGER_NAME}.stderr", _ERROR_LEVEL, line)
     return
 

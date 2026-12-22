@@ -11,7 +11,7 @@ import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy import echo, verbosity_level
-from kremy._main_flags.verbosity import restore, set_level
+from kremy._main_flags.verbosity import restore_verbosity, set_verbosity
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -82,12 +82,12 @@ def test_the_level_is_put_back_when_the_command_raises() -> None:
 
 
 def test_a_run_gives_back_the_level_it_found() -> None:
-    previous = set_level(2)
+    previous = set_verbosity(2)
     try:
         _out(function_app, "-vvv")
         assert verbosity_level() == 2
     finally:
-        restore(previous)
+        restore_verbosity(previous)
 
 
 def test_without_verbosity_the_flags_are_not_kremy_s() -> None:
@@ -264,6 +264,6 @@ def test_a_thread_started_while_two_runs_are_in_progress_reads_no_level_but_with
 
 
 def test_a_spec_with_no_layers_gets_no_global_flag() -> None:
-    from kremy._main_flags.added import _in_app_layer  # pyright: ignore[reportPrivateUsage]
+    from kremy._main_flags.kept import _in_app_layer  # pyright: ignore[reportPrivateUsage]
 
     assert _in_app_layer((), None) == ()                # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]

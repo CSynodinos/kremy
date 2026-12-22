@@ -74,8 +74,8 @@ _WORDS = [
 
 
 def _shop() -> AppSpec:
-    spec = Main(Shop)._app                              # pyright: ignore[reportPrivateUsage]
-    assert spec is not None
+    spec = Main(Shop)._root                              # pyright: ignore[reportPrivateUsage]
+    assert isinstance(spec, AppSpec)
     return spec
 
 

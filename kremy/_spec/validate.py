@@ -318,7 +318,7 @@ class ParameterValidationPipeline:
             unsupported = getattr(cls, "__kremy_unsupported__", None)
             if unsupported is not None and (reason := unsupported()) is not None:
                 raise KremyDefinitionError(
-                    f"{self.label}: {self.parameter.name} is {_article(cls.__name__)} {cls.__name__}, {reason}"
+                    f"{self.label}: {self.parameter.name} is {_article(cls.__name__)} {cls.__name__}, and {reason}"
                     )
         return
 

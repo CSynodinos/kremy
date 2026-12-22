@@ -9,16 +9,12 @@ every message. It is kremy's way to say something that is also logged: with a ru
 log too (`print` never does), and `log_only` logs without printing.
 """
 from .._main_flags.verbosity import verbosity_level
+from .terminal import is_terminal, strip_escapes
 from typing import Literal, TextIO
 from enforced import validate
-import re
 import sys
 
 __all__ = ["echo"]
-
-
-#* A terminal's escape sequences: colours and styles (`ESC [ ... m`, any other `ESC [ ...`), and `ESC ] ... BEL` links.
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 
 @validate
@@ -102,12 +98,12 @@ def echo(
             log_echo(_markup_without_tags(str(message)) if markup else str(message), to_stderr, verbose > 0, False)
         return
     stream: TextIO | None = sys.stderr if to_stderr else sys.stdout
-    keeps_colour = color is True or (color is None and stream is not None and _is_terminal(stream))
+    keeps_colour = color is True or (color is None and stream is not None and is_terminal(stream))
     text = str(message)
     if markup:
         text = _markup_as_terminal_codes(text) if keeps_colour else _markup_without_tags(text)
     if not keeps_colour:
-        text = _ANSI.sub("", text)
+        text = strip_escapes(text)
     if stream is not None:                              # a program started with no console has none (`pythonw`)
         stream.write(text + "\n" if nl else text)
     if logging:
@@ -141,9 +137,3 @@ def _markup_as_terminal_codes(text: str) -> str:
     console = Console(file = out, force_terminal = True, color_system = "auto", emoji = False, highlight = False)
     console.print(Text.from_markup(text, emoji = False), end = "", soft_wrap = True)
     return out.getvalue()
-
-
-def _is_terminal(stream: TextIO) -> bool:
-    """Whether the stream is a terminal: one that can't say (a replacement of `sys.stdout`) is not."""
-    isatty = getattr(stream, "isatty", None)
-    return bool(callable(isatty) and isatty())

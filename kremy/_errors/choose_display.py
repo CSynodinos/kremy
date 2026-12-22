@@ -175,11 +175,11 @@ def show_uncaught_refusals() -> None:
     def hook(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
         if isinstance(error, KremyDefinitionError) and (error.about is not None or error.at is not None):
             from .._kremy_env import KremyEnv, is_env_on
-            from .._run.program import program_name
+            from .._run.program import program_as_typed
 
             context = RunContext(
                 argv = tuple(sys.argv[1:]),
-                program = program_name(),
+                program = program_as_typed(),
                 target = error.about if error.about is not None else kind,     # with no class it has its line (`at`)
                 debug = is_env_on(KremyEnv.DEBUG),
                 )

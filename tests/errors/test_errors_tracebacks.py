@@ -22,9 +22,9 @@ from cases.errors_cases import PROGRAM
 def _raised(fn: Callable[..., object], *args: object) -> BaseException:
     try:
         Main(fn)  # built as the app is
-        from kremy._run.call import call
+        from kremy._run.call import run_command
         from kremy._values.bind import BoundCall
-        call(build_function_spec(fn), BoundCall(args = args, kwargs = {}))
+        run_command(build_function_spec(fn), BoundCall(args = args, kwargs = {}))
     except Exception as error:
         return error
     raise AssertionError("no exception")
@@ -48,7 +48,7 @@ def test_with_debug_the_whole_traceback() -> None:
         raise RuntimeError("x")
 
     text = app_traceback(_raised(command), command, debug = True)
-    assert "in call\n" in text
+    assert "in run_command\n" in text
 
 
 def test_an_async_app_s_traceback_starts_at_its_coroutine() -> None:

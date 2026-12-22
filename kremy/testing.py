@@ -3,7 +3,8 @@ Testing an app: `Runner` runs its command lines in this process and captures wha
 with plugins added and nothing installed, and `plain_text` takes the colours out of a terminal run's output.
 """
 from ._run.main import Main, disabled_plugins
-from ._run.strict import STRICT_FAILURES
+from ._printing.terminal import strip_escapes
+from ._run.strict import strict_failures
 from ._classes import BaseApp
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from enforced import enforce, dataclass, validate
@@ -12,13 +13,10 @@ from collections.abc import Callable, Generator, Sequence
 from typing import TYPE_CHECKING, Any, Self, cast
 import io
 import os
-import re
 import shlex
 import sys
 
 
-#* A colour or style code (`ESC [ ... m`, and any other CSI sequence), and a link (`ESC ] ... ESC \\`, rich's).
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _DEFAULT_TERMINAL_STATE = False
 _DEFAULT_TERMINAL_WIDTH = 80
 _DEFAULT_APP_NAME = "app"
@@ -98,9 +96,9 @@ class Runner:
     """
 
     def __init__(self, cli: Main, program: str = _DEFAULT_APP_NAME, strict: bool = False) -> None:
-        self.__cli = cli
-        self.__program = program
-        self.__strict = strict
+        self._cli = cli
+        self._program = program
+        self._strict = strict
         return
 
     @property
@@ -108,7 +106,7 @@ class Runner:
         """The plugins the app disabled, each with its reason; empty when every plugin loaded (or the app has none)."""
         return tuple(
             DisabledPlugin(name = plugin.typed, distribution = plugin.distribution, reason = plugin.reason)
-            for plugin in disabled_plugins(self.__cli)
+            for plugin in disabled_plugins(self._cli)
             )
 
     def invoke(
@@ -143,17 +141,17 @@ class Runner:
         passed_argv = shlex.split(argv) if isinstance(argv, str) else [str(i) for i in argv]
         sandbox_cfg: dict[str, Any] = {
             "env": env,
-            "program": self.__program,
+            "program": self._program,
             "terminal": terminal,
             "width": width,
             "stdin": stdin,
             }
-        failures: list[BaseException] | None = [] if self.__strict else None
-        token = STRICT_FAILURES.set(failures)
+        failures: list[BaseException] | None = [] if self._strict else None
+        token = strict_failures.set(failures)
         try:
             with _TestRunnerSandbox(**sandbox_cfg).entered() as sandbox:
                 try:
-                    exit_code: int = self.__cli(passed_argv)
+                    exit_code: int = self._cli(passed_argv)
                 except SystemExit as exit_event:    # sys.exit()
                     if exit_event.code is None:
                         exit_code = 0
@@ -169,7 +167,7 @@ class Runner:
                     output = sandbox.get_output(),
                     )
         finally:
-            STRICT_FAILURES.reset(token)
+            strict_failures.reset(token)
         if failures:
             raise failures[0]
         return result
@@ -237,9 +235,12 @@ def plugin_runner(
             given.append(Plugin(name = name, distribution = "", loaded = loaded))
         else:
             given.append(Plugin(name = _plugin_name(item), distribution = "", loaded = item))
-    cli = _MainWithPlugins(
+
+    class MainWithPlugins(Main):
+        _plugins = tuple(given)
+
+    cli = MainWithPlugins(
         app,
-        tuple(given),
         version = version,
         verbosity = verbosity,
         log = log,
@@ -253,31 +254,10 @@ def _plugin_name(loaded: object) -> str:
     return str(getattr(loaded, "__name__", "plugin")).lower()
 
 
-class _MainWithPlugins(Main):
-    """`Main` with the plugins given in place of the entry points'."""
-
-    def __init__(
-        self,
-        app: type[BaseApp],
-        plugins: "tuple[Plugin, ...]",
-        *,
-        version: str | None,
-        verbosity: bool,
-        log: bool,
-        depth: int | None,
-        ) -> None:
-        self.__plugins = plugins
-        super().__init__(app, version = version, verbosity = verbosity, log = log, depth = depth)
-        return
-
-    def _given_plugins(self) -> "tuple[Plugin, ...]":
-        return self.__plugins
-
-
 @validate
 def plain_text(t: str) -> str:
     """The text without its colour, style and link codes, every other character as it was (a terminal run's output)."""
-    return _ANSI.sub("", t)
+    return strip_escapes(t)
 
 
 class _TestRunnerSandbox:
@@ -314,14 +294,14 @@ class _TestRunnerSandbox:
         stdin: str = "",
         ) -> None:
         assert env is None or isinstance(env, dict), "env must be a dictionary or None"
-        self.__program = program
-        self.__terminal = terminal
-        self.__width = width
-        self.__env = env
-        self.__output = io.StringIO()                       # both streams, in the order they were written
-        self.__stdin = _Stream(terminal, stdin)
-        self.__stdout = _Stream(terminal, shared = self.__output)
-        self.__stderr = _Stream(terminal, shared = self.__output)
+        self._program = program
+        self._terminal = terminal
+        self._width = width
+        self._env = env
+        self._output = io.StringIO()                       # both streams, in the order they were written
+        self._stdin = _Stream(terminal, stdin)
+        self._stdout = _Stream(terminal, shared = self._output)
+        self._stderr = _Stream(terminal, shared = self._output)
         return
 
     @contextmanager
@@ -330,15 +310,15 @@ class _TestRunnerSandbox:
         argv, environment, stdin = sys.argv, dict(os.environ), sys.stdin
         try:
             #* What kremy names the program by: `app` reads as `app`, never `python3 /path/to/app.py`.
-            sys.argv = [self.__program]
-            self.__set_terminal_env()
-            for name, value in (self.__env or {}).items():
+            sys.argv = [self._program]
+            self._set_terminal_env()
+            for name, value in (self._env or {}).items():
                 if value is None:
                     os.environ.pop(name, None)
                 else:
                     os.environ[name] = str(value)
-            sys.stdin = self.__stdin
-            with redirect_stdout(self.__stdout), redirect_stderr(self.__stderr):
+            sys.stdin = self._stdin
+            with redirect_stdout(self._stdout), redirect_stderr(self._stderr):
                 yield self
         finally:
             sys.argv, sys.stdin = argv, stdin
@@ -346,23 +326,23 @@ class _TestRunnerSandbox:
             os.environ.update(environment)
         return
 
-    def __set_terminal_env(self) -> None:
+    def _set_terminal_env(self) -> None:
         """
         What rich reads to tell a terminal from a pipe, set as the test says, whatever the shell it runs from has set.
         A test's own `env` is applied after, so it can still ask for `NO_COLOR`.
         """
         for name in ("FORCE_COLOR", "TTY_COMPATIBLE", "TTY_INTERACTIVE"):
             os.environ.pop(name, None)                      # only the stream's isatty() decides
-        if self.__terminal:
+        if self._terminal:
             for name in ("NO_COLOR", "COLORTERM"):
                 os.environ.pop(name, None)
             os.environ["TERM"] = "xterm"                    # a terminal that has colours (rich takes "dumb" for none)
-        os.environ["COLUMNS"] = str(self.__width)
+        os.environ["COLUMNS"] = str(self._width)
         return
 
-    def get_stdout(self) -> str: return self.__stdout.getvalue()
-    def get_stderr(self) -> str: return self.__stderr.getvalue()
-    def get_output(self) -> str: return self.__output.getvalue()
+    def get_stdout(self) -> str: return self._stdout.getvalue()
+    def get_stderr(self) -> str: return self._stderr.getvalue()
+    def get_output(self) -> str: return self._output.getvalue()
 
 
 class _Stream(io.StringIO):
@@ -373,15 +353,15 @@ class _Stream(io.StringIO):
 
     def __init__(self, terminal: bool, text: str = "", shared: io.StringIO | None = None) -> None:
         super().__init__(text)
-        self.__terminal = terminal
-        self.__shared = shared
+        self._terminal = terminal
+        self._shared = shared
         return
 
     def write(self, text: str) -> int:
-        if self.__shared is not None:
-            self.__shared.write(text)
+        if self._shared is not None:
+            self._shared.write(text)
         return super().write(text)
 
     def isatty(self) -> bool:
         """Return whether this stream is a terminal."""
-        return self.__terminal
+        return self._terminal

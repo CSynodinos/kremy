@@ -12,6 +12,7 @@ from enforced import InvalidDataError
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, from_distribution
 from kremy._help import build_help_display
+from kremy._spec import AppSpec
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -97,6 +98,12 @@ def test_a_distribution_that_isn_t_installed(capsys: pytest.CaptureFixture[str])
         "no-such-dist-xyz isn't installed, so its version can't be read. Install it (pip install -e .), or give the "
         "version as text"
         )
+
+
+def test_kremy_debug_shows_the_traceback_of_a_version_that_can_t_be_read() -> None:
+    cli = Main(greet, version = from_distribution("no-such-dist-xyz"))
+    result = Runner(cli, program = "mycli").invoke("--version", env = {"KREMY_DEBUG": "1"})
+    assert result.exit_code == 1 and "Traceback (most recent call last):" in result.stderr
 
 
 # ── from_distribution(): the distribution that holds the app ──────────────────────────────────
@@ -316,9 +323,9 @@ def test_the_help_lists_it_with_the_flags_typed_anywhere() -> None:
     function_help = build_help_display(build_function_spec(greet), program = "mycli", has_version = True)
     assert [row.name for row in function_help.flags] == ["--loud", "--version"]
     cli = Main(app_with(App, [Deploy]), version = "2.0")
-    assert cli._app is not None
+    assert isinstance(cli._root, AppSpec)
     for path in ((), ("deploy",), ("deploy", "run")):
-        shown = build_help_display(cli._app.node(path), program = "mycli", has_version = True)
+        shown = build_help_display(cli._root.node(path), program = "mycli", has_version = True)
         assert dict(shown.flag_groups)["Global flags"][-1].name == "--version", path
     assert [row.name for row in build_help_display(build_function_spec(greet), program = "mycli").flags] == ["--loud"]
 

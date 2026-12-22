@@ -17,8 +17,15 @@ from enforced import InvalidDataError
 
 import kremy
 from kremy import Main
-from kremy._run.main import EXIT_DEFINITION, EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE
-from kremy._run.program import path_parts, program_name, program_word
+from kremy._run.program import (
+    EXIT_FAILED,
+    EXIT_INTERRUPTED,
+    EXIT_OK,
+    EXIT_USAGE,
+    path_parts,
+    program_as_typed,
+    program_file_name,
+    )
 from kremy._spec import KremyDefinitionError
 
 
@@ -270,12 +277,12 @@ def test_program_name(argv0: str, name: str, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(sys, "argv", [argv0])
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "executable", "/venv/bin/python")
-    assert program_name() == name
+    assert program_as_typed() == name
 
 
 def test_program_name_with_no_argv(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", [])
-    assert program_name() == ""
+    assert program_as_typed() == ""
 
 
 @pytest.mark.parametrize(
@@ -290,7 +297,7 @@ def test_program_name_with_no_argv(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_program_name_on_each_platform(platform: str, argv0: str, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", [argv0])
     monkeypatch.setattr(sys, "platform", platform)
-    assert program_name() == name
+    assert program_as_typed() == name
 
 
 _PATHS = [
@@ -326,7 +333,7 @@ def test_a_program_a_shell_would_split_is_quoted(
     ) -> None:
     monkeypatch.setattr(sys, "argv", [argv0])
     monkeypatch.setattr(sys, "platform", platform)
-    assert (program_name(), program_word(name)) == (name, word)
+    assert (program_as_typed(), program_file_name(name)) == (name, word)
 
 
 def test_a_fix_line_quotes_the_program(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -354,8 +361,8 @@ def test_the_program_s_name_is_pathlib_s(platform: str, path: str, monkeypatch: 
         expected = pure.name if platform == "win32" or not pure.name else shlex.quote(pure.name)
     monkeypatch.setattr(sys, "argv", [path])
     monkeypatch.setattr(sys, "platform", platform)
-    assert program_name() == expected
-    assert program_word(f"python3 {path}") == (pure.name or path)
+    assert program_as_typed() == expected
+    assert program_file_name(f"python3 {path}") == (pure.name or path)
 
 
 @pytest.fixture
@@ -451,7 +458,7 @@ def test_run_prints_a_refusal_without_a_traceback(
 
     with pytest.raises(SystemExit) as caught:
         run(main_app)
-    assert caught.value.code == EXIT_DEFINITION
+    assert caught.value.code == EXIT_FAILED
     here = Path(__file__).resolve().relative_to(Path.cwd().resolve()).as_posix()
     place = f"{here}:{main_app.__code__.co_firstlineno}"
     assert capsys.readouterr() == (

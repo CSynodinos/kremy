@@ -6,6 +6,7 @@ from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem, chain
 from .words import (
     HELP,
     HELP_ALL,
+    MOST_COUNTED,
     AppEntries,
     flag_table,
     find_glued_int_flag,
@@ -19,7 +20,6 @@ from .words import (
 from .unknown_flag import is_whole_in_its_word, next_word_is_ambiguous, unknown_flag_problem
 from .._spec import REQUIRED, CommandSpec, Entry, Flag, Node, Positional, bracket_shape, without_trailing_underscore
 from itertools import groupby
-from typing import Final
 
 
 __all__ = [
@@ -356,10 +356,6 @@ def _read_entry(
     return index
 
 
-#* The most a counted flag counts to: -vvv.
-_MOST_COUNTED: Final = 3
-
-
 def _read_bundle(
     node: Node,
     bundle: list[tuple[str, Entry]],
@@ -404,8 +400,8 @@ def _read_bundle(
         if not counted or len(switches) == 1:
             continue
         assert isinstance(entry, Flag)
-        if len(switches) > _MOST_COUNTED:
-            capped = word.replace(letter * len(switches), letter * _MOST_COUNTED)
+        if len(switches) > MOST_COUNTED:
+            capped = word.replace(letter * len(switches), letter * MOST_COUNTED)
             problems.append(UsageProblem(
                 kind = "count_too_high",
                 word = word,
@@ -414,7 +410,7 @@ def _read_bundle(
                 at = index - 1,
                 value = letter,
                 ))
-        flags[entry.name] = min(len(switches), _MOST_COUNTED)
+        flags[entry.name] = min(len(switches), MOST_COUNTED)
 
 
 def _join_split_lists(

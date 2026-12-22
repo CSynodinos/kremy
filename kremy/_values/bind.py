@@ -40,6 +40,7 @@ __all__ = [
     "ValueProblems",
     "bind_parameters",
     "brackets_are_read",
+    "check_command_defaults",
     "check_layer_defaults",
     "is_secret",
     ]
@@ -286,6 +287,27 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
         )
 
 
+def check_command_defaults(spec: CommandSpec) -> None:
+    """
+    Check a command's own defaults once, when `Main` builds: its classes' are `check_layer_defaults`'.
+
+    Raises:
+        KremyDefinitionError: A default its annotation refuses.
+    """
+    #* Nothing typed: what is required is missing, which a build doesn't care about.
+    nothing = ScannedCommand(path = ())
+    try:
+        _DeepLaxValidator.validate_record(_record_spec(
+            spec,
+            nothing,
+            has_self = _target_has_self(spec),
+            brackets = _split_brackets(spec, nothing),
+            ))
+    except InvalidDataError as error:
+        _refuse_wrong_default(_problems_of(error), function_label(spec.target), about = None)
+    return
+
+
 def check_layer_defaults(layer: LayerSpec) -> None:
     """
     Check a class's defaults once, when `Main` builds.
@@ -296,13 +318,24 @@ def check_layer_defaults(layer: LayerSpec) -> None:
     try:
         _bind_layer(layer, ScannedCommand(path = ()))
     except InvalidDataError as error:
-        default = next((problem for problem in _problems_of(error) if problem.get("type") == "default"), None)
-        if default is not None:
+        _refuse_wrong_default(_problems_of(error), layer.cls.__name__, about = layer.cls)
+    return
+
+
+def _refuse_wrong_default(problems: list[EnforcedProblem], label: str, about: type | None) -> None:
+    """
+    Refuse the first default its annotation refuses, among enforced's problems: the developer's mistake.
+
+    Raises:
+        KremyDefinitionError: Naming it, and `about` the class it is in.
+    """
+    for problem in problems:
+        if problem.get("type") == "default":
             refusal = KremyDefinitionError(
-                f"{layer.cls.__name__}: the default of {_problem_name(default)} doesn't fit its annotation: "
-                f"{default['msg']}. Fix the default"
+                f"{label}: the default of {_problem_name(problem)} doesn't fit its annotation: {problem['msg']}. Fix "
+                "the default"
                 )
-            refusal.about = layer.cls
+            refusal.about = about
             raise refusal from None
     return
 
@@ -351,14 +384,8 @@ def _raise_problems(
         ValueProblems: Otherwise.
     """
     for problem, layer, _ in found:
-        if problem.get("type") == "default":
-            label = layer.cls.__name__ if layer is not None else function_label(spec.target)
-            refusal = KremyDefinitionError(
-                f"{label}: the default of {_problem_name(problem)} doesn't fit its annotation: {problem['msg']}. Fix "
-                "the default"
-                )
-            refusal.about = layer.cls if layer is not None else None
-            raise refusal
+        label = layer.cls.__name__ if layer is not None else function_label(spec.target)
+        _refuse_wrong_default([problem], label, about = layer.cls if layer is not None else None)
     value_problems: list[ValueProblem] = list(brackets.problems)
     for problem, _, error in found:
         value_problem = _read_enforced_problem(problem, spec, scanned)

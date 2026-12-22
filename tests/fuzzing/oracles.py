@@ -273,7 +273,7 @@ def _check_fix_line(cli: Main, argv: list[str], fix: str, program: str, shown: s
     words = words[len(program.split()):]
     assert words != argv, f"the fix is the line typed: {shown}"
     filled = [_PLACEHOLDER.sub(lambda match: match.group(1), word) for word in words]
-    rescan: Callable[[list[str]], object] = cli._rescan()          # pyright: ignore[reportPrivateUsage]
+    rescan: Callable[[list[str]], object] = cli._rescan            # pyright: ignore[reportPrivateUsage]
     try:
         rescan(filled)
     except UsageProblem as problem:
@@ -288,7 +288,7 @@ def _check_value_fix(cli: Main, argv: list[str], fix: str, program: str, shown: 
     A fix line for a line that reads clean (its problems are values), with nothing left to choose, is never refused
     again for what it fixed: run, it gives only problems the line typed had, and fewer.
     """
-    rescan: Callable[[list[str]], object] = cli._rescan()          # pyright: ignore[reportPrivateUsage]
+    rescan: Callable[[list[str]], object] = cli._rescan            # pyright: ignore[reportPrivateUsage]
     try:
         rescan(argv)
     except UsageProblem:

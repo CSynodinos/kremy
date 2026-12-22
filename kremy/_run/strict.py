@@ -10,13 +10,13 @@ from typing import Final, Union, cast, get_args, get_origin
 import collections.abc
 
 
-__all__ = ["STRICT_FAILURES", "checked_result"]
+__all__ = ["strict_failures", "check_result_if_strict"]
 
 
 #* `None` outside a strict run (every run from a terminal). In one, a list that takes the first value that didn't fit:
 #* the run itself shows it as the app's error, and the runner raises it once the run is over, so the test fails. A
 #* context variable, as the verbosity level, so runners in threads at once don't see each other's.
-STRICT_FAILURES: Final[ContextVar[list[BaseException] | None]] = ContextVar("kremy_strict_failures", default = None)
+strict_failures: Final[ContextVar[list[BaseException] | None]] = ContextVar("kremy_strict_failures", default = None)
 
 #* What a return annotation names when the command yields its items one at a time.
 _ITERATORS: Final = frozenset({
@@ -29,7 +29,7 @@ _ITERATORS: Final = frozenset({
     })
 
 
-def checked_result(result: object, target: Callable[..., object]) -> object:
+def check_result_if_strict(result: object, target: Callable[..., object]) -> object:
     """
     What a command returned, as it is outside a strict run; in one, checked against its return annotation first, and
     a generator wrapped so each item is checked as it is printed (it is never read ahead).
@@ -37,7 +37,7 @@ def checked_result(result: object, target: Callable[..., object]) -> object:
     Raises:
         InvalidDataError: In a strict run, a value its annotation doesn't allow (also kept for the runner to raise).
     """
-    failures = STRICT_FAILURES.get()
+    failures = strict_failures.get()
     if failures is None:
         return result
     from typing import get_type_hints

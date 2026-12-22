@@ -13,6 +13,7 @@ rich draws all three and is imported when one is used, never by importing this m
     ...     return TableOut([["web", 3], ["db", 1]], columns = ["name", "count"])
 """
 from ._main_flags.log import any_run_has_a_log, log_kremy_note
+from ._printing.terminal import is_terminal
 from ._spec import KremyDefinitionError, describe_object
 from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -27,12 +28,6 @@ __all__ = ["TableOut", "progress", "status"]
 
 
 type _Row = Mapping[str, object] | list[object] | tuple[object, ...]
-
-
-def _stream_is_a_terminal(stream: object) -> bool:
-    """Whether the stream is a terminal: one that can't say (a replacement of `sys.stderr`) is not."""
-    isatty = getattr(stream, "isatty", None)
-    return bool(callable(isatty) and isatty())
 
 
 #* One console on the standard error for everything drawn there, so a `status` inside a `progress` loop nest as rich
@@ -161,7 +156,7 @@ def progress[T](items: Iterable[T], label: str = "") -> Iterator[T]:
         InvalidDataError: Items that can't be looped over, or a label that isn't text, checked by enforced where this is
             called.
     """
-    draw = _stream_is_a_terminal(sys.stderr)
+    draw = is_terminal(sys.stderr)
     if draw or any_run_has_a_log():
         return _ProgressIterator(items, label, draw)
     else:
@@ -187,7 +182,7 @@ def status(message: str) -> Generator[None]:
     """
     log_kremy_note(f"{message}: started")
     try:
-        if not _stream_is_a_terminal(sys.stderr):
+        if not is_terminal(sys.stderr):
             yield
         else:
             from rich.live import Live
@@ -284,7 +279,7 @@ class TableOut:
         """
         if not self._columns:
             return
-        if _stream_is_a_terminal(sys.stdout):
+        if is_terminal(sys.stdout):
             self._printer()
         else:
             print(str(self), flush = True)

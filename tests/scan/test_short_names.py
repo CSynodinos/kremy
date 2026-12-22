@@ -11,7 +11,7 @@ from enforced import Check
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._help import build_help_display
-from kremy._spec import build_function_spec
+from kremy._spec import AppSpec, build_function_spec
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -106,8 +106,9 @@ def test_a_class_app_s_short_names() -> None:
     assert run(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
     code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"])
     assert (code, err.splitlines()[0]) == (2, "error: --verbose is typed twice: type it once")
-    deploy_run = cli._app.node(("deploy", "run"))     # pyright: ignore[reportPrivateUsage, reportOptionalMemberAccess]
-    rows = build_help_display(deploy_run, program = "app")
+    root = cli._root                                     # pyright: ignore[reportPrivateUsage]
+    assert isinstance(root, AppSpec)
+    rows = build_help_display(root.node(("deploy", "run")), program = "app")
     assert [row.name for row in rows.flags] == ["-d, --dry-run"]
     assert [[row.name for row in group] for _, group in rows.flag_groups] == [["-r, --region"], ["-v, --verbose"]]
 

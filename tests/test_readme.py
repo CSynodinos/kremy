@@ -160,3 +160,18 @@ def test_the_resolved_folder_is_taken_off_whole_when_the_given_one_ends_it() -> 
 
     output = 'File "/private/var/x/apps/fetch.py", line 3\n'
     assert examples.without_folder(output, Linked("/var/x/apps")) == 'File "fetch.py", line 3\n'
+
+
+def test_every_public_name_is_on_a_page() -> None:
+    import kremy
+    import kremy.log
+    import kremy.models
+
+    text = "".join(page.read_text(encoding = "utf-8") for page in examples.PAGES)
+    names = [
+        *kremy.__all__,
+        *kremy.models.__all__,
+        *(name for name in kremy.log.__all__ if name != "logger"),
+        "Runner", "plugin_runner", "plain_text", "PluginGroup", "PluginCommand",
+        ]
+    assert [name for name in names if not re.search(rf"\b{name}\b", text)] == []

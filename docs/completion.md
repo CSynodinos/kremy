@@ -23,7 +23,15 @@ KREMY_COMPLETE=fish mycli | source
 
 Each line prints a short script for that shell and loads it; the next shell started completes `mycli`. kremy has no
 install command and never writes to a start-up file: they are the user's own, each shell keeps them somewhere else,
-and a system-wide one needs root. `KREMY_COMPLETE` set to anything else (`tcsh`) is refused, with the shells it knows.
+and a system-wide one needs root. `KREMY_COMPLETE` set to anything else is refused, with the shells it knows:
+
+```console
+$ KREMY_COMPLETE=tcsh greet
+error: KREMY_COMPLETE=tcsh: kremy completes for bash, zsh or fish, not tcsh
+write: KREMY_COMPLETE=bash greet
+usage: greet <name: text> [<times: int>] [--loud]
+see: greet --help
+```
 
 ## What TAB offers
 
@@ -60,8 +68,19 @@ cached to go stale. The cost is a start of the app on every TAB, so:
 
 **The app must be installed as a command.** A shell completes a command by its first word, so an app run as
 `python3 app.py` or `python3 -m mytool` can't be completed (that word is `python3`, whose completion is the shell's).
-`KREMY_COMPLETE=bash python3 app.py` is refused, with the fix: name the app in `[project.scripts]`, and installing the
-package makes the command.
+Asking for its script is refused, with the fix: name the app in `[project.scripts]`, and installing the package makes the
+command.
+
+```console
+$ KREMY_COMPLETE=bash python3 report.py
+error: python3 report.py can't be completed: a shell completes a command by its
+first word, here python3. Install the app as a command (pyproject.toml's
+[project.scripts]: report = "<module>:cli", where cli = Main(...)), then ask for
+its script
+write: KREMY_COMPLETE=bash report
+usage: python3 report.py --since <date> --until <date>
+see: python3 report.py --help
+```
 
 ```toml
 [project.scripts]

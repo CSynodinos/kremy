@@ -60,7 +60,7 @@ written: the annotation is the validation.
 | an `Enum`, `IntEnum` | a member's value: `9` | `1 \| 9` |
 | `list[str]` | `--tag a --tag b` | `repeatable text` |
 | `X \| None` | `X`, or nothing | as `X` |
-| enforced's `Port`, `SecretStr` ... | `8080`, `s3cret` | `a port (1-65535)`, `secret text` |
+| `Port`, `SecretStr` ... ([data types](#data-types)) | `8080`, `s3cret` | `a port (1-65535)`, `secret text` |
 
 A choice of more than six values (a long `Literal` or `Enum`) is cut where it is shown: the usage line and the help
 show as many of the first values as the terminal's width leaves, then `...` and the last
@@ -73,9 +73,8 @@ from datetime import date, timedelta
 from enum import IntEnum
 from pathlib import Path
 
-from enforced.data_types import Port, SecretStr
-
 from kremy import run
+from kremy.models import Port, SecretStr
 
 
 class Level(IntEnum):
@@ -338,6 +337,38 @@ usage: release [--env <key=value>]...
 see: release --help
 ```
 
+**A type that exists already** is worded where it is annotated, with `Words` from `kremy.models`: how the usage line
+names it, then how the help and a refusal do. A class of your own may carry the same pair as `words`, as
+`KeyValueFlag` does (`Worded` is the `Protocol` of such a class).
+
+<!-- file: pair -->
+```python
+from typing import Annotated
+
+from enforced import Check
+
+from kremy import run
+from kremy.models import Words
+
+
+Seats = Annotated[int, Check(lambda n: n >= 2), Words("seats", "a number of seats (2 or more)")]
+
+
+def pair(seats: Seats) -> str:
+    """Book a table."""
+    return f"a table for {seats}"
+
+
+run(pair)
+```
+
+```console
+$ pair 1
+error: <seats>: "1" is not a number of seats (2 or more)
+usage: pair <seats: seats>
+see: pair --help
+```
+
 ## Data types
 
 `kremy.models` has the types a command line needs. Each one is worded in the help and refused with its reason,
@@ -346,10 +377,20 @@ and is imported only by an app that uses it.
 - **Paths**, checked when the word is read: `File` (a file, existing or not), `ExistingFile`, `NewFile` (must not
   exist, its folder must), `FileOrStdin` (`-` is the standard input), `FileOrStdout` (a file to write, its folder must
   exist, or `-` for the standard output), `Executable` (a path, or a name on `PATH`),
-  `Dir` (a folder, existing or not, made by the command), `ExistingDir`, `Pipe` and `Socket`. Each is a `Path`.
+  `Dir` (a folder, existing or not, made by the command), `ExistingDir`, `Pipe` and `Socket`. Each is a `Path`. An empty
+  word is refused (`--to "$OUT"` with `OUT` not set), never read as the current folder: that is `.`.
 - **Values**: `DataSize` (`10MB`, `2GiB`, held as bytes), `Regex` (held compiled), `Glob` (kept as typed, with
-  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`, and the checked numbers and text
-  (`PositiveInt`, `Probability`, `NonEmptyStr`, ...), as enforced has them, worded by kremy.
+  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`, and `AwareDatetime` (a
+  date and time with its offset), as enforced has them, worded by kremy.
+- **Checked numbers and text**, as enforced has them, worded by kremy:
+
+| Type | What it takes |
+|---|---|
+| `PositiveInt`, `NonNegativeInt`, `NegativeInt` | an `int` above 0, from 0, below 0 |
+| `PositiveFloat`, `NonNegativeFloat`, `NegativeFloat` | the same, for a number |
+| `Number`, `PositiveNumber`, `NonNegativeNumber`, `NegativeNumber` | a finite number: any, above 0, from 0, below 0 |
+| `Probability`, `Percentage` | a number from 0 to 1, from 0 to 100 |
+| `NonEmptyStr`, `AlphabeticStr`, `AlphanumericStr`, `NumericalStr` | text that isn't empty, of letters, of letters and digits, of digits |
 
 `Dir` makes nothing when the value is read, so a typo makes no folder. The command makes it, with `pathlib`:
 

@@ -2,7 +2,7 @@
 
 What the user sees when the line is wrong, the command fails, or the app is refused.
 
-## When it goes wrong
+## A wrong command line
 
 **The user's mistakes** are found before your code runs, every one of them, each said in terms of what was typed:
 
@@ -43,6 +43,8 @@ usage: shop deploy <command> [--region <eu|us>] [--verbose]
 see: shop deploy --help
 ```
 
+## Your app's mistakes
+
 **Your app's own mistakes** are refused when it is built, before any command line is read: a default that doesn't
 fit its annotation, a switch defaulting to `True`, two commands of one name, a flag used twice along a path. The
 message points at the line:
@@ -65,8 +67,13 @@ KremyDefinitionError: wait: the default of seconds doesn't fit its annotation: e
   at wait.py:4, in wait
 ```
 
+## When a command fails
+
 **An exception your code raises** is shown with its traceback from your code down, without kremy's frames, and
 exits 1. Set `KREMY_DEBUG=1` to see everything, kremy's frames included.
+
+**Colours and boxes** are for a terminal only; a pipe or a log gets plain text. The user's environment has the last word:
+`NO_COLOR=1` turns the colours off on a terminal, `FORCE_COLOR=1` keeps them in a pipe, and `COLUMNS` sets the width.
 
 <!-- file: fetch.py -->
 ```python

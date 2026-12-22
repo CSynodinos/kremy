@@ -73,9 +73,11 @@ def test_add(runner: Runner):
 
 `plugin_runner(App, [Plugin, ...])` gives a `Runner` for the app with those plugins added as their entry points would
 add them, with nothing installed, so a plugin's tests need no packaging. Each is checked exactly as an installed one
-is: `runner.disabled_plugins` lists the plugins the app disabled, each with the word it would be typed as and its reason, so a
-test can assert that a plugin loads, or why it doesn't. A plugin is given as its class, a factory that returns one, or
-`(name, plugin)` when its entry point's name matters; `version`, `verbosity`, `depth` and `strict` are passed on.
+is: `runner.disabled_plugins` lists the plugins the app disabled, each with the word it would be typed as and its
+reason, so a test can assert that a plugin loads, or why it doesn't. A plugin is given as its class, a factory that
+returns one, or
+`(name, plugin)` when its entry point's name matters. `version`, `verbosity`, `log` and `depth` are `Main`'s, `program`
+and `strict` the `Runner`'s.
 
 <!-- test: test_plugin.py -->
 ```python

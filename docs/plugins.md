@@ -100,8 +100,9 @@ Plugins with `disabled:` and why (in red on a terminal), and typing its name is 
 author's fix, and what the app's user can do:
 
 ```text
-error: plugin "cache" (shop-cache 0.3.1) is disabled: --verbose is declared by Shop and by plugin "cache"
-(shop-cache 0.3.1). Rename one of them. If it is not yours, update or uninstall shop-cache
+error: plugin "cache" (shop-cache 0.3.1) is disabled: --verbose is declared by
+Shop and by plugin "cache" (shop-cache 0.3.1). Rename one of them. If it is not
+yours, update or uninstall shop-cache
 ```
 
 `app cache --version` prints the plugin's own version (`shop-cache 0.3.1`, its package's) when the package has one, and

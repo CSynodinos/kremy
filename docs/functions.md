@@ -23,7 +23,7 @@ HELLO, ANA!
 | `*, n: int = 1` (one letter) | `-n 3` |
 
 Flags go anywhere among the positionals, in any order. One dash for one letter, two for a word; `_` in a
-name is typed `-`. `-h` and `--help` show the help, and `--` ends the flags: what follows is a positional, even
+name is typed `-`. A one-letter flag of an `int` also takes its number glued to it (`-n3` is `-n 3`). `-h` and `--help` show the help, and `--` ends the flags: what follows is a positional, even
 `--help`.
 
 **What a command returns is printed:** nothing for `None`, a `str` as it is, a number, path, `Enum`, duration or date
@@ -71,6 +71,6 @@ A value JSON can't hold (`bytes`, a `timedelta`, NaN) is refused at the line tha
 it is (`JsonOut can't write orders[2].total: a timedelta has no JSON form`), exit 1.
 
 The exit code says what happened: **0** it ran, **2** the command line was wrong (your code never ran), **1** your
-code raised, or kremy refused the app itself, **130** Ctrl-C, **141** what reads the
-output closed it (`mycli | head`; the run ends without a word, as `cat` does). An `int` a command returns is printed, never taken for
-the code: `sys.exit(code)` sets it, as anywhere in Python.
+code raised, or kremy refused the app itself, **130** Ctrl-C, **141** what reads the output closed it (`mycli | head`: the
+run ends without a word, as `cat` does; a broken pipe of your own code's, a socket or a subprocess, is an exception as
+any). An `int` a command returns is printed, never taken for the code: `sys.exit(code)` sets it, as anywhere in Python.

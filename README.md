@@ -79,7 +79,8 @@ see: greet --help
 - 🧅 **Components in layers.** An app, its groups and their commands are plain classes: shared flags are attributes,
   commands are methods, state lives on `self`. Share code by inheritance and mixins, and test a class like any other.
 - 🔌 **Plugins** from other installed packages, through entry points, checked like your own commands.
-- 📦 **Two dependencies:** enforced and rich, and rich is only imported when something is shown.
+- 📦 **Two dependencies:** enforced and rich (and `typing_extensions` on Python 3.12), and rich is only imported when
+  something is shown.
 
 **Contents:** [Install](#install) · [A function](#a-function) · [Commands in groups](#commands-in-groups) ·
 [Version, verbose output and a log](#version-verbose-output-and-a-log) · [What else](#what-else)
@@ -160,7 +161,7 @@ class Todo(BaseApp, groups = [Tasks]):
 
 
 if __name__ == "__main__":
-  run(Todo)
+    run(Todo)
 ```
 
 ```console
@@ -200,9 +201,9 @@ Global flags
 </details>
 
 A command's flags go after it; the app's global flags (`--board`) before the command or after it. A group reaches the
-app's flags as `self.kremy.root`, groups nest to any depth, a larger app keeps each group in a file of its own (typed
-against a `Protocol` of what it needs from the app), and any layer can share code by mixins or set up and tear down
-around its commands: [class apps](https://csynodinos.github.io/kremy/class-apps/).
+app's flags as `self.kremy.root`, groups nest inside groups (a command is reached by up to three words, or as many as eight
+with `depth`), a larger app keeps each group in a file of its own (typed against a `Protocol` of what it needs from
+the app), and any layer can share code by mixins or set up and tear down around its commands: [class apps](https://csynodinos.github.io/kremy/class-apps/).
 
 ## Version, verbose output and a log
 

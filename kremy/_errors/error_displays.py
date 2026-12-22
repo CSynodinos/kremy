@@ -15,8 +15,12 @@ from .._drawing import (
     )
 from .._run.program import EXIT_FAILED, EXIT_USAGE
 from dataclasses import dataclass, field
-from typing import Final
+from typing import TYPE_CHECKING, Final
 import re
+
+if TYPE_CHECKING:
+    from rich.panel import Panel
+    from rich.text import Text                          # for the annotations only: rich is imported when drawing
 
 
 __all__ = [
@@ -32,7 +36,6 @@ __all__ = [
 
 #* An error's title and its box's border, bold red as the problem it holds; a fix line, and the help to see.
 _STYLE_ERROR: Final = "bold red"
-_STYLE_ERROR_BORDER: Final = "bold red"
 _STYLE_WRITE: Final = "bold green"
 _STYLE_SEE: Final = "bold cyan"
 #* A refusal's name, and where the refused definition is.
@@ -98,10 +101,7 @@ class ErrorDisplay:
         Returns:
             str: The error, ending in a newline, ready for `print(..., end = "", file = sys.stderr)`.
         """
-        from rich.box import ROUNDED
         from rich.cells import cell_len
-        from rich.console import Group
-        from rich.panel import Panel
         from rich.text import Text
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
@@ -140,16 +140,7 @@ class ErrorDisplay:
                 lines.append(said(problem))
                 if problem.fix and inside:
                     lines.append(written(problem))
-            console.print(
-                Panel(
-                    renderable = Group(*lines),
-                    title = Text("Error", style = _STYLE_ERROR),
-                    title_align = "left",
-                    box = ROUNDED,
-                    border_style = _STYLE_ERROR_BORDER,
-                    padding = (0, 1),
-                    )
-                )
+            console.print(_error_box(Text("\n").join(lines)))
             for problem in self.problems:
                 if problem.fix and not inside:
                     console.print(written(problem), soft_wrap = True)
@@ -164,6 +155,22 @@ class ErrorDisplay:
         see = Text.assemble(ONION if terminal else "", ("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help"))
         console.print(see)
         return drawn_text(buffer)
+
+
+def _error_box(content: "Text") -> "Panel":
+    """What went wrong, in a red box titled `Error`, on a terminal."""
+    from rich.box import ROUNDED
+    from rich.panel import Panel
+    from rich.text import Text
+
+    return Panel(
+        renderable = content,
+        title = Text("Error", style = _STYLE_ERROR),
+        title_align = "left",
+        box = ROUNDED,
+        border_style = _STYLE_ERROR,
+        padding = (0, 1),
+        )
 
 
 def _app_text(message: str) -> str:
@@ -259,22 +266,11 @@ class FailDisplay:
             width (int | None): The width; `None` for stderr's.
             colour (bool | None): As for `ErrorDisplay.render`.
         """
-        from rich.box import ROUNDED
-        from rich.panel import Panel
         from rich.text import Text
 
         console, terminal, buffer = drawing_console(width, colour, stderr = True)
         if terminal:
-            console.print(
-                Panel(
-                    renderable = Text(_app_text(self.message)),
-                    title = Text("Error", style = _STYLE_ERROR),
-                    title_align = "left",
-                    box = ROUNDED,
-                    border_style = _STYLE_ERROR_BORDER,
-                    padding = (0, 1),
-                    )
-                )
+            console.print(_error_box(Text(_app_text(self.message))))
         else:
             console.print(Text.assemble(("error:", _STYLE_ERROR), " ", _app_text(self.message)))
         if self.traceback:

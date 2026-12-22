@@ -18,7 +18,6 @@ from ._spec import KremyDefinitionError, describe_object
 from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from enforced import validate
-from types import GeneratorType
 from typing import Any, cast
 import sys
 import threading
@@ -300,7 +299,6 @@ class TableOut:
         return
 
 
-_COLLECTIONS = (list, tuple, set, frozenset, dict, GeneratorType)
 def _cell_text(value: object, row: int, column: str) -> str:
     """
     A cell as the text of a result: `None` is empty, what kremy words (a duration, a date) as it words it. A collection,
@@ -308,22 +306,13 @@ def _cell_text(value: object, row: int, column: str) -> str:
     """
     if value is None:
         return ""
-    if isinstance(value, str):
-        return str(value)                               # a SecretStr's is its mask, as when it is printed
-
-    from ._printing.returns import is_worded
-    from ._values.as_typed import value_as_typed
-    if is_worded(type(value)):
-        return value_as_typed(value)
-    is_table = hasattr(type(value), "__kremy_print__")
-    is_collection = isinstance(value, _COLLECTIONS)
-    if is_collection or is_table or type(value).__str__ is object.__str__:
+    from ._printing.result_lines import is_collection, own_text
+    if is_collection(value) or (text := own_text(value)) is None:
         raise KremyDefinitionError(
-            f'TableOut row {row}, column "{column}" holds {describe_object(cast(object, value))}, '
+            f'TableOut row {row}, column "{column}" holds {describe_object(value)}, '
             "which has no one text: write it as text first (a str, or a join of its items)"
             )
-
-    return str(value)
+    return text
 
 
 def _text_on_one_line(text: str) -> str:

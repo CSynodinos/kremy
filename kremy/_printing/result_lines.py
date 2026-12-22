@@ -13,6 +13,8 @@ from typing import cast
 
 
 __all__ = [
+    "is_collection",
+    "own_text",
     "printed_lines",
     ]
 
@@ -41,7 +43,7 @@ def printed_lines(result: object, target: Callable[..., object]) -> Iterator[str
     unordered = _is_unordered(collection)
     items: Iterable[object] = sorted(collection, key = str) if unordered else collection
     for item in items:
-        if _is_collection(item):
+        if is_collection(item):
             raise KremyDefinitionError(f"{label} returned a {kind} holding {_described(item)}: {NESTED_COLLECTION_FIX}")
         yield _line(item, label, f"returned a {kind} holding {_described(item)}")
 
@@ -51,19 +53,26 @@ def _is_unordered(value: object) -> bool:
     return isinstance(value, (set, frozenset))
 
 
-def _is_collection(value: object) -> bool:
+def is_collection(value: object) -> bool:
     """Whether a value is printed as several lines, or would be (a mapping, a table): never one line of a collection."""
     cls: type[object] = type(value)
     return is_printed_by_lines(cls) or issubclass(cls, dict) or hasattr(cls, "__kremy_print__")
 
 
 def _line(value: object, label: str, what: str) -> str:
-    """One value as a line: worded by kremy, else its own `__str__`."""
+    """One value as a line, or its refusal."""
+    if (text := own_text(value)) is None:
+        raise KremyDefinitionError(f"{label} {what}, which can't be printed: {REPR_FIX}")
+    return text
+
+
+def own_text(value: object) -> str | None:
+    """A value's text as a result prints it: worded by kremy, else its own `__str__`; `None` when that is its repr."""
+    if isinstance(value, str):
+        return str(value)                               # a SecretStr's is its mask
     if is_worded(type(value)):
-        return value_as_typed(value) if not isinstance(value, str) else value
-    if value is not None and type(value).__str__ is not object.__str__:
-        return str(value)
-    raise KremyDefinitionError(f"{label} {what}, which can't be printed: {REPR_FIX}")
+        return value_as_typed(value)
+    return str(value) if value is not None and type(value).__str__ is not object.__str__ else None
 
 
 def _described(value: object) -> str:

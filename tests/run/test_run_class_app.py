@@ -18,7 +18,7 @@ from enforced.data_types import Port
 from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import build_app_spec
 from kremy._errors import RunContext, WordedProblem, usage_problem_line
-from kremy._errors.fixes import apply_edits
+from kremy._errors.fix_lines import apply_edits
 from kremy._errors.usage_problems import sentence_and_fix
 from kremy._help import build_help_display
 from kremy._scan import ScannedCommand, UsageProblem, scan_app
@@ -345,7 +345,7 @@ def _fix_moves_on(argv: list[str]) -> None:
     """A fix line, scanned back, is accepted or gives another problem: never the same again."""
     with pytest.raises(UsageProblem) as caught:
         scan_app(SPEC, argv)
-    line = usage_problem_line(caught.value, RunContext(argv = tuple(argv), program = PROGRAM, target = App)).fix
+    line = usage_problem_line(caught.value, RunContext(argv = tuple(argv), program = PROGRAM, target = App)).fix_line
     if not line or "<" in line:
         return                                      # nothing to write, or a placeholder the user fills
     words = shlex.split(line)[2:]
@@ -610,8 +610,8 @@ def test_random_lines_are_read_one_way_or_refused(seed: int) -> None:
                 )
             line = usage_problem_line(problem, context)
             assert line.text and problem.kind not in line.text, (argv, line)
-            if line.fix and "<" not in line.fix:        # with nothing left to fill in, it is read without a problem
-                scan_app(SPEC, shlex.split(line.fix)[2:])
+            if line.fix_line and "<" not in line.fix_line:        # with nothing left to fill in, it is read without a problem
+                scan_app(SPEC, shlex.split(line.fix_line)[2:])
             continue
         assert scan_app(SPEC, argv) == first        # the same words, the same reading
 

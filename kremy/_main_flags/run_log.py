@@ -34,7 +34,7 @@ __all__ = [
     "Level",
     "current_log_file",
     "any_run_has_a_log",
-    "get_kremy_logger",
+    "kremy_logger",
     "kept_log",
     "log_echo",
     "log_kremy_error",
@@ -272,7 +272,7 @@ def _write_record_to_open_logs(record: "logging.LogRecord") -> None:
     return
 
 
-def get_kremy_logger() -> "logging.Logger":
+def kremy_logger() -> "logging.Logger":
     """kremy's logger, set up once: every level let through (the file's level decides), never passed up to the root."""
     import logging
 

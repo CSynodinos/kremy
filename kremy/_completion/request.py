@@ -116,7 +116,7 @@ def _refuse(request: str, app: AppSpec | CommandSpec, *, program: str, started_t
                 ),
             #* A program started through Python has its fix under the next problem: one `write:` line, never one
             #* that would be refused again.
-            fix = "" if started_through_python else f"KREMY_COMPLETE={shell} {_command_name(program)}",
+            fix_line = "" if started_through_python else f"KREMY_COMPLETE={shell} {_command_name(program)}",
             ))
     if started_through_python:
         problems.append(_through_python(shell, program, program_file_name(program)))
@@ -145,5 +145,5 @@ def _through_python(shell: str, program: str, word: str) -> "WordedProblem":
             f"{program.split()[0]}. Install the app as a command (pyproject.toml's [project.scripts]: "
             f'{command} = "<module>:cli", where cli = Main(...)), then ask for its script'
             ),
-        fix = f"KREMY_COMPLETE={shell} {command}",
+        fix_line = f"KREMY_COMPLETE={shell} {command}",
         )

@@ -20,9 +20,9 @@ from .._spec import (
     bracketed_parts,
     function_label,
     is_secret,
-    readable_annotation,
     without_trailing_underscore,
     )
+from .._spec.annotation_kinds import readable_annotation
 from typing import Any, Final, NotRequired, TypedDict, cast
 from dataclasses import dataclass, replace
 from enforced import InvalidDataError, with_options
@@ -116,7 +116,7 @@ class EnforcedProblem(TypedDict):
     ctx: NotRequired[dict[str, object]]
 
 
-def _copied(text: FlagText) -> object:
+def _copy(text: FlagText) -> object:
     """What was typed for a flag, a list's or a dict's as a new object (enforced converts it, the scanner's stays)."""
     if isinstance(text, list):
         return list(text)
@@ -239,7 +239,7 @@ def brackets_are_read(spec: CommandSpec, name: str, text: str) -> bool:
 
 
 #* One of enforced's problems, the class it is declared in (`None`: the command's own parameters), and its error.
-type _Found = tuple[EnforcedProblem, LayerSpec | None, InvalidDataError]
+type _RefusedValue = tuple[EnforcedProblem, LayerSpec | None, InvalidDataError]
 
 
 def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
@@ -261,7 +261,7 @@ def bind_parameters(spec: CommandSpec, scanned: ScannedCommand) -> BoundCall:
     brackets = _split_brackets(spec, scanned)
     #* Every layer checked, every problem gathered before any is reported: one line's problems at once, across the
     #* app, the group and the command.
-    found: list[_Found] = []
+    found: list[_RefusedValue] = []
     try:
         args, kwargs = _DeepLaxValidator.validate_record(
             _record_spec(spec, scanned, has_self = has_self, brackets = brackets)
@@ -355,7 +355,7 @@ def _bind_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]:
     """
     names = {flag.name for flag in layer.flags}
     typed = {
-        name: _copied(text) for name, text in scanned.flags.items() if name in names
+        name: _copy(text) for name, text in scanned.flags.items() if name in names
         }
     _, kwargs = _DeepLaxValidator.validate_record({
         "object_name": layer.signature_stand_in,
@@ -366,7 +366,7 @@ def _bind_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, Any]:
 
 
 def _raise_problems(
-    found: list[_Found],
+    found: list[_RefusedValue],
     spec: CommandSpec,
     scanned: ScannedCommand,
     brackets: _BracketedWords,
@@ -447,7 +447,7 @@ def _record_spec(
     #* the command's own: a class's flags are checked for its object (`_bind_layer`).
     own = {flag.name for flag in spec.own_flags}
     kwargs: dict[str, object] = {
-        name: _copied(text) for name, text in scanned.flags.items() if name in own
+        name: _copy(text) for name, text in scanned.flags.items() if name in own
         }
     args: list[object] = [None] if has_self else []
     #* Each positional gets its text typed by name, else the word the scanner filled it with; *args the words after.
@@ -524,7 +524,7 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
     by_name = isinstance(parameter, Flag) or name in scanned.positionals_by_name
     pairs = scanned.flags.get(name)
     place = list(pairs).index(key) if key is not None and isinstance(pairs, dict) and key in pairs else item
-    flag_format = _form_typed(parameter, scanned, place) if by_name else f"<{without_trailing_underscore(name)}>"
+    form = _form_typed(parameter, scanned, place) if by_name else f"<{without_trailing_underscore(name)}>"
     typed = problem.get("input")
     #* A secret is never echoed back, whatever was wrong with it.
     secret = is_secret(parameter.annotation)
@@ -534,7 +534,7 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
     reason = str(context.get("reason") or problem.get("msg", ""))
     return ValueProblem(
         name = name,
-        typed_as = flag_format,
+        typed_as = form,
         item = item,
         kind = str(problem.get("type", "")),
         text = text,

@@ -49,15 +49,15 @@ def program_as_typed() -> str:
     if name == "__main__.py":
         return f"{interpreter} -m {parts[-2] if len(parts) > 1 else ''}"
     if name.lstrip(".").endswith(".py"):               # a suffix, as PurePath's: a name's leading dots are none
-        return f"{interpreter} {_quoted(started_as)}"
-    return _quoted(name)
+        return f"{interpreter} {_quote_path(started_as)}"
+    return _quote_path(name)
 
 
 #* What a shell reads as itself in a word; on Windows, all but spaces, tabs and quotes.
 _PLAIN = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-")
 
 
-def _quoted(path: str) -> str:
+def _quote_path(path: str) -> str:
     """A path as one word of the platform's shell; what quotes it is imported only when it must be."""
     if sys.platform == "win32":
         if not path or not any(char in ' \t"' for char in path):

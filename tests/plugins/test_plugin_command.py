@@ -14,7 +14,7 @@ from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
 from kremy._app import Plugin, build_app_spec
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner
-import kremy._app.plugins as plugins_module
+import kremy._app.installed_plugins as plugins_module
 from helpers import outcome, refusal
 
 

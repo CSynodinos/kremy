@@ -52,15 +52,15 @@ class WordedProblem:
     Args:
         text (str): The sentence (`--lod is not a flag of greet.py`, `--times: "two" is not an int`): no capitals,
             no Python type, positionals as the help names them.
-        fix (str): The whole command line to write, quoted for the shell, a placeholder (`<name>`) where the value is
+        fix_line (str): The whole command line to write, quoted for the shell, a placeholder (`<name>`) where the value is
             the user's to choose; empty when there is nothing to offer. Shown as `write: ...` under the sentence.
-        typed (str): The line as typed, quoted as `fix` is: what `fix` changes in it is drawn bold.
+        typed (str): The line as typed, quoted as `fix_line` is: what it changes in it is drawn bold.
         marks (tuple[tuple[int, int, str], ...]): Parts of `text` drawn in a style (`(start, end, "bold")`), where a type
             words its own reason and knows which parts matter (a place, the value found there); never in the text itself.
         from_the_app (bool): The app's own message (`UsageError`): its line breaks and tabs are kept.
     """
     text: str
-    fix: str = ""
+    fix_line: str = ""
     typed: str = field(default = "", compare = False)
     marks: tuple[tuple[int, int, str], ...] = field(default = (), compare = False)
     from_the_app: bool = False
@@ -108,8 +108,8 @@ class ErrorDisplay:
 
         def fix_text(problem: WordedProblem) -> Text:
             #* A fix line is never wrapped where it can be helped: it is copied whole, by a person or a log tool.
-            line = style_line(problem.fix)
-            for start, end in changed_words(problem.typed, problem.fix):
+            line = style_line(problem.fix_line)
+            for start, end in changed_words(problem.typed, problem.fix_line):
                 line.stylize(_STYLE_CHANGED, start, end)        # what was corrected (`report` for `reprt`)
             return Text.assemble(("write:", _STYLE_WRITE), " ", line)
 
@@ -134,20 +134,20 @@ class ErrorDisplay:
         if terminal:
             #* A fix line wider than the box goes under it, whole (the terminal wraps it, a copy keeps it one line):
             #* all of them, in order, so none is read as another problem's.
-            inside = all(cell_len(f"write: {problem.fix}") <= console.width - 4 for problem in self.problems)
+            inside = all(cell_len(f"write: {problem.fix_line}") <= console.width - 4 for problem in self.problems)
             lines: list[Text] = []
             for problem in self.problems:
                 lines.append(sentence_text(problem))
-                if problem.fix and inside:
+                if problem.fix_line and inside:
                     lines.append(fix_text(problem))
             console.print(_error_box(Text("\n").join(lines)))
             for problem in self.problems:
-                if problem.fix and not inside:
+                if problem.fix_line and not inside:
                     console.print(fix_text(problem), soft_wrap = True)
         else:
             for problem in self.problems:
                 console.print(Text.assemble(("error:", _STYLE_ERROR), " ", sentence_text(problem)))
-                if problem.fix:
+                if problem.fix_line:
                     console.print(fix_text(problem), soft_wrap = True)
         #* The width decides, as in the help: every flag while the line fits, else [flags]; a long choice cut to it.
         usage = fitted_usage(self.usage, self.usage_short, width = console.width, terminal = terminal)
@@ -282,7 +282,7 @@ class FailDisplay:
 type AnyErrorDisplay = ErrorDisplay | TracebackDisplay | RefusalDisplay | FailDisplay
 
 
-def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:
+def changed_words(typed: str, fix_line: str) -> list[tuple[int, int]]:
     """
     Where a fix line differs from the line typed: the spans of its words (as split at spaces) that replace or add to
     the words typed, compared in order (`report` in `app report --help` for `app reprt --help`; of words moved, one
@@ -292,8 +292,8 @@ def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:
 
     if not typed:
         return []
-    spans = [match.span() for match in re.finditer(r"\S+", fix)]
-    words = [fix[start:end] for start, end in spans]
+    spans = [match.span() for match in re.finditer(r"\S+", fix_line)]
+    words = [fix_line[start:end] for start, end in spans]
     matcher = SequenceMatcher(a = typed.split(), b = words, autojunk = False)
     return [
         spans[index]

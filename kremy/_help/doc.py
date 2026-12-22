@@ -2,7 +2,8 @@
 A docstring's parts for the help, all of it but `Args:`: the summary, the description and the Google sections.
 """
 from .help_display import HelpSection
-from .._spec import ARG_HEADINGS, docstring_paragraphs, docstring_summary, indent_of, section_heading
+from .._spec import docstring_summary
+from .._spec.docstrings import ARG_HEADINGS, docstring_paragraphs, indent_of, section_heading
 from typing import Final
 import textwrap
 

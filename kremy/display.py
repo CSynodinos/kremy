@@ -12,7 +12,7 @@ rich draws all three and is imported when one is used, never by importing this m
     >>> def servers() -> TableOut:
     ...     return TableOut([["web", 3], ["db", 1]], columns = ["name", "count"])
 """
-from ._main_flags.log import any_run_has_a_log, log_kremy_note
+from ._main_flags.run_log import any_run_has_a_log, log_kremy_note
 from ._printing.terminal import is_terminal
 from ._spec import KremyDefinitionError, describe_object
 from collections.abc import Generator, Iterable, Iterator, Mapping

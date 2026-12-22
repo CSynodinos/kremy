@@ -8,8 +8,8 @@ the file as the app configured logging (Python's default lets `WARNING` and abov
     >>> kremy.log.set_stderr_level("WARNING")          # a line printed on stderr is a warning in the log
     >>> kremy.log.logger.info("written to the log only")
 """
-from ._main_flags.log import Level, get_kremy_logger
-from ._main_flags import log as _log
+from ._main_flags.run_log import Level, kremy_logger
+from ._main_flags import run_log as _log
 from enforced import validate
 import logging
 
@@ -19,7 +19,7 @@ __all__ = ["current_path", "logger", "set_file_level", "set_format", "set_stderr
 
 #: kremy's logger: a record sent to it is written to the log of the run, and never printed. Every level is let through
 #: (`set_file_level` decides what the file keeps); it doesn't pass records up to the root logger.
-logger: logging.Logger = get_kremy_logger()
+logger: logging.Logger = kremy_logger()
 
 
 def current_path() -> str:

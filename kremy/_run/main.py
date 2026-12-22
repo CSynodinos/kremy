@@ -120,7 +120,7 @@ class Main:
             from .._main_flags.verbosity import kept_verbosity
             self._kept["verbose"] = kept_verbosity()
         if log:
-            from .._main_flags.log import kept_log      # only for an app with a log
+            from .._main_flags.run_log import kept_log      # only for an app with a log
             self._kept["log"] = kept_log()
         kind = _class_kind(app)
         if kind == "group":
@@ -541,8 +541,8 @@ def _output_has_lost_its_reader() -> bool:
 
 def _log_kremy_error_if_a_log_is_open(text: str) -> None:
     """An error kremy showed, in the log open now (any run's, nested or not); nothing, and nothing imported, without one."""
-    if "kremy._main_flags.log" in sys.modules:
-        from .._main_flags.log import log_kremy_error
+    if "kremy._main_flags.run_log" in sys.modules:
+        from .._main_flags.run_log import log_kremy_error
         log_kremy_error(text)
     return
 
@@ -574,7 +574,7 @@ def _open_the_run_log(path: "Path", scanned: ScannedCommand, node: CommandSpec) 
     Raises:
         ValueProblems: The file can't be made or opened (no permission, a file where a folder should be).
     """
-    from .._main_flags.log import open_run_log
+    from .._main_flags.run_log import open_run_log
 
     try:
         return open_run_log(path)

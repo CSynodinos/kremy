@@ -2,13 +2,12 @@
 What `Main` knows about a command before anything runs: its positionals, its flags, its docstring.
 
 Built once from the app (`build_function_spec` for a function, `build_method_spec` for a method: `build`), then read by
-the scanner, the value step and the help. For a class app, `path` holds the words that reach the command,
-and the flags come from several owners (the app, the group, the command). What a spec is made of is `model`; how a
+the scanner, the value step and the help. For a class app, `path` holds the words that reach the command, and the flags
+come from several layers (the app, the group) and the command itself. What a spec is made of is `model`; how a
 name is typed, `names`; an annotation past its wrappers, `annotations`; what it is to a command line,
 `annotation_kinds`; the rules a parameter passes, `validate`; its doc, `docstrings`.
 
-What only the class app's builder and the decorators use isn't here: they import it from its module (`hiding`, `names`,
-`build`).
+Here is what a spec is, and what several packages ask of one; what only one package uses, it imports from its module.
 """
 from .model import (
     DEEPEST,
@@ -42,13 +41,11 @@ from .hiding import (
     )
 from .annotations import (
     COLLECTIONS,
-    classes_in,
     is_abstract_collection,
     is_mapping,
     is_secret,
     is_transform,
     is_type_model,
-    metadata_in,
     union_members,
     unwrapped,
     without_alias,
@@ -57,28 +54,17 @@ from .annotation_kinds import (
     bracket_shape,
     bracketed_parts,
     dict_types,
-    flag_kind,
     is_one_of,
-    readable_annotation,
-    reads_as_int,
-    reads_from_text,
     transform_input,
     typemodel_base,
     )
-from .validate import check_parameter
 from .build import build_function_spec, build_method_spec
 from .docstrings import (
-    ARG_HEADINGS,
-    arg_docs_from_docstring,
-    docstring_paragraphs,
     docstring_summary,
-    indent_of,
-    section_heading,
     )
 
 
 __all__ = [
-    "ARG_HEADINGS",
     "COLLECTIONS",
     "DEEPEST",
     "REQUIRED",
@@ -94,25 +80,19 @@ __all__ = [
     "Node",
     "Positional",
     "annotation_name",
-    "arg_docs_from_docstring",
     "bracket_shape",
     "bracketed_parts",
     "build_function_spec",
     "build_method_spec",
-    "check_parameter",
-    "classes_in",
     "command_key",
     "describe_object",
     "dict_types",
     "displayed_only",
-    "docstring_paragraphs",
     "docstring_summary",
     "every_command",
     "flag_form",
-    "flag_kind",
     "forms_of",
     "function_label",
-    "indent_of",
     "is_abstract_collection",
     "is_displayed",
     "is_mapping",
@@ -121,11 +101,6 @@ __all__ = [
     "is_transform",
     "is_type_model",
     "joined_with_and",
-    "metadata_in",
-    "readable_annotation",
-    "reads_as_int",
-    "reads_from_text",
-    "section_heading",
     "transform_input",
     "typemodel_base",
     "union_members",

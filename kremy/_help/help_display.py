@@ -153,17 +153,17 @@ class HelpDisplay:
                     coloured = console.color_system is not None,
                     width = console.width - (_BOX_WIDTH if terminal else _HEADING_INDENT),
                     )
-                console.print(_framed(heading, table, terminal = terminal))
+                console.print(_frame(heading, table, terminal = terminal))
         for section in self.sections:
             console.print()
             _print_section(console, section)
         if self.note and console.color_system is None:
             console.print()
             console.print(Text(self.note, style = _STYLE_NOTE))
-        return _that_can_be_written(drawn_text(buffer), sys.stdout)
+        return _escape_unwritable(drawn_text(buffer), sys.stdout)
 
 
-def _that_can_be_written(text: str, stream: object) -> str:
+def _escape_unwritable(text: str, stream: object) -> str:
     """
     Text with each character the stream's encoding hasn't escaped (`\\xfc` under `PYTHONIOENCODING=ascii`, or in a pipe on
     Windows), as Python writes to stderr: the help is never an encoding error.
@@ -297,7 +297,7 @@ _DOC_WIDTH_LEAST: Final = 14
 _ROW_INDENT: Final = 4
 
 
-def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":
+def _frame(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":
     """
     A table under its heading: in a box on a terminal; in a log, a pipe or a pasted help, where a box's characters
     are noise (and colour is off), under a plain heading.

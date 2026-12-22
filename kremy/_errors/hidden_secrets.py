@@ -90,7 +90,7 @@ def _times_in(secret: str, words: list[str]) -> int:
         )
 
 
-def problem_word_with_secret_hidden(problem: UsageProblem, context: RunContext, at: int) -> str:
+def problem_word_with_secret_hidden(problem: UsageProblem, context: RunContext, word_index: int) -> str:
     """
     A usage problem's word as its sentence shows it: as typed, or with the secret it holds hidden (`-qp<secret>`,
     `--token:<secret>`), the whole word when it was typed for a secret (`--key -s3cret`).
@@ -98,14 +98,14 @@ def problem_word_with_secret_hidden(problem: UsageProblem, context: RunContext, 
     Args:
         problem (UsageProblem): The problem.
         context (RunContext): The run.
-        at (int): Where its word is in argv.
+        word_index (int): Where its word is in argv.
     """
     word = problem.word
-    if not 0 <= at < len(context.argv) or context.argv[at] != word:
+    if not 0 <= word_index < len(context.argv) or context.argv[word_index] != word:
         return word                                     # nothing typed, or a flag's letter alone (`-q` of `-qx`)
     if problem.kind == "unknown_command" and problem.fix:
         return word                                     # a letter off a command's name: it was meant as that command
-    value = _secrets_in_line(context, problem.node, list(context.argv), True).get(at, "")
+    value = _secrets_in_line(context, problem.node, list(context.argv), True).get(word_index, "")
     if not value or (value == word and looks_like_flag(word) and problem.kind not in _TOLD_BY_PLACE):
         return word                                     # another command's flag is told as itself
     return _with_placeholder(word, value)

@@ -7,7 +7,7 @@ key written twice is refused (JSON allows it and Python keeps the last, silently
 (no JSON). JSON of another shape than `T` is refused with the place and what was found there. JSON has one kind of
 number, so a whole number is read as a `float` where `T` takes one; nothing else is converted.
 """
-from .json_shape import refuse_never_json, shape_problems, too_large, type_label, with_floats, worded
+from .json_shape import reason_and_marks, refuse_never_json, shape_problems, too_large, type_label, with_floats
 from .text_transform import TextTransform
 from typing import TYPE_CHECKING, Any, Final, TypeVar as AnyTypeVar, cast
 from types import new_class
@@ -47,7 +47,7 @@ class _JsonIn(TextTransform[T]):
     def transform(cls, raw: str) -> T:
         value, problems = _read_as(raw, cls.__output_type__)
         if problems:
-            raise ValueError(worded(problems, cls.__output_type__)[0])
+            raise ValueError(reason_and_marks(problems, cls.__output_type__)[0])
         return cast(T, value)
 
     @classmethod
@@ -57,7 +57,7 @@ class _JsonIn(TextTransform[T]):
             _, problems = _read_as(text, cls.__output_type__)
         except ValueError:
             return ()
-        return worded(problems, cls.__output_type__)[1]
+        return reason_and_marks(problems, cls.__output_type__)[1]
 
     def __class_getitem__(cls, item: object) -> Any:
         if isinstance(item, AnyTypeVar):

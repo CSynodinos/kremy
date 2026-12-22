@@ -1,9 +1,9 @@
 """
 A usage problem worded: its sentence by its kind (`--lod is not a flag of greet.py`), and its fix as a whole command
-line (`fixes`).
+line (`fix_lines`).
 """
 from .error_displays import WordedProblem
-from .fixes import (
+from .fix_lines import (
     Edit,
     Fix,
     apply_edits,
@@ -299,10 +299,10 @@ def _value_to_choose(problem: UsageProblem, context: RunContext, written: str) -
     return (Placeholder(f"<{kind}>"),)
 
 
-def _keep_value(node: Node, word: str, spelling: str) -> str:
-    """A flag's spelling with the value typed after `=` kept (`--regoin=eu` is `--region=eu`), unless it is a switch."""
+def _keep_value(node: Node, word: str, form: str) -> str:
+    """A flag's form with the value typed after `=` kept (`--regoin=eu` is `--region=eu`), unless it is a switch."""
     _, equals, value = word.partition("=")
-    entry = flag_table(node).get(spelling)
+    entry = flag_table(node).get(form)
     if not equals or entry is None or is_switch(entry):
-        return spelling
-    return f"{spelling}={value}"
+        return form
+    return f"{form}={value}"

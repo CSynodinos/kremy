@@ -94,7 +94,7 @@ def echo(
     logging = _a_run_has_a_log()
     if log_only:
         if logging:
-            from .._main_flags.log import log_echo
+            from .._main_flags.run_log import log_echo
             log_echo(_markup_without_tags(str(message)) if markup else str(message), to_stderr, verbose > 0, False)
         return
     stream: TextIO | None = sys.stderr if to_stderr else sys.stdout
@@ -107,16 +107,16 @@ def echo(
     if stream is not None:                              # a program started with no console has none (`pythonw`)
         stream.write(text + "\n" if nl else text)
     if logging:
-        from .._main_flags.log import log_echo
+        from .._main_flags.run_log import log_echo
         log_echo(text, to_stderr, verbose > 0, True)
     return
 
 
 def _a_run_has_a_log() -> bool:
     """Whether a run's log is open: the log's module is loaded only by an app with a log, and never imported here."""
-    if "kremy._main_flags.log" not in sys.modules:
+    if "kremy._main_flags.run_log" not in sys.modules:
         return False
-    from .._main_flags.log import any_run_has_a_log
+    from .._main_flags.run_log import any_run_has_a_log
     return any_run_has_a_log()
 
 

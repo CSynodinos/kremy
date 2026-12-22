@@ -24,9 +24,9 @@ from kremy.models import SecretStr
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner, plugin_runner
 import kremy.log
-import kremy._main_flags.log as log_module
+import kremy._main_flags.run_log as log_module
 from helpers import fresh_python, outcome, refusal
-from kremy._main_flags.log import _close_run_log, open_run_log
+from kremy._main_flags.run_log import _close_run_log, open_run_log
 
 
 @pytest.fixture(autouse = True)
@@ -617,7 +617,7 @@ def test_an_app_without_a_log_never_imports_logging(tmp_path: Path) -> None:
         "def work() -> None:\n"
         "    echo('hi')\n"
         "Main(work)([])\n"
-        "print('logging' in sys.modules, 'kremy._main_flags.log' in sys.modules)\n"
+        "print('logging' in sys.modules, 'kremy._main_flags.run_log' in sys.modules)\n"
         )
     done = fresh_python(str(script))
     assert (done.returncode, done.stdout) == (0, "hi\nFalse False\n")
@@ -848,7 +848,7 @@ def test_a_thread_whose_run_has_ended_writes_to_no_other_run_s_log() -> None:
 # ── the log's parts, where no command reaches them ───────────────────────────
 
 def test_a_log_closed_from_another_context_and_twice_is_closed() -> None:
-    from kremy._main_flags.log import _close_run_log, any_run_has_a_log, open_run_log
+    from kremy._main_flags.run_log import _close_run_log, any_run_has_a_log, open_run_log
 
     run = contextvars.copy_context().run(open_run_log, Path("app.log"))
     _close_run_log(run)
@@ -859,7 +859,7 @@ def test_a_log_closed_from_another_context_and_twice_is_closed() -> None:
 
 
 def test_a_line_from_no_run_goes_to_every_open_log_as_one_record() -> None:
-    from kremy._main_flags.log import _close_run_log, log_echo, log_kremy_note, open_run_log
+    from kremy._main_flags.run_log import _close_run_log, log_echo, log_kremy_note, open_run_log
 
     log_kremy_note("no log open")
     log_echo("no log open", to_stderr = False, verbose = False, printed = True)
@@ -883,14 +883,14 @@ def test_a_root_record_below_the_file_s_level_is_left_out() -> None:
 
 
 def test_kremy_s_logger_is_set_up_once() -> None:
-    from kremy._main_flags.log import get_kremy_logger
+    from kremy._main_flags.run_log import kremy_logger
 
-    assert get_kremy_logger() is get_kremy_logger() is kremy.log.logger
-    assert len(kremy.log.logger.handlers) == len(get_kremy_logger().handlers)
+    assert kremy_logger() is kremy_logger() is kremy.log.logger
+    assert len(kremy.log.logger.handlers) == len(kremy_logger().handlers)
 
 
 def test_the_file_handler_ignores_what_it_can_t_write() -> None:
-    from kremy._main_flags.log import _make_quiet_file_handler
+    from kremy._main_flags.run_log import _make_quiet_file_handler
 
     handler: Any = _make_quiet_file_handler(Path("app.log"))    # kremy's FileHandler, made at run time
     handler.setFormatter(logging.Formatter("%(message)s"))

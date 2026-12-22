@@ -230,7 +230,7 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
         name = ", ".join((shown, *reversed(forms_of(positional)))) if positional.form else shown,
         wording = _positional_wording(positional, short = False, aliases = aliases),
         default = (
-            bracketed_default(positional.annotation, positional.default) if _in_brackets(positional)
+            bracketed_default(positional.annotation, positional.default) if _is_in_brackets(positional)
             else default_wording(positional.annotation, positional.default)
             ),
         required = positional.default is REQUIRED and not positional.variadic,
@@ -238,14 +238,14 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
         )
 
 
-def _in_brackets(positional: Positional) -> bool:
+def _is_in_brackets(positional: Positional) -> bool:
     """Whether a positional is typed as one word in brackets (`[a,b]`): a collection, never `*args`."""
     return not positional.variadic and bracket_shape(positional.annotation) is not None
 
 
 def _positional_wording(positional: Positional, *, short: bool, aliases: Aliases) -> str:
     """A positional's type as the help words it: in brackets for a collection (`[int,...]`), else `type_wording`'s."""
-    if _in_brackets(positional):
+    if _is_in_brackets(positional):
         return bracketed_wording(positional.annotation, aliases = aliases, mark_long_choices = True)
     return type_wording(positional.annotation, short = short, aliases = aliases, mark_long_choices = True)
 

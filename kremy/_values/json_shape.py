@@ -8,11 +8,11 @@ from .._spec import (
     is_secret,
     is_transform,
     is_type_model,
-    reads_from_text,
     transform_input,
     typemodel_base,
     without_alias,
     )
+from .._spec.annotation_kinds import reads_from_text
 from collections.abc import (
     Collection,
     Iterable,
@@ -54,12 +54,12 @@ if TYPE_CHECKING:
 
 
 __all__ = [
+    "reason_and_marks",
     "refuse_never_json",
     "shape_problems",
     "too_large",
     "type_label",
     "with_floats",
-    "worded",
     ]
 
 
@@ -313,7 +313,7 @@ def shape_problems(value: object, out: object) -> "list[EnforcedProblem]":
         return []
 
 
-def worded(problems: "list[EnforcedProblem]", out: object) -> tuple[str, tuple[tuple[int, int, str], ...]]:
+def reason_and_marks(problems: "list[EnforcedProblem]", out: object) -> tuple[str, tuple[tuple[int, int, str], ...]]:
     """
     The reason for a list of problems, up to five (then `and N more`), and the parts of it worth a style: each place
     bold, each value found red, and the number of the ones left out red. Both made from the same pieces, so the marks
@@ -339,7 +339,7 @@ def worded(problems: "list[EnforcedProblem]", out: object) -> tuple[str, tuple[t
         of_key = path[-1:] == ["[key]"] and path[-2:-1] == [value]
         place = _place(path[:-2] if of_key else path)
         kind = _key_type_at(out, path[:-2]) if of_key else _type_at(out, path)
-        expected = _expected(kind) if kind is not None else str(context.get("expected"))
+        expected = _expected_wording(kind) if kind is not None else str(context.get("expected"))
         seen = _found(value)
         marks.append((len(text), len(text) + len(place), _STYLE_PLACE))
         #* The type is right and a check of the app's own refused the value: its reason, unless the type has its words.
@@ -414,7 +414,7 @@ def _words(kind: object) -> Words | None:
     return next((part for part in getattr(kind, "__metadata__", ()) if isinstance(part, Words)), None)
 
 
-def _expected(kind: object) -> str:
+def _expected_wording(kind: object) -> str:
     """
     What a type expects, in a person's words: `str` is text, `dict[str, int]` an object, `int | None` a whole number or
     null, a choice its values as JSON writes them.
@@ -424,7 +424,7 @@ def _expected(kind: object) -> str:
     kind = _bare(kind)
     origin, args = get_origin(kind) or kind, get_args(kind)
     if origin in (Union, UnionType):
-        return " or ".join(dict.fromkeys(_expected(member) for member in args))
+        return " or ".join(dict.fromkeys(_expected_wording(member) for member in args))
     if origin is Literal:
         from .._drawing import cut_choices             # only for a value that is wrong
         values = [json.dumps(value, ensure_ascii = False, default = str) for value in args]

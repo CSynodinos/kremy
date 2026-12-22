@@ -21,7 +21,7 @@ __all__ = [
     "replace_word",
     "shell_line",
     "split_list_is_read",
-    "values_fix",
+    "values_fix_line",
     "word_index",
     ]
 
@@ -29,11 +29,11 @@ __all__ = [
 @dataclass(frozen = True, slots = True)
 class Edit:
     """
-    One change a fix makes to the words typed: at `at`, `remove` words taken out and `insert` put in their place, so
-    the fixes of a line's problems can be made at once. `last`: after anything else inserted at the same place (a
-    flag moved to the end goes after a command written there: `deploy <run|rollback> --region eu`).
+    One change a fix makes to the words typed: at `word_index`, `remove` words taken out and `insert` put in their
+    place, so the fixes of a line's problems can be made at once. `last`: after anything else inserted at the same place
+    (a flag moved to the end goes after a command written there: `deploy <run|rollback> --region eu`).
     """
-    at: int
+    word_index: int
     remove: int
     insert: tuple[str, ...] = ()
     last: bool = False
@@ -59,12 +59,12 @@ def apply_edits(argv: tuple[str, ...], edits: list[Edit]) -> list[str] | None:
     """
     words: list[str] = []
     position = 0
-    for _, edit in sorted(enumerate(edits), key = lambda pair: (pair[1].at, pair[1].last, pair[0])):
-        if edit.at < position:
+    for _, edit in sorted(enumerate(edits), key = lambda pair: (pair[1].word_index, pair[1].last, pair[0])):
+        if edit.word_index < position:
             return None
-        words.extend(argv[position:edit.at])
+        words.extend(argv[position:edit.word_index])
         words.extend(edit.insert)
-        position = edit.at + edit.remove
+        position = edit.word_index + edit.remove
     words.extend(argv[position:])
     return words
 
@@ -168,7 +168,7 @@ def positional_in_place(
     return [*head, *rest[:at], value, *rest[at:]]
 
 
-def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
+def values_fix_line(context: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
     """
     The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
     without brackets or with an empty item: each one's word written in brackets, its empty items left out (`a,b` as

@@ -42,7 +42,7 @@ def check_command_placement(cls: type, app: type, parent: type | None, *, plugin
     generic = declared_generic(cls)
     if generic is None:
         return
-    root, named_parent = (_resolved(cls, written) for written in generic)
+    root, named_parent = (_resolve_name(cls, written) for written in generic)
     where = f", {parent.__name__}" if parent is not None else ""
     base = "PluginCommand" if is_plugin_command(cls) else "PluginGroup" if plugin else "CommandGroup"
     fix = f"class {cls.__name__}({base}[{app.__name__}{where}])"
@@ -53,7 +53,7 @@ def check_command_placement(cls: type, app: type, parent: type | None, *, plugin
     return
 
 
-def _resolved(cls: type, written: object) -> object:
+def _resolve_name(cls: type, written: object) -> object:
     """
     A name of a generic as a class: written as text, read where the class is defined.
 

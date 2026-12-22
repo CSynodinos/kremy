@@ -71,7 +71,7 @@ class TextTransform[T](Transform[str, T]):
                 "transform(cls, raw: str) -> ... (raise ValueError with the reason when the word is wrong)"
                 ) from None
         words: object = vars(cls).get("words")
-        if words is not None and not _two_words(words):
+        if words is not None and not _are_two_words(words):
             raise KremyDefinitionError(
                 f'{cls.__name__}.words is the help\'s wording, short and long: words = ("key=value", "a KEY=VALUE '
                 'pair")'
@@ -93,7 +93,7 @@ class TextTransform[T](Transform[str, T]):
 _NO_TRANSFORM: Final[object] = getattr(Transform.__dict__["transform"], "__func__")
 
 
-def _two_words(words: object) -> bool:
+def _are_two_words(words: object) -> bool:
     """Whether `words` is the help's two wordings: a tuple of two texts, neither empty."""
     return isinstance(words, tuple) and len(words) == 2 and all(isinstance(word, str) and word for word in words)  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
 
@@ -104,4 +104,4 @@ def words_of(cls: type) -> tuple[str, str] | None:
     they are two texts, neither empty (an attribute of that name meaning something else is left alone).
     """
     words: object = getattr(cls, "words", None)
-    return words if _two_words(words) else None         # pyright: ignore[reportReturnType]
+    return words if _are_two_words(words) else None         # pyright: ignore[reportReturnType]

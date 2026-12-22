@@ -157,7 +157,7 @@ def _count(line: _LineRead, form: str) -> None:
     return
 
 
-def _offered(entry: Entry, line: _LineRead, *, value: bool = False) -> bool:
+def _is_offered(entry: Entry, line: _LineRead, *, value: bool = False) -> bool:
     """
     Whether a flag, or a positional typed by name, is offered. Never what is hidden; not when already typed, but a list
     or a dict flag (repeated) and a counted one (up to `-vvv`); a positional not when it is filled by place.
@@ -174,7 +174,7 @@ def _offered(entry: Entry, line: _LineRead, *, value: bool = False) -> bool:
         return True
     times = line.typed.get(entry.form, 0)
     if isinstance(entry, Positional):
-        return times == 0 and all(filled is not entry for filled in _placed(line))
+        return times == 0 and all(filled is not entry for filled in _positionals_typed_by_place(line))
     if entry.kind in ("list", "dict"):
         return True
     return times < (MOST_COUNTED if entry.kind == "count" else 1)
@@ -186,7 +186,7 @@ def _open_slots(line: _LineRead) -> list[Positional]:
     return open_positionals(line.node, typed_by_name)
 
 
-def _placed(line: _LineRead) -> list[Positional]:
+def _positionals_typed_by_place(line: _LineRead) -> list[Positional]:
     """The positionals filled by the words typed by place."""
     return _open_slots(line)[:line.placed]
 
@@ -206,7 +206,7 @@ def _flags(line: _LineRead, current: str, *, has_version: bool) -> list[Candidat
     forms: list[tuple[str, str]] = []
     shorts: list[tuple[str, str]] = []
     for entry in entries:
-        if not _offered(entry, line):
+        if not _is_offered(entry, line):
             continue
         forms.append((entry.form, _first_line(entry.doc)))
         if entry.short and f"-{entry.short}" != entry.form:
@@ -266,7 +266,7 @@ def _values(entry: Entry, current: str, line: _LineRead) -> list[Candidate]:
     shell's is one), nor a word the shell can't take as one (a tab or a line break in it), or one read as a flag there
     (the choice `-fast`, typed only after `--` or `=`).
     """
-    if not _offered(entry, line, value = True) or (isinstance(entry, Flag) and entry.kind == "dict"):
+    if not _is_offered(entry, line, value = True) or (isinstance(entry, Flag) and entry.kind == "dict"):
         return []
     if isinstance(entry, Positional) and not entry.variadic and bracket_shape(entry.annotation) is not None:
         return []

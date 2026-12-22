@@ -16,13 +16,12 @@ from .._spec import (
     Flag,
     Positional,
     bracket_shape,
-    classes_in,
     dict_types,
     joined_with_and,
-    metadata_in,
     unwrapped,
     without_trailing_underscore,
     )
+from .._spec.annotations import classes_in, metadata_in
 from .._drawing import CHOICES_SHOWN, cut_choices
 from .._help import bracketed_wording, choice_values, named_aliases, type_wording
 from .._scan import closest_values
@@ -46,7 +45,7 @@ def value_problem_line(problem: ValueProblem, context: RunContext) -> WordedProb
     invalid value with enforced's reason, `mycli needs --token <text>`, an item by its place (`--tag (the second)`), any
     other kind enforced's message; a positional typed in brackets: a word not in them (`"a" is not a list`), an empty
     item, a fixed-length tuple's items too few or too many. A secret's text is never shown. No fix line: the value is
-    the user's to choose (a word not in brackets has one, made for every such word at once, and so has a missing flag: `values_fix`).
+    the user's to choose (a word not in brackets has one, made for every such word at once, and so has a missing flag: `values_fix_line`).
     """
     spec = context.spec
     assert spec is not None, "a value problem comes from a command that was built"
@@ -74,7 +73,7 @@ def value_problem_line(problem: ValueProblem, context: RunContext) -> WordedProb
         #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
         annotation = shape.items[min(problem.item, len(shape.items) - 1) if shape.fixed else 0]
     aliases = named_aliases(spec)
-    expected = _expected(annotation, type_wording(annotation, aliases = aliases))
+    expected = _expected_wording(annotation, type_wording(annotation, aliases = aliases))
     match problem.kind:
         case "type":
             sentence = f"{head}: {typed} is not {expected}"
@@ -189,7 +188,7 @@ def _reason_after_verdict(reason: str) -> str:
     return reason
 
 
-def _expected(annotation: object, wording: str) -> str:
+def _expected_wording(annotation: object, wording: str) -> str:
     """
     What a value should have been, as the end of `... is not ...`: a choice's values alone, whatever name it has
     (`one of red | blue`, `auto` when there is one), a type worded by itself, or any other as `_as_a` says it.

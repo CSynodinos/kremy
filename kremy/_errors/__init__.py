@@ -5,7 +5,7 @@ four write to stderr.
 
 `display_for` (`choose_display`) picks the display by the kind of problem. Each display (`error_displays`) holds text
 already worded, as `HelpDisplay` does: tests assert on its fields, then on `render()`. A usage problem is worded in
-`usage_problems`, its fix line made in `fixes`, a secret in either hidden by
+`usage_problems`, its fix line made in `fix_lines`, a secret in either hidden by
 `hidden_secrets`; a value problem in `value_problems`; a place in the code and the app's traceback in
 `tracebacks`. rich is imported only in `render()`.
 

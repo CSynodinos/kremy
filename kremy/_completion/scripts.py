@@ -146,17 +146,17 @@ complete -c @COMMAND@ -f -a '(@FUNCTION@)'
 _SCRIPTS: Final = {"bash": _BASH, "zsh": _ZSH, "fish": _FISH}
 
 
-def _posix_quoted(text: str) -> str:
+def _quote_for_posix(text: str) -> str:
     """`text` in single quotes, for bash and zsh: a quote inside is closed, escaped and opened again."""
     return "'" + text.replace("'", "'\\''") + "'"
 
 
-def _fish_quoted(text: str) -> str:
+def _quote_for_fish(text: str) -> str:
     """`text` in single quotes, for fish: a backslash and a quote inside are escaped."""
     return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-_QUOTED: Final = {"bash": _posix_quoted, "zsh": _posix_quoted, "fish": _fish_quoted}
+_QUOTE: Final = {"bash": _quote_for_posix, "zsh": _quote_for_posix, "fish": _quote_for_fish}
 
 
 def script_for(shell: str, command: str) -> str:
@@ -178,5 +178,5 @@ def script_for(shell: str, command: str) -> str:
         _SCRIPTS[shell]
         .replace("@FUNCTION@", function + "_kremy_complete")
         .replace("@NAME@", command)
-        .replace("@COMMAND@", _QUOTED[shell](command))
+        .replace("@COMMAND@", _QUOTE[shell](command))
         )

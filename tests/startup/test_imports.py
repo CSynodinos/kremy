@@ -82,7 +82,7 @@ class App(BaseApp, groups = [Deploy]):
     verbose: bool = flag(default = False)
 
 code = Main(App)(sys.argv[1:])
-checked = ("rich", "kremy._help", "kremy._errors.choose_display", "kremy._app.plugins")
+checked = ("rich", "kremy._help", "kremy._errors.choose_display", "kremy._app.installed_plugins")
 loaded = [module for module in checked if module in sys.modules]
 print("loaded:", ",".join(loaded) or "-", file = sys.stderr)
 sys.exit(code)

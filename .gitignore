@@ -20,6 +20,9 @@ examples/
 # what the benchmark's --report and the fuzz's --dump are pointed at
 out/
 
+# scripts to try things by hand
+scratch/
+
 # the site mkdocs builds (mkdocs.yml)
 site/
 coverage.xml

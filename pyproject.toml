@@ -26,7 +26,6 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Free Threading :: 2 - Beta",
     "Typing :: Typed",
 ]
@@ -38,9 +37,12 @@ Issues = "https://github.com/CSynodinos/kremy/issues"
 Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-# pip install -e ".[dev]": what the tests need (pyright too: tests/test_classes.py runs it on tests/typing_check.py,
-# and is skipped without it), the build and twine check publish.sh and the CI run, and the coverage the CI reports.
-dev = ["pytest", "pytest-cov", "pyright", "build", "twine", "hypothesis"]
+# What the tests need, and no more.
+test = ["pytest", "hypothesis"]
+# pip install -e ".[dev]": the tests' too, pyright (tests/test_classes.py runs it on tests/typing_check.py, and is
+# skipped without it), the build and its twine check, and the coverage the CI reports. pyright is pinned: in strict
+# mode a new release may refuse what the last one took. Raise it by hand.
+dev = ["kremy-cli[test]", "pytest-cov", "pyright==1.1.414", "build", "twine"]
 # The site (mkdocs.yml): pip install -e ".[docs]", then mkdocs serve.
 docs = ["mkdocs-material>=9.5,<10"]
 

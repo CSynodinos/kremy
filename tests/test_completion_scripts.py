@@ -44,9 +44,14 @@ _POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason = "bash, zsh an
 
 
 def _needs(shell: str) -> str:
-    """The shell's path, or the test skipped saying it isn't installed."""
+    """
+    The shell's path; without it the test is skipped, saying so, and fails where every shell must be there
+    (`KREMY_TESTS_NEED_SHELLS`, set by the CI).
+    """
     path = shutil.which(shell)
     if path is None:
+        if os.environ.get("KREMY_TESTS_NEED_SHELLS"):
+            pytest.fail(f"{shell} is not installed, and KREMY_TESTS_NEED_SHELLS says it must be")
         pytest.skip(f"{shell} is not installed")
     return path
 

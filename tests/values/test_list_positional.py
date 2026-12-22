@@ -16,6 +16,9 @@ from kremy.testing import Runner
 from helpers import outcome, refusal
 
 
+pytestmark = pytest.mark.usefixtures("posix_forms")
+
+
 _run = partial(outcome, program = "show", width = 200)
 
 

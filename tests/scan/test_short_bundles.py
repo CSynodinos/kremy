@@ -109,6 +109,7 @@ def test_a_value_in_the_bundle_is_written_apart_and_kept(argv: str, written: str
         )
 
 
+@pytest.mark.usefixtures("posix_forms")
 def test_a_value_starting_with_a_dash_in_the_bundle_keeps_its_spaces() -> None:
     def note(*, quiet: Annotated[bool, flag(short = "q")] = False, text: Annotated[str, flag(short = "t")] = "") -> str:
         return repr(text)

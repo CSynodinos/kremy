@@ -74,6 +74,7 @@ def _send(
 def _sizes(sizes: list[int], *, token: str) -> None: ...
 
 
+@pytest.mark.usefixtures("posix_forms")
 @pytest.mark.parametrize("command, argv, expected", [
     #* only flags are missing: all in one sentence, and one line writes them all
     (_send, ["Ana"], [

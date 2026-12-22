@@ -236,6 +236,7 @@ def test_an_executable_by_path_or_by_name_on_path(monkeypatch: pytest.MonkeyPatc
         )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason = "file modes")
 def test_an_executable_named_in_this_folder_is_never_one_of_that_name_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
     for folder in ("bin", "."):
         Path(folder).mkdir(exist_ok = True)
@@ -245,11 +246,11 @@ def test_an_executable_named_in_this_folder_is_never_one_of_that_name_on_path(mo
     monkeypatch.setenv("PATH", f"{Path('bin').absolute()}{os.pathsep}{os.environ['PATH']}")
     for word in ("./tool", "tool"):                     # what a program is started by: never the name alone
         assert _taken(Executable, word) == Path("tool").absolute()
-    if sys.platform != "win32":
-        started = subprocess.run([_taken(Executable, "./tool")], capture_output = True, text = True)
-        assert started.stdout == "from .\n"
+    started = subprocess.run([_taken(Executable, "./tool")], capture_output = True, text = True)
+    assert started.stdout == "from .\n"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason = "file modes")
 def test_a_folder_of_a_program_s_name_doesn_t_hide_it(monkeypatch: pytest.MonkeyPatch) -> None:
     Path("bin").mkdir()
     Path("bin/d").write_text("#!/bin/sh\n")

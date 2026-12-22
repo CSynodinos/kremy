@@ -11,6 +11,7 @@ from typing import Any
 import random
 import re
 import shlex
+import sys
 
 import pytest
 from enforced.data_types import Port
@@ -632,19 +633,20 @@ def test_an_app_whose_module_isn_t_in_sys_modules(tmp_path: object, capsys: pyte
         "cli = Main(App)\n"
         )
     ran = runpy.run_path(str(source), run_name = "ran_by_runpy")["cli"]
+    python = "python" if sys.platform == "win32" else "python3"
     assert (ran(["deploy"]), ran(["deploy", "-h"]), ran(["deploy", "run", "v1"])) == (2, 0, 0)
     out, err = capsys.readouterr()
     assert out == (
-        "usage: python3 app.py deploy <command> [--verbose]\n\n"
+        f"usage: {python} app.py deploy <command> [--verbose]\n\n"
         "Commands\n  run\n\n"
         "Global flags\n  --verbose\n"
         "v1\n"
         )
     assert err == (
         'error: "app.py deploy" needs a command: run\n'
-        "write: python3 app.py deploy <run>\n"
-        "usage: python3 app.py deploy <command> [--verbose]\n"
-        "see: python3 app.py deploy --help\n"
+        f"write: {python} app.py deploy <run>\n"
+        f"usage: {python} app.py deploy <command> [--verbose]\n"
+        f"see: {python} app.py deploy --help\n"
         )
 
 

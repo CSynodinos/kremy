@@ -43,7 +43,7 @@ def test_an_uncaught_refusal_is_shown_as_kremy_shows_one(hooked: list[BaseExcept
     assert shown == (
         "KremyDefinitionError: Odd has a method, go(): a @flags class holds flags only. Put the method in a plain class "
         "and mix both in\n"
-        f"  at {Path('tests/errors/test_errors_uncaught.py')}:{line}, in _refusal.<locals>.Odd\n"
+        f"  at tests/errors/test_errors_uncaught.py:{line}, in _refusal.<locals>.Odd\n"
         )
     assert hooked == []                                # drawn by kremy, not passed on
 
@@ -95,10 +95,14 @@ def test_an_app_s_own_refusal_is_shown_as_kremy_s(
     where = place.removeprefix("in ").replace("go", go.__qualname__)
     assert Main(go)([]) == 1
     assert capsys.readouterr().err == (
-        f"KremyDefinitionError: {message}\n  at {Path('tests/errors/test_errors_uncaught.py')}:{line}, in {where}\n"
+        f"KremyDefinitionError: {message}\n  at tests/errors/test_errors_uncaught.py:{line}, in {where}\n"
         )
     copied = pickle.loads(pickle.dumps(error))
     assert (type(copied), str(copied), copied.about, copied.at) == (type(error), message, error.about, error.at)
+
+
+#* From 3.15 Python says whose annotation it evaluates (`go.__annotate__`), so the place names the function.
+_NAMES_THE_FUNCTION = sys.version_info >= (3, 15)
 
 
 @pytest.mark.parametrize(("source", "place", "message"), [
@@ -109,7 +113,7 @@ def test_an_app_s_own_refusal_is_shown_as_kremy_s(
         ),
     (
         'def go(*, h: Annotated[bool, flag(short = "h")] = False): ...\nMain(go)',
-        "app.py:5, in <module>",
+        f"app.py:5, in {'go' if _NAMES_THE_FUNCTION else '<module>'}",
         'flag(short = "h"): -h is kremy\'s, for the help. Choose another letter',
         ),
     (
@@ -144,13 +148,13 @@ def test_an_app_s_own_refusal_is_shown_as_kremy_s(
         ),
     (
         "def go(x: JsonIn[Path]): ...\nMain(go)",
-        "app.py:5, in <module>",
+        f"app.py:5, in {'go' if _NAMES_THE_FUNCTION else '<module>'}",
         "JsonIn[Path]: JSON has no Path, and nothing in it is converted. Write str there, and make the Path from it in "
         "the command",
         ),
     (
         "class App(BaseApp):\n    def go(self, x: JsonIn[Path]): ...\nMain(App)",
-        "app.py:6, in App",
+        f"app.py:6, in {'App.go' if _NAMES_THE_FUNCTION else 'App'}",
         "JsonIn[Path]: JSON has no Path, and nothing in it is converted. Write str there, and make the Path from it in "
         "the command",
         ),

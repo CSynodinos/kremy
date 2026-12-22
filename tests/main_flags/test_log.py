@@ -317,8 +317,11 @@ def test_a_secret_typed_by_place_beside_the_log_is_hidden_and_the_path_is_not(
     argv: list[str],
     form: str,
     written: str,
+    monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-    result = Runner(Main(Vault, log = True), program = "app").invoke(argv, width = 100)
+    with monkeypatch.context() as patch:                # quoted as on Linux and macOS; put back before pytest reads it
+        patch.setattr(sys, "platform", "linux")
+        result = Runner(Main(Vault, log = True), program = "app").invoke(argv, width = 100)
     assert result.exit_code == 2
     assert result.stderr == (
         f"error: {form}: {'the value typed' if form == '<items>' else '\"1,,2\"'} is not a list: "

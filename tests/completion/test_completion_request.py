@@ -178,6 +178,7 @@ def test_an_unknown_shell_of_a_class_app_shows_the_app_s_usage() -> None:
         )
 
 
+@pytest.mark.usefixtures("posix_forms")
 @pytest.mark.parametrize(
     ("program", "started", "command"),
     [("app.py", "python3 app.py", "app"), ("mytool/__main__.py", "python3 -m mytool", "mytool")],
@@ -196,6 +197,7 @@ def test_a_script_for_a_program_started_through_python_is_refused(program: str, 
         )
 
 
+@pytest.mark.usefixtures("posix_forms")
 def test_an_unknown_shell_from_python_says_both_with_one_fix() -> None:
     assert outcome(greet, [], env = {"KREMY_COMPLETE": "tcsh"}, width = _WIDE, program = "app.py") == (
         2,

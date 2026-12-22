@@ -10,7 +10,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from enforced import enforce, dataclass, validate
 from enforced.data_types import PositiveInt
 from collections.abc import Callable, Generator, Sequence
-from typing import TYPE_CHECKING, Any, Self, cast
+from typing import Any, Self, cast
 import io
 import os
 import shlex
@@ -20,9 +20,6 @@ import sys
 _DEFAULT_TERMINAL_STATE = False
 _DEFAULT_TERMINAL_WIDTH = 80
 _DEFAULT_APP_NAME = "app"
-
-if TYPE_CHECKING:
-    from ._app import Plugin
 
 
 @dataclass(frozen = True)

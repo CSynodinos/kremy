@@ -4,9 +4,12 @@
 the help (`Worded`, `Words`) and refused with its reason.
 """
 from collections.abc import Iterator
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Annotated, Any
+import copy
+import io
 import os
+import pickle
 import re
 import socket
 import stat
@@ -152,6 +155,35 @@ def test_made_in_code_it_is_checked_too() -> None:
         File("d")
 
 
+_EMPTY = "it is empty. Write a path"
+
+@pytest.mark.parametrize(("annotation", "message"), [
+    (File, f"a file: {_EMPTY}"),
+    (ExistingFile, f"an existing file: {_EMPTY}"),
+    (NewFile, f"a new file: {_EMPTY}"),
+    (FileOrStdin, f"an existing file, or - for the standard input: {_EMPTY}"),
+    (FileOrStdout, f"a file, or - for the standard output: {_EMPTY}"),
+    (Executable, f"a program (a file to run, or a name on PATH): {_EMPTY}"),
+    (Dir, f"a folder: {_EMPTY} (. is this folder)"),
+    (ExistingDir, f"an existing folder: {_EMPTY} (. is this folder)"),
+    pytest.param(Pipe, f"a named pipe: {_EMPTY}", marks = _POSIX),
+    pytest.param(Sock, f"a socket: {_EMPTY}", marks = _POSIX),
+    ])
+def test_an_empty_path_is_refused_and_never_the_current_folder(annotation: object, message: str) -> None:
+    assert _refusal(annotation, "") == f'error: --value: "" is not {message}'
+
+
+def test_a_path_is_copied_and_pickled_as_it_was_checked() -> None:
+    new = NewFile("out.txt")
+    new.write_text("written")                           # there now: checked again, it would be refused
+    for again in (copy.copy(new), copy.deepcopy(new), pickle.loads(pickle.dumps(new))):
+        assert (type(again), again, again.read_text()) == (NewFile, new, "written")
+    with pytest.raises(ValueError, match = "it exists already"):
+        NewFile("out.txt")
+    program = Executable(sys.executable)
+    assert (type(copy.deepcopy(program)), copy.deepcopy(program)) == (Executable, program)
+
+
 def test_a_union_of_two_checked_paths_says_only_that_neither_took_it() -> None:
     assert _refusal(ExistingFile | ExistingDir, "nope") == (
         'error: --value: "nope" is not one of an existing file | an existing folder'
@@ -191,6 +223,34 @@ def test_an_executable_by_path_or_by_name_on_path(monkeypatch: pytest.MonkeyPatc
         )
 
 
+def test_an_executable_named_in_this_folder_is_never_one_of_that_name_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    for folder in ("bin", "."):
+        Path(folder).mkdir(exist_ok = True)
+        tool = Path(folder, "tool")
+        tool.write_text(f"#!/bin/sh\necho from {folder}\n")
+        tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{Path('bin').absolute()}{os.pathsep}{os.environ['PATH']}")
+    for word in ("./tool", "tool"):                     # what a program is started by: never the name alone
+        assert _taken(Executable, word) == Path("tool").absolute()
+    if sys.platform != "win32":
+        started = subprocess.run([_taken(Executable, "./tool")], capture_output = True, text = True)
+        assert started.stdout == "from .\n"
+
+
+def test_a_folder_of_a_program_s_name_doesn_t_hide_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    Path("bin").mkdir()
+    Path("bin/d").write_text("#!/bin/sh\n")
+    Path("bin/d").chmod(0o755)
+    monkeypatch.setenv("PATH", str(Path("bin").absolute()))
+    assert _taken(Executable, "d") == Path("bin/d").absolute()
+
+
+def test_the_fix_of_a_file_that_may_not_be_run_is_quoted() -> None:
+    Path("d/my tool").write_text("")
+    if sys.platform != "win32":
+        assert _refusal(Executable, "d/my tool").endswith("Make it runnable: chmod +x 'd/my tool'")
+
+
 @pytest.mark.parametrize(("pathext", "name", "message"), [
     (".COM;.EXE;.BAT;.CMD", "run.bat", None),
     (".COM;.EXE;.BAT;.CMD", "run.BAT", None),
@@ -205,7 +265,7 @@ def test_an_executable_on_windows_is_one_its_extension_says(
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("PATHEXT", pathext)
     if message is None:
-        assert str(_taken(Executable, f"./{name}")) == name
+        assert _taken(Executable, f"./{name}") == Path(name).absolute()
     else:
         assert _refusal(Executable, f"./{name}") == (
             f'error: --value: "./{name}" is not a program (a file to run, or a name on PATH): {message}'
@@ -272,8 +332,6 @@ def test_a_file_or_the_standard_input() -> None:
 
 
 def test_the_standard_input_as_bytes_and_open_to_write_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
     monkeypatch.setattr(sys, "stdin", io.StringIO("text in"))
     stdin = FileOrStdin("-")
     assert stdin.read_bytes() == b"text in"
@@ -285,6 +343,36 @@ def test_the_standard_input_as_bytes_and_open_to_write_refused(monkeypatch: pyte
     monkeypatch.setattr(sys, "stdin", io.StringIO("one\ntwo\n"))
     assert list(FileOrStdin("-").open()) == ["one\n", "two\n"]
     assert FileOrStdin("a.txt").read_bytes() == b"hello\n"
+
+
+@pytest.mark.parametrize("named", ["-", "latin.txt"])
+def test_the_standard_input_is_read_as_a_file_is(named: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = b"caf\xe9\r\nth\xe9\r\n"
+    Path("latin.txt").write_bytes(data)
+
+    def source() -> FileOrStdin:
+        """The file, or the standard input holding the same bytes, not read yet."""
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data), encoding = "utf-8"))
+        return FileOrStdin(named)
+
+    assert source().read_text(encoding = "latin-1") == "caf\xe9\nth\xe9\n"
+    assert source().read_text(encoding = "utf-8", errors = "ignore") == "caf\nth\n"
+    with source().open(encoding = "latin-1", newline = "") as stream:
+        assert next(stream) == "caf\xe9\r\n"           # a CSV's header, skipped
+        assert list(stream) == ["th\xe9\r\n"]
+    with source().open("r", -1, "latin-1") as stream:
+        assert stream.read() == "caf\xe9\nth\xe9\n"
+    with source().open("rb") as stream:
+        assert next(stream) == b"caf\xe9\r\n"
+    del stream
+    assert not sys.stdin.buffer.closed                  # lent, never closed
+
+
+def test_the_first_line_of_the_standard_input_can_be_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO("name,size\na,1\n"))
+    with FileOrStdin("-").open(encoding = "latin-1") as stream:          # text only: it has no bytes to read otherwise
+        assert next(stream) == "name,size\n"
+        assert list(stream) == ["a,1\n"]
 
 
 # ── FileOrStdout ─────────────────────────────────────────────────────────────
@@ -308,8 +396,6 @@ def test_bytes_go_to_the_standard_output_or_the_file(monkeypatch: pytest.MonkeyP
     assert capsysbinary.readouterr().out == b"raw"
     FileOrStdout("out.bin").write_bytes(b"\x00\x01")
     assert Path("out.bin").read_bytes() == b"\x00\x01"
-    import io
-
     written = io.StringIO()
     monkeypatch.setattr(sys, "stdout", written)                    # no buffer: written as text
     assert FileOrStdout("-").write_bytes(b"text") == 4
@@ -341,8 +427,6 @@ def test_a_file_in_a_folder_that_is_not_there_is_refused_with_its_folder() -> No
 
 
 def test_encoding_errors_and_newline_are_refused_for_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     stdout = FileOrStdout("-")
     with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
@@ -353,24 +437,18 @@ def test_encoding_errors_and_newline_are_refused_for_the_standard_output(monkeyp
 
 
 def test_a_file_is_never_opened_to_create_exclusively_on_the_standard_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     with pytest.raises(ValueError, match = "which can't be created: open it with mode 'w' or 'wb', not 'x'"):
         FileOrStdout("-").open("x")
 
 
 def test_an_encoding_given_by_position_is_refused_too(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     with pytest.raises(ValueError, match = "^- is the standard output, which has its own encoding: leave it out$"):
         FileOrStdout("-").open("w", -1, "utf-16")
 
 
 def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
     written = io.StringIO()
     monkeypatch.setattr(sys, "stdout", written)
     assert FileOrStdout("-").write_bytes("é".encode()) == 2
@@ -380,8 +458,6 @@ def test_bytes_that_are_no_text_are_written_as_escapes_and_counted_as_bytes(monk
 
 
 def test_open_to_write_bytes_lends_the_byte_buffer_after_the_text_printed_before(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
     raw = io.BytesIO()
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding = "utf-8", write_through = False))
     print("text", end = "")
@@ -391,8 +467,6 @@ def test_open_to_write_bytes_lends_the_byte_buffer_after_the_text_printed_before
 
 
 def test_the_standard_output_is_only_written_and_never_closed(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
     written = io.StringIO()
     monkeypatch.setattr(sys, "stdout", written)
     stdout = FileOrStdout("-")
@@ -422,6 +496,8 @@ def test_a_file_written_by_open_and_a_new_line_chosen() -> None:
 @pytest.mark.parametrize(("word", "size"), [
     ("512", 512), ("512B", 512), ("10MB", 10_000_000), ("10mb", 10_000_000), ("2GiB", 2 * 1024 ** 3),
     ("1.5KiB", 1536), (" 3 kB ", 3000), (".5kB", 500), ("1PB", 10 ** 15), ("0", 0),
+    ("12345678901234567890123456789012", 12345678901234567890123456789012),         # more digits than Decimal keeps
+    ("12345678901234567890123456789012.5kB", 12345678901234567890123456789012500),
     ])
 def test_a_size_is_held_as_bytes(word: str, size: int) -> None:
     assert _taken(DataSize, word).value == size
@@ -450,10 +526,33 @@ def test_a_regex_is_held_compiled() -> None:
     ("x/a.py", "**/*.py", True), ("a.txt", "**/*.py", False), ("ab.py", "?.py", False), ("a/c", "a/*/c", False),
     ])
 def test_a_glob_matches_as_pathlib_does_from_3_13(path: str, pattern: str, matches: bool) -> None:
-    from kremy.models import _match_parts
+    from kremy.models import _full_match
 
-    assert _match_parts(PurePath(path).parts, PurePath(pattern).parts) is matches        # the fallback, on every Python
+    assert _full_match(PurePath(path), PurePath(pattern)) is matches     # the fallback, on every Python
     assert Glob(pattern).matches(path) is matches
+
+
+@pytest.mark.parametrize(("path", "pattern", "matches"), [
+    #* The root is no folder a pattern without one takes.
+    ("/b", "?/[ab]", False), ("/b", "**/b", False), ("/a/b", "**/b", True), ("/b", "*/b", False), ("/b", "/*", True),
+    ("/", "/**", True), ("/b", "/**", True), ("/b", "**", True),
+    (".", "**", True), (".", "*", False), (".", ".", True), ("a", ".", False),
+    ])
+def test_a_glob_reads_an_absolute_path_and_this_folder_as_3_13_does(path: str, pattern: str, matches: bool) -> None:
+    from kremy.models import _full_match
+
+    assert _full_match(PurePosixPath(path), PurePosixPath(pattern)) is matches
+    if sys.version_info >= (3, 13):
+        assert PurePosixPath(path).full_match(pattern) is matches
+
+
+def test_a_glob_on_windows_reads_its_drive_and_either_case() -> None:
+    from kremy.models import _full_match
+
+    for path, pattern, matches in (
+        (r"C:\Src\A.PY", "c:/src/*.py", True), (r"C:\a.py", "*.py", False), (r"C:\a.py", r"C:\**", True),
+        ):
+        assert _full_match(PureWindowsPath(path), PureWindowsPath(pattern)) is matches
 
 
 def test_a_glob_is_text_kept_as_typed() -> None:

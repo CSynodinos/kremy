@@ -11,6 +11,7 @@ from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, Literal, NewType
+import io
 import sys
 
 import pytest
@@ -249,3 +250,51 @@ def test_a_class_app_s_command_is_checked_too() -> None:
 
 def test_a_text_result_is_one_line() -> None:
     assert list(printed_lines("one\ntwo", lambda: None)) == ["one\ntwo"]
+
+
+class _Flushed(io.StringIO):
+    """A pipe that keeps what had been written at each flush."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[str] = []
+
+    def flush(self) -> None:
+        self.seen.append(self.getvalue())
+
+
+def test_a_generator_s_lines_are_flushed_one_by_one_and_a_list_s_are_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    def steps() -> Iterator[str]:
+        yield "a"
+        yield "b"
+
+    def names() -> list[str]:
+        return ["a", "b"]
+
+    streamed, whole = _Flushed(), _Flushed()
+    monkeypatch.setattr(sys, "stdout", streamed)
+    assert Main(steps)([]) == 0
+    assert streamed.seen[:2] == ["a\n", "a\nb\n"]
+    monkeypatch.setattr(sys, "stdout", whole)
+    assert Main(names)([]) == 0
+    assert whole.getvalue() == "a\nb\n"
+    assert "a\n" not in whole.seen
+
+
+@pytest.mark.parametrize("annotation", [dict[str, int] | str, str | dict[str, int]])
+def test_a_union_that_may_be_printed_is_left_to_what_is_returned(annotation: object) -> None:
+    def command() -> None: ...
+
+    command.__annotations__["return"] = annotation
+    check_return(command)
+
+
+def test_a_tuple_with_a_collection_after_its_first_item_is_refused() -> None:
+    def command() -> tuple[str, list[int]]: ...
+
+    with pytest.raises(KremyDefinitionError) as caught:
+        check_return(command)
+    assert str(caught.value) == (
+        "command returns tuple[str, list[int]]: each item is printed on a line of its own, and an item that is itself a "
+        "collection is no line. Format each item as a str, or return JsonOut(item) for each to print it as JSON"
+        )

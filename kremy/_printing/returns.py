@@ -7,7 +7,7 @@ Light on purpose: every app is checked when it builds, and the wording (its `dis
 result that isn't text is printed.
 """
 from .._spec import KremyDefinitionError, annotation_name, function_label, is_one_of
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from enum import Enum
 from types import UnionType
 from typing import (
@@ -33,7 +33,7 @@ __all__ = [
     ]
 
 
-#* The values kremy words itself (`wording.value_wording`'s versions): their `str()` may be a repr (`int`'s is
+#* The values kremy words itself (`wording.value_wording_maker`'s versions): their `str()` may be a repr (`int`'s is
 #* `object`'s). The standard library's are named by their module, never imported to check one (`is_one_of`).
 _WORDED_BUILTINS: Final[tuple[type, ...]] = (str, int, float, bool, bytes, Enum)
 _WORDED_STDLIB: Final = (("datetime", "timedelta"), ("datetime", "date"), ("pathlib", "PurePath"))
@@ -81,7 +81,7 @@ def check_return(target: Callable[..., object]) -> None:
             raise KremyDefinitionError(f"{label} returns {annotation_name(annotation)}: {NO_LINE}")
 
 
-#* What a command's result may be printed as, read from its annotation: a collection's items each a line.
+#* The collections, their items printed a line each.
 _ITEMS: Final = (list, tuple, set, frozenset)
 
 
@@ -149,6 +149,9 @@ def print_result(result: object, target: Callable[..., object]) -> None:
         return
     from .wording import printed_lines
 
+    #* Lines made as they are printed are seen as they come, in a pipe too; a collection's are there already, and a
+    #* flush for each would only slow it.
+    comes_later = isinstance(result, Iterator)
     for line in printed_lines(result, target):
-        print(line, flush = True)
+        print(line, flush = comes_later)
     return

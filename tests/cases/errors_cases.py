@@ -11,7 +11,7 @@ from enforced.data_types import Email, Port, PositiveInt, SecretStr
 from kremy._values.bind import ValueProblems, bind_parameters
 from kremy._errors import ErrorDisplay, RunContext, error_renderer
 from kremy._scan import UsageProblem, scan_commandspec
-from kremy._spec import get_function_spec
+from kremy._spec import build_function_spec
 
 
 PROGRAM = "python3 app.py"
@@ -134,7 +134,7 @@ def deploy(
 
 
 def display_of(fn: Callable[..., object], argv: list[str]) -> ErrorDisplay:
-    spec = get_function_spec(fn)
+    spec = build_function_spec(fn)
     scanned = None
     try:
         scanned = scan_commandspec(spec, argv)

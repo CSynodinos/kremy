@@ -17,7 +17,7 @@ from .words import (
     value_word_count,
     )
 from .unknown_flag import is_one_word, unknown_flag_problem, would_guess
-from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, bracketed, without_trailing_underscore
+from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, bracket_shape, without_trailing_underscore
 from itertools import groupby
 from typing import Final
 
@@ -443,7 +443,7 @@ def _join_split_lists(
     """
 
     def in_brackets(positional: Positional) -> bool:
-        return not positional.variadic and bracketed(positional.annotation) is not None
+        return not positional.variadic and bracket_shape(positional.annotation) is not None
 
     def closing(first: str, at: int) -> list[int] | None:
         #* The places of the words typed by place right after `at` that make one bracketed word with it, or None.

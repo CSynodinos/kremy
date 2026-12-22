@@ -7,7 +7,7 @@ from .._spec import (
     COLLECTIONS,
     UNANNOTATED,
     Node,
-    bracketed,
+    bracket_shape,
     dict_types,
     is_abstract_collection,
     is_transform,
@@ -148,11 +148,11 @@ def bracketed_wording(annotation: object, *, aliases: Aliases = (), fitted: bool
     for several of one type (`[int,...]`, `[eu|us,...]`), each item's for a fixed-length tuple (`[int,text]`).
 
     Args:
-        annotation (object): The positional's annotation (`bracketed` reads it as a collection).
+        annotation (object): The positional's annotation (`bracket_shape` reads it as a collection).
         aliases (Aliases): The names an `Annotated` type may go by (`named_aliases`).
         fitted (bool): As for `type_wording`: a long choice marked, to be cut to the width.
     """
-    shape = bracketed(annotation)
+    shape = bracket_shape(annotation)
     assert shape is not None, "only a positional typed in brackets is worded so"
     words = [type_wording(item, short = True, aliases = aliases, fitted = fitted) for item in shape.items]
     return f"[{','.join(words)}]" if shape.fixed else f"[{words[0]},...]"

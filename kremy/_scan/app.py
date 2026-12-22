@@ -26,7 +26,7 @@ from .._spec import (
     GroupSpec,
     command_key,
     forms_of,
-    get_displayed_entries,
+    displayed_only,
     )
 from dataclasses import replace
 
@@ -209,7 +209,7 @@ def _read_path(
                 kind = "missing_command",
                 word = "",
                 spec = node,
-                fix = f"<{'|'.join(get_displayed_entries(node.children))}>",
+                fix = f"<{'|'.join(displayed_only(node.children))}>",
                 at = index,
                 ))
             raise first_with_rest(problems)
@@ -232,7 +232,7 @@ def _read_path(
             if (broken := broken_plugin(node, word)) is not None:
                 problems.append(UsageProblem("broken_plugin", word, node, fix = broken, at = index))
                 raise first_with_rest(problems)
-            close = closest_name(command_key(word), get_displayed_entries(node.children))
+            close = closest_name(command_key(word), displayed_only(node.children))
             problems.append(UsageProblem(
                 kind = "unknown_command",
                 word = word,

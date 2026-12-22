@@ -31,8 +31,8 @@ from .._spec import (
     Node,
     flag_form,
     forms_of,
-    get_displayed_entries,
-    listed,
+    displayed_only,
+    joined_with_and,
     without_trailing_underscore,
     )
 from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
@@ -187,7 +187,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
                 names = [*names, *(" ".join(words) for words in missing)]
                 end = ctx.argv.index("--") if "--" in ctx.argv else len(ctx.argv)
                 edits.append(Edit(end, 0, tuple(word for words in missing for word in words), last = True))
-            return f"{command} needs {listed(names)}", Fix(tuple(edits))
+            return f"{command} needs {joined_with_and(names)}", Fix(tuple(edits))
         case "too_many":
             fixed_positionals = [p for p in spec.positionals if not p.variadic]
             if not fixed_positionals:
@@ -234,7 +234,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
             return f"{shown} must come after the command", Fix(edits)
         case "foreign_flag":
             #* Which command was meant is the user's to say: no fix line.
-            owners = listed([command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
+            owners = joined_with_and([command_name(ctx, path = tuple(owner.split())) for owner in problem.owners])
             return f"{shown} is a flag of {owners}, not of {command}", Fix()
         case "unknown_command":
             text = f'"{whole}" is not a command of {command}'
@@ -244,7 +244,7 @@ def word_problem(problem: UsageProblem, ctx: RunContext, *, alone: bool = False)
             return fix, Fix()
         case "missing_command":
             #* The choice is the user's: the line with a placeholder where the command goes, as too_few has.
-            names = ", ".join(get_displayed_entries(spec.children)) if isinstance(spec, AppSpec | GroupSpec) else ""
+            names = ", ".join(displayed_only(spec.children)) if isinstance(spec, AppSpec | GroupSpec) else ""
             if not names:
                 #* An app made only of plugins, every one disabled: nothing to choose from, and the help says why.
                 return f"{command} has no command to run: every plugin is broken and disabled. See {command} --help", Fix()

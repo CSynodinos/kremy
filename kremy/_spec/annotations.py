@@ -226,11 +226,11 @@ def is_secret(annotation: object) -> bool:
             #* By its name, not imported: `enforced.data_types` loads with the values, not with every app.
             if any(base.__qualname__ == "SecretStr" and base.__module__ == "enforced.data_types" for base in cls.__mro__):
                 return True
-            left.extend(_types_held(cls))
+            left.extend(_held_types(cls))
     return False
 
 
-def _types_held(cls: type) -> list[object]:
+def _held_types(cls: type) -> list[object]:
     """What a class is made of, as annotations: a `Transform`'s or a `TypeModel`'s types, a record's fields."""
     if is_transform(cls) or is_type_model(cls):
         return [arg for klass in cls.__mro__ for base in get_original_bases(klass) for arg in get_args(base)]

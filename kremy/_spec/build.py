@@ -1,14 +1,14 @@
 """
-A command's spec, built from a function (`get_function_spec`) or a method (`get_method_spec`): its positionals and
+A command's spec, built from a function (`build_function_spec`) or a method (`build_method_spec`): its positionals and
 flags in signature order, each parameter checked, `flag()`'s short name read from `Annotated`.
 """
 from .model import FLAG_DOC, FLAG_SHORT, REQUIRED, UNANNOTATED, CommandSpec, Flag, KremyDefinitionError, Positional
 from .annotations import metadata_in, without_alias
-from .names import annotation_name, as_written, check_typed_once, describe_object, flag_form, function_label
+from .names import annotation_name, value_as_code, check_typed_once, describe_object, flag_form, function_label
 from .annotation_kinds import flag_kind, is_plain_switch
 from .validate import check_parameter
 from .docstrings import arg_docs_from_docstring
-from .hiding import hide_and_hide_flags_conflict_check, hidden_flag_names, is_hidden, with_hidden_flags
+from .hiding import refuse_hide_with_hide_flags, hidden_flag_names, is_hidden, with_hidden_flags
 from typing import Annotated, Any, NamedTuple, cast, get_args, get_origin, get_type_hints
 from types import BuiltinFunctionType, FunctionType, MethodType
 from functools import partial
@@ -19,14 +19,14 @@ import sys
 
 
 __all__ = [
-    "get_function_spec",
-    "get_method_spec",
+    "build_function_spec",
+    "build_method_spec",
     "markers_in",
     "resolved_hints",
     ]
 
 
-def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
+def build_function_spec(fn: Callable[..., object]) -> CommandSpec:
     """
     The `CommandSpec` of a function given to `Main(fn)`, read through `__wrapped__`.
 
@@ -54,7 +54,7 @@ def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
     return _build_command_spec(fn, all_parameters, path = ())
 
 
-def get_method_spec(
+def build_method_spec(
     method: Callable[..., object],
     *,
     path: tuple[str, ...],
@@ -74,22 +74,22 @@ def get_method_spec(
 
     Raises:
         KremyDefinitionError: A bound method or anything else than a function, one with no `self`, or a parameter
-            refused as for `get_function_spec`.
+            refused as for `build_function_spec`.
     """
     if isinstance(method, MethodType):
         if isinstance(method.__self__, type):               # a classmethod: bound to the class itself
             raise KremyDefinitionError(
-                f"get_method_spec takes the function in the class, got {_bound_name(method)}: a command method "
+                f"build_method_spec takes the function in the class, got {_bound_name(method)}: a command method "
                 f"takes self first: def {method.__func__.__name__}(self, ...)"
                 )
         owner_class = type(method.__self__).__name__
         raise KremyDefinitionError(
-            f"get_method_spec takes the function in the class ({owner_class}.{method.__func__.__name__}), "
+            f"build_method_spec takes the function in the class ({owner_class}.{method.__func__.__name__}), "
             f"got {_bound_name(method)}"
             )
     if not isinstance(method, FunctionType):
         raise KremyDefinitionError(
-            f"get_method_spec takes a function stored in a class, got {_describe_refused_callable(method).kind}"
+            f"build_method_spec takes a function stored in a class, got {_describe_refused_callable(method).kind}"
             )
     parameters = _parameters(method)
     if static:
@@ -174,7 +174,7 @@ def _build_command_spec(
         name: str = parameter.name
         annotation, short = _without_marker(label, name, type_hints.get(name, UNANNOTATED))
         if _is_marker(parameter.default):
-            raise KremyDefinitionError(_marker_as_default(label, name, annotation, parameter.default))
+            raise KremyDefinitionError(_marker_as_default_refusal(label, name, annotation, parameter.default))
         check_parameter(label, parameter, annotation)
         if name.startswith("_"):
             continue                                        # private: never on the command line
@@ -225,7 +225,7 @@ def _build_command_spec(
                 )
 
     check_typed_once(label, (*positionals, *flags))
-    hide_and_hide_flags_conflict_check(fn, label)
+    refuse_hide_with_hide_flags(fn, label)
     return CommandSpec(
         path = path,
         target = fn,
@@ -253,7 +253,7 @@ def _without_marker(label: str, name: str, annotation: object) -> tuple[object, 
     if not all(any(marker is extra for extra in extras) for marker in markers):
         raise KremyDefinitionError(
             f"{label}: {name}'s flag() is inside its type, where it marks a part of it. Put it around the whole: "
-            f"{name}: Annotated[..., {_marker_written(markers[0])}]"
+            f"{name}: Annotated[..., {_marker_text(markers[0])}]"
             )
     if len(markers) > 1:
         raise KremyDefinitionError(f"{label}: {name} has two flag() markers. Keep one")
@@ -282,20 +282,20 @@ def markers_in(annotation: object) -> list["Field[object]"]:
     return [cast("Field[object]", extra) for extra in metadata_in(annotation) if _is_marker(extra)]
 
 
-def _marker_written(marker: "Field[object]") -> str:
+def _marker_text(marker: "Field[object]") -> str:
     """A `flag()` as a signature writes it: its short name alone."""
     short = marker.metadata[FLAG_SHORT]
     return f'flag(short = "{short}")' if short else "flag()"
 
 
-def _marker_as_default(label: str, name: str, annotation: object, marker: "Field[object]") -> str:
+def _marker_as_default_refusal(label: str, name: str, annotation: object, marker: "Field[object]") -> str:
     """The refusal of `n: int = flag(default = 3)` in a signature: a class's way to write a flag, and what to write."""
     has_default = marker.default is not MISSING
     typed = annotation_name(annotation) if annotation is not UNANNOTATED else (
         type(marker.default).__name__ if has_default and marker.default is not None else "str"
         )
-    written = f"Annotated[{typed}, {_marker_written(marker)}]" if marker.metadata[FLAG_SHORT] else typed
-    default = f" = {as_written(marker.default, annotation)}" if has_default else (
+    written = f"Annotated[{typed}, {_marker_text(marker)}]" if marker.metadata[FLAG_SHORT] else typed
+    default = f" = {value_as_code(marker.default, annotation)}" if has_default else (
         " = ..." if marker.default_factory is not MISSING else ""
         )
     doc = "; its doc goes in the docstring's Args:" if marker.metadata[FLAG_DOC] else ""
@@ -305,27 +305,27 @@ def _marker_as_default(label: str, name: str, annotation: object, marker: "Field
         )
 
 
-class _Refused(NamedTuple):
+class _RefusedCallable(NamedTuple):
     """What was given instead of a `def`, as a message names it, and the fix."""
     kind: str
     fix: str
 
 
-def _describe_refused_callable(obj: object) -> _Refused:
+def _describe_refused_callable(obj: object) -> _RefusedCallable:
     """A callable `Main` refuses, by its kind (`a lambda`, `the builtin print`), with the fix."""
     match obj:
         case FunctionType():
-            return _Refused("a lambda", "write it as a def, with a name and annotations")
+            return _RefusedCallable("a lambda", "write it as a def, with a name and annotations")
         case partial():
-            return _Refused("a functools.partial", "write a def that calls it")
+            return _RefusedCallable("a functools.partial", "write a def that calls it")
         case MethodType():
-            return _Refused(_bound_name(obj), "write a def that calls it")
+            return _RefusedCallable(_bound_name(obj), "write a def that calls it")
         case BuiltinFunctionType():
-            return _Refused(f"the builtin {obj.__name__}", "write a def that calls it")
+            return _RefusedCallable(f"the builtin {obj.__name__}", "write a def that calls it")
         case type():
-            return _Refused(describe_object(obj), "write a def")
+            return _RefusedCallable(describe_object(obj), "write a def")
         case _:
-            return _Refused(describe_object(obj), "write a def that calls it")
+            return _RefusedCallable(describe_object(obj), "write a def that calls it")
 
 
 def _bound_name(method: MethodType) -> str:

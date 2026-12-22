@@ -25,10 +25,10 @@ from .._spec import (
     Flag,
     GroupSpec,
     Positional,
-    bracketed,
+    bracket_shape,
     command_key,
     docstring_summary,
-    word_is_displayed,
+    is_displayed,
     )
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -126,7 +126,7 @@ def _step(walk: _Walk, word: str) -> bool:
         walk.placed += 1
         return True
     found = node.children.get(command_key(word))
-    if found is None or not word_is_displayed(found):
+    if found is None or not is_displayed(found):
         return False                                    # a word that names nothing, or a hidden group or command
     walk.path.append(command_key(word))
     walk.node = found
@@ -175,7 +175,7 @@ def _offered(entry: Flag | Positional, walk: _Walk, *, value: bool = False) -> b
         value (bool): Whether its value is what is offered (a flag waiting for one, the positional next by place):
             then only whether it is hidden counts.
     """
-    if not word_is_displayed(entry):
+    if not is_displayed(entry):
         return False
     if value:
         return True
@@ -254,7 +254,7 @@ def _commands(walk: _Walk, current: str) -> list[Candidate]:
     return [
         Candidate("plain", name, _summary(entry.doc))
         for name, entry in node.children.items()
-        if name.startswith(prefix) and word_is_displayed(entry)
+        if name.startswith(prefix) and is_displayed(entry)
         ]
 
 
@@ -279,7 +279,7 @@ def _values(entry: Flag | Positional, current: str, walk: _Walk) -> list[Candida
     """
     if not _offered(entry, walk, value = True) or (isinstance(entry, Flag) and entry.kind == "dict"):
         return []
-    if isinstance(entry, Positional) and not entry.variadic and bracketed(entry.annotation) is not None:
+    if isinstance(entry, Positional) and not entry.variadic and bracket_shape(entry.annotation) is not None:
         return []
     found = values_of(entry.annotation)
     offered = [

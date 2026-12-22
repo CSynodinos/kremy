@@ -16,7 +16,7 @@ from .._spec import (
     KremyDefinitionError,
     Flag,
     Positional,
-    bracketed,
+    bracket_shape,
     bracketed_parts,
     function_label,
     is_secret,
@@ -159,7 +159,7 @@ def _split_brackets(spec: CommandSpec, scanned: ScannedCommand) -> _BracketedWor
     refused: set[str] = set()
     problems: list[ValueProblem] = []
     for positional in spec.positionals:
-        shape = bracketed(positional.annotation)
+        shape = bracket_shape(positional.annotation)
         if positional.variadic or shape is None:
             continue
         text = scanned.named_positionals.get(positional.name)

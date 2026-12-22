@@ -25,7 +25,7 @@ _TARGETS: Final = {
     }
 
 
-def _refused(message: str) -> KremyDefinitionError:
+def _refusal(message: str) -> KremyDefinitionError:
     """A refusal met while the app's module is imported, shown as `run` shows one when nothing catches it."""
     from ._errors.at_import import shown_at_import      # only once something is refused: a run never pays for it
 
@@ -41,18 +41,18 @@ def _check_target(decorator: str, target: object) -> None:
     """
     if isinstance(target, classmethod | property):
         kind = type(cast(object, target)).__name__
-        raise _refused(
+        raise _refusal(
             f"@{decorator} is above a {kind}, which is no command: a command is a method, def name(self, ...), or a "
             "staticmethod"
             )
     if isinstance(target, staticmethod):
         return
     if not isinstance(target, type | FunctionType):
-        raise _refused(f"@{decorator} decorates {_TARGETS[decorator]}, got {describe_object(target)}")
+        raise _refusal(f"@{decorator} decorates {_TARGETS[decorator]}, got {describe_object(target)}")
     return
 
 
-def _marked(target: object) -> object:
+def _function_to_mark(target: object) -> object:
     """What carries a mark: the target, or a staticmethod's own function (read the same, whichever decorator is outer)."""
     return target.__func__ if isinstance(target, staticmethod) else target
 
@@ -87,12 +87,12 @@ def hide(target: T) -> T:
             anything but a class or a method.
     """
     if isinstance(target, str):
-        raise _refused(
+        raise _refusal(
             f'@hide takes no names: it hides the group or method it decorates. To hide flags write '
             f'@hide_flags("{target}")'
             )
     _check_target("hide", target)
-    mark_hidden(_marked(target))
+    mark_hidden(_function_to_mark(target))
     return target
 
 
@@ -118,14 +118,14 @@ def hide_flags(*names: str) -> Callable[[T], T]:
     """
 
     if not names:
-        raise _refused('@hide_flags takes the names of the flags to hide: @hide_flags("trace")')
+        raise _refusal('@hide_flags takes the names of the flags to hide: @hide_flags("trace")')
     for name in names:
         if not isinstance(name, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-            raise _refused(f"@hide_flags takes flag names in text, got {describe_object(name)}")
+            raise _refusal(f"@hide_flags takes flag names in text, got {describe_object(name)}")
 
     def decorate(target: T) -> T:
         _check_target("hide_flags", target)
-        mark_hidden_flags(_marked(target), names)
+        mark_hidden_flags(_function_to_mark(target), names)
         return target
 
     return decorate

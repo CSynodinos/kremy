@@ -1,7 +1,7 @@
 """
 What `Main` knows about a command before anything runs: its positionals, its flags, its docstring.
 
-Built once from the app (`get_function_spec` for a function, `get_method_spec` for a method: `build`), then read by
+Built once from the app (`build_function_spec` for a function, `build_method_spec` for a method: `build`), then read by
 the scanner, the value step and the help. For a class app, `path` holds the words that reach the command,
 and the flags come from several owners (the app, the group, the command). What a spec is made of is `model`; how a
 name is typed, `names`; an annotation past its wrappers, `annotations`; what it is to a command line,
@@ -27,25 +27,25 @@ from .model import (
     )
 from .names import (
     annotation_name,
-    as_written,
+    value_as_code,
     check_typed_once,
     command_key,
     describe_object,
     flag_form,
     forms_of,
     function_label,
-    listed,
+    joined_with_and,
     without_trailing_underscore,
     )
 from .hiding import (
-    get_displayed_entries,
+    displayed_only,
     hidden_flag_names,
-    hide_and_hide_flags_conflict_check,
+    refuse_hide_with_hide_flags,
     is_hidden,
     mark_hidden,
     mark_hidden_flags,
     with_hidden_flags,
-    word_is_displayed,
+    is_displayed,
     )
 from .annotations import (
     COLLECTIONS,
@@ -61,8 +61,8 @@ from .annotations import (
     without_alias,
     )
 from .annotation_kinds import (
-    Bracketed,
-    bracketed,
+    BracketShape,
+    bracket_shape,
     bracketed_parts,
     dict_types,
     flag_kind,
@@ -74,7 +74,7 @@ from .annotation_kinds import (
     typemodel_base,
     )
 from .validate import check_parameter
-from .build import get_function_spec, get_method_spec, markers_in, resolved_hints
+from .build import build_function_spec, build_method_spec, markers_in, resolved_hints
 from .docstrings import (
     ARG_HEADINGS,
     SECTION_HEADINGS,
@@ -95,7 +95,7 @@ __all__ = [
     "SECTION_HEADINGS",
     "UNANNOTATED",
     "AppSpec",
-    "Bracketed",
+    "BracketShape",
     "DisabledPlugin",
     "CommandSpec",
     "DEEPEST",
@@ -108,8 +108,8 @@ __all__ = [
     "Positional",
     "annotation_name",
     "arg_docs_from_docstring",
-    "as_written",
-    "bracketed",
+    "value_as_code",
+    "bracket_shape",
     "bracketed_parts",
     "check_parameter",
     "check_typed_once",
@@ -124,11 +124,11 @@ __all__ = [
     "flag_kind",
     "forms_of",
     "function_label",
-    "get_displayed_entries",
-    "get_function_spec",
-    "get_method_spec",
+    "displayed_only",
+    "build_function_spec",
+    "build_method_spec",
     "hidden_flag_names",
-    "hide_and_hide_flags_conflict_check",
+    "refuse_hide_with_hide_flags",
     "indent_of",
     "is_abstract_collection",
     "is_hidden",
@@ -136,7 +136,7 @@ __all__ = [
     "is_secret",
     "is_transform",
     "is_type_model",
-    "listed",
+    "joined_with_and",
     "is_one_of",
     "mark_hidden",
     "mark_hidden_flags",
@@ -154,5 +154,5 @@ __all__ = [
     "with_hidden_flags",
     "without_alias",
     "without_trailing_underscore",
-    "word_is_displayed",
+    "is_displayed",
     ]

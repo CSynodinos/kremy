@@ -11,7 +11,7 @@ from enforced import Check
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
 from kremy._help import get_help_display
-from kremy._spec import get_function_spec
+from kremy._spec import build_function_spec
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -56,7 +56,7 @@ def test_a_short_name_is_typed_as_the_long_one() -> None:
 
 
 def test_the_marker_leaves_the_rest_of_the_annotation() -> None:
-    spec = get_function_spec(greet)
+    spec = build_function_spec(greet)
     loud, times = spec.flags
     assert (loud.annotation, loud.kind, loud.short) == (bool, "switch", "l")      # still exactly bool: a switch
     assert times.short == "t"
@@ -69,9 +69,9 @@ def test_the_check_still_applies() -> None:
 
 
 def test_the_help_shows_both() -> None:
-    display = get_help_display(get_function_spec(greet), program = "app")
+    display = get_help_display(build_function_spec(greet), program = "app")
     assert [row.name for row in display.flags] == ["-l, --loud", "-t, --times"]
-    assert get_help_display(get_function_spec(person), program = "app").positionals[0].name == "<name>, -n, --name"
+    assert get_help_display(build_function_spec(person), program = "app").positionals[0].name == "<name>, -n, --name"
     assert display.usage == "app <name: text> [--loud] [--times <int>]"
 
 
@@ -337,4 +337,4 @@ def test_a_one_letter_name_given_its_own_letter_is_typed_one_way() -> None:
 
     cli = Main(tool)
     assert run(cli, ["-n"]) == (0, "True\n", "")
-    assert [row.name for row in get_help_display(get_function_spec(tool), program = "app").flags] == ["-n"]
+    assert [row.name for row in get_help_display(build_function_spec(tool), program = "app").flags] == ["-n"]

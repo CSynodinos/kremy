@@ -1,6 +1,6 @@
 """
-A class's flags: its public annotated attributes, read from the dataclass it is (`flag_fields`), every flag rule
-applied as for a keyword-only parameter (`class_layer`), and the stand-in their values are checked against.
+A class's flags: its public annotated attributes, read from the dataclass it is (`read_flag_fields`), every flag rule
+applied as for a keyword-only parameter (`build_layer_spec`), and the stand-in their values are checked against.
 """
 from .._classes import FLAG_DOC, FLAG_SHORT, KremyBase, is_plugin_command, own_doc
 from .._spec import (
@@ -11,12 +11,12 @@ from .._spec import (
     LayerSpec,
     annotation_name,
     arg_docs_from_docstring,
-    as_written,
+    value_as_code,
     check_parameter,
     check_typed_once,
     flag_form,
     flag_kind,
-    hide_and_hide_flags_conflict_check,
+    refuse_hide_with_hide_flags,
     hidden_flag_names,
     is_hidden,
     markers_in,
@@ -33,8 +33,8 @@ import inspect
 __all__ = [
     "check_flags_class",
     "field_default",
-    "class_layer",
-    "flag_fields",
+    "build_layer_spec",
+    "read_flag_fields",
     "FlagField",
     "RESERVED_NAME",
     ]
@@ -46,7 +46,7 @@ RESERVED_NAME: Final = "{0}.kremy: kremy is the library's (self.kremy.root is th
 
 class FlagField(NamedTuple):
     """
-    One flag of a class, as every kind of flag set gives it (a dataclass, a `@flags` class): what `class_layer`
+    One flag of a class, as every kind of flag set gives it (a dataclass, a `@flags` class): what `build_layer_spec`
     reads, whatever the set is made of.
 
     Args:
@@ -66,7 +66,7 @@ class FlagField(NamedTuple):
     is_method: bool
 
 
-def flag_fields(cls: type, hints: dict[str, Any]) -> tuple[FlagField, ...]:
+def read_flag_fields(cls: type, hints: dict[str, Any]) -> tuple[FlagField, ...]:
     """
     The flags of a class that is a dataclass (the app, a group, a `@flags` or `dataclass(kw_only = True)` mixin).
 
@@ -119,7 +119,7 @@ def check_flags_class(cls: type) -> None:
     its annotation, about the class.
 
     Raises:
-        KremyDefinitionError: As `class_layer` refuses; an annotation that can't be resolved yet is left to the
+        KremyDefinitionError: As `build_layer_spec` refuses; an annotation that can't be resolved yet is left to the
             class the flags are mixed into.
     """
     from .._values.bind import check_layer_defaults
@@ -132,7 +132,7 @@ def check_flags_class(cls: type) -> None:
     except Exception:
         pass                                            # no type at all: refused below, as any class's is
     try:
-        check_layer_defaults(class_layer(cls))
+        check_layer_defaults(build_layer_spec(cls))
     except KremyDefinitionError as refusal:
         refusal.about = cls
         raise
@@ -155,7 +155,7 @@ def _refuse_hidden_flag_set(cls: type) -> None:
     return
 
 
-def class_layer(cls: type) -> LayerSpec:
+def build_layer_spec(cls: type) -> LayerSpec:
     """
     A class's flags (its public annotated attributes, every flag rule applied as for a keyword-only parameter) and
     the stand-in `validate_record` checks their values against.
@@ -175,7 +175,7 @@ def class_layer(cls: type) -> LayerSpec:
         raise KremyDefinitionError(RESERVED_NAME.format(label))
     _refuse_init_only(cls, hints)
     flags: list[Flag] = []
-    for found in flag_fields(cls, hints):
+    for found in read_flag_fields(cls, hints):
         name = found.name
         annotation = found.annotation
         if found.is_method:
@@ -192,7 +192,7 @@ def class_layer(cls: type) -> LayerSpec:
             default = inspect.Parameter.empty if default is REQUIRED else default,
             )
         if markers := markers_in(annotation):
-            raise KremyDefinitionError(_marker_in_annotation(found, label, markers[0]))
+            raise KremyDefinitionError(_marker_in_annotation_refusal(found, label, markers[0]))
         check_parameter(label, parameter, annotation)
         form = flag_form(name)
         short = found.short
@@ -213,7 +213,7 @@ def class_layer(cls: type) -> LayerSpec:
     shown = tuple(flags)
     if not is_plugin_command(cls):
         #* A plugin command's hide_flags names __call__'s parameters: read where its command is made.
-        hide_and_hide_flags_conflict_check(cls, label)
+        refuse_hide_with_hide_flags(cls, label)
         shown = with_hidden_flags(shown, (), hidden_flag_names(cls), label = label)
     return LayerSpec(cls = cls, flags = shown, signature_stand_in = _flags_signature(cls, shown))
 
@@ -266,12 +266,12 @@ def _refuse_init_only(cls: type, hints: dict[str, Any]) -> None:
     return
 
 
-def _marker_in_annotation(found: FlagField, label: str, marker: "Field[object]") -> str:
+def _marker_in_annotation_refusal(found: FlagField, label: str, marker: "Field[object]") -> str:
     """The refusal of a class's flag whose `flag()` is in its `Annotated`, as a signature writes it, with what to write."""
     if found.default is REQUIRED:
         default = ""
     else:
-        written = as_written(found.default, found.annotation)
+        written = value_as_code(found.default, found.annotation)
         mutable = isinstance(found.default, (list, set, dict))
         default = "default_factory = ..." if mutable else f"default = {written}"
     short = str(marker.metadata[FLAG_SHORT])

@@ -107,18 +107,18 @@ def flag(
     """
     if target is not MISSING:
         if isinstance(target, type):
-            raise _refused(
+            raise _refusal(
                 f"flag declares one flag; a class of flags is written @flags: @flags above class {target.__name__}",
                 about = target,
                 )
         raise TypeError("flag() takes every argument by keyword: flag(default = ...)")
     factory = MISSING if default_factory is None else default_factory
     if default is not MISSING and factory is not MISSING:
-        raise _refused("flag() takes a default or a default_factory, not both. Give one of them")
+        raise _refusal("flag() takes a default or a default_factory, not both. Give one of them")
     if short and not (len(short) == 1 and short.isascii() and short.isalpha()):
-        raise _refused(f'flag(short = "{short}"): a short name is one letter, typed with one dash: short = "v"')
+        raise _refusal(f'flag(short = "{short}"): a short name is one letter, typed with one dash: short = "v"')
     if short == "h":
-        raise _refused('flag(short = "h"): -h is kremy\'s, for the help. Choose another letter')
+        raise _refusal('flag(short = "h"): -h is kremy\'s, for the help. Choose another letter')
     meta = {
         FLAG_DOC: doc, FLAG_SHORT: short,
         }
@@ -156,7 +156,7 @@ def flags[C: type](cls: C) -> C:
         KremyDefinitionError: As above, about the class (its line is the one shown).
     """
     if not _is_class(cls):
-        raise _refused("@flags goes above a class: @flags above class Retries")
+        raise _refusal("@flags goes above a class: @flags above class Retries")
     try:
         _refuse_flags_class(cls)
         own_doc = vars(cls).get("__doc__")
@@ -173,7 +173,7 @@ def flags[C: type](cls: C) -> C:
     return cls
 
 
-def _refused(message: str, about: type | None = None) -> KremyDefinitionError:
+def _refusal(message: str, about: type | None = None) -> KremyDefinitionError:
     """A refusal met while the app's module is imported, shown as `run` shows one when nothing catches it."""
     from ._errors.at_import import shown_at_import      # only once something is refused: a run never pays for it
 
@@ -360,7 +360,7 @@ def _refuse_keywords(cls: type, kind: str, keywords: dict[str, Any], takes: str)
         KremyDefinitionError: For the first one.
     """
     if keywords:
-        raise _refused(f"{cls.__name__}: {next(iter(keywords))} is not a class keyword of {kind}; {takes}", about = cls)
+        raise _refusal(f"{cls.__name__}: {next(iter(keywords))} is not a class keyword of {kind}; {takes}", about = cls)
     return
 
 
@@ -475,7 +475,7 @@ class PluginGroup(CommandGroup[RootT, None]):
         if cls.__module__ != __name__:
             _refuse_keywords(cls, "PluginGroup", keywords, "it takes name = ...")
             if groups is not None:
-                raise _refused(
+                raise _refusal(
                     f"{cls.__name__} is a PluginGroup, which holds no other group: remove groups = [...], and give each "
                     "group it listed an entry point of its own",
                     about = cls,

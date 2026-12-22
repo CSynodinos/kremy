@@ -9,7 +9,7 @@ refusal is a `KremyDefinitionError` that names what is refused and how to write 
 """
 from .nodes import (
     GroupClass,
-    add_command_once,
+    take_command_name,
     build_group_spec,
     class_command_name,
     method_command,
@@ -18,7 +18,7 @@ from .nodes import (
     resolve_plugin_type,
     )
 from .members import check_class_can_be_made, check_shadowed_builtins, collect_cls_members
-from .flag_fields import class_layer
+from .flag_fields import build_layer_spec
 from .checks import check_command_placement, check_unique_along_path
 from .._spec import (
     AppSpec,
@@ -33,7 +33,7 @@ from .._spec import (
     every_command,
     function_label,
     is_hidden,
-    word_is_displayed,
+    is_displayed,
     )
 from .._classes import PluginCommand, groups_keyword, is_plugin_command, own_doc, plugins_keyword
 from collections.abc import Callable, Iterable
@@ -167,7 +167,7 @@ def _build(
             f"{app.__name__} is the app, and the app is where the help starts: remove @hide (@hide_flags hides "
             "flags, @hide a group or a command)"
             )
-    app_layer = class_layer(app)
+    app_layer = build_layer_spec(app)
     if check_app is not None:
         check_app(app_layer)
     app_methods, app_private = collect_cls_members(app, "app")
@@ -175,7 +175,7 @@ def _build(
     owners: dict[str, str] = {}                         # name -> what holds it, for a clash
     plugin_of: dict[str, str] = {}
     for method_name, method, static in app_methods:
-        add_command_once(app, owners, command_key(method_name), f"{app.__name__}.{method_name}")
+        take_command_name(app, owners, command_key(method_name), f"{app.__name__}.{method_name}")
         commands[command_key(method_name)] = method_command(
             method,
             (command_key(method_name),),
@@ -229,7 +229,7 @@ def _build(
         #* An app with a flag of its own typed --version keeps it, on a plugin's path too.
         if plugin.distribution and plugin.version and not own_version:
             versions[name] = f"{plugin.distribution} {plugin.version}"
-    if commands and not disabled and not any(word_is_displayed(node) for node in commands.values()):
+    if commands and not disabled and not any(is_displayed(node) for node in commands.values()):
         raise KremyDefinitionError(
             f"Every command of {app.__name__} is hidden, so the app would list none: remove @hide from one of them"
             )
@@ -360,7 +360,7 @@ def _build_nested(
         cls = _run_build_step(holder, lambda: resolve_item_type(item, f"{name_of}'s groups, item {index}"))
         _run_build_step(cls, lambda: _note_placed(placing, cls, f"{name_of}'s groups"))
         name = _run_build_step(cls, lambda: class_command_name(cls))
-        _run_build_step(cls, lambda: add_command_once(holder, owners, name, f"the group {cls.__name__}"))
+        _run_build_step(cls, lambda: take_command_name(holder, owners, name, f"the group {cls.__name__}"))
         nodes[name] = _build_node(
             placing = placing,
             cls = cls,
@@ -440,7 +440,7 @@ def _add_plugin(
     cls = resolve_plugin_type(plugin.loaded, plugin.label)
     name = _run_build_step(cls, lambda: class_command_name(cls))
     taken = dict(owners)
-    _run_build_step(cls, lambda: add_command_once(app, taken, name, plugin.label or f"the plugin {cls.__name__}"))
+    _run_build_step(cls, lambda: take_command_name(app, taken, name, plugin.label or f"the plugin {cls.__name__}"))
     named.append((name, is_hidden(cls)))
     #* Its own tree, which knows where the app's classes are: kept only when the plugin is.
     own = replace(placing, seen = dict(placing.seen), distribution = plugin.distribution, plugin = True)

@@ -16,7 +16,7 @@ from kremy import Main
 from kremy._errors import ErrorLine, Placeholder, RunContext, usage_problem_line
 from kremy._errors.fixes import _shell_join
 from kremy._scan import UsageProblem, scan_commandspec
-from kremy._spec import get_function_spec
+from kremy._spec import build_function_spec
 from cases.errors_cases import PROGRAM, greet, USAGE_CASES, display_of
 
 
@@ -33,7 +33,7 @@ def _posix_forms(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 
 def problem_of(fn: Callable[..., object], argv: list[str]) -> tuple[UsageProblem, RunContext]:
     with pytest.raises(UsageProblem) as caught:
-        scan_commandspec(get_function_spec(fn), argv)
+        scan_commandspec(build_function_spec(fn), argv)
     return caught.value, RunContext(argv = tuple(argv), program = PROGRAM, target = fn)
 
 
@@ -55,7 +55,7 @@ def test_usage_problem_worded(fn: Callable[..., object], argv: list[str], kind: 
 
 def test_a_flag_too_early_made_by_hand_offers_the_line_it_holds() -> None:
     #* The scanner counts the words that move; a problem made without the count has only the whole line.
-    spec = get_function_spec(greet)
+    spec = build_function_spec(greet)
     problem = UsageProblem(kind = "flag_too_early", word = "--loud", spec = spec, line = ("Ana", "--loud"))
     ctx = RunContext(argv = ("--loud", "Ana"), program = PROGRAM, target = greet)
     assert usage_problem_line(problem, ctx) == ErrorLine(
@@ -86,14 +86,14 @@ _FIXED = [case for case in USAGE_CASES if case[4] and case[2] != "help_value"]
 def test_every_fix_works(fn: Callable[..., object], argv: list[str], fix: str) -> None:
     #* A message can't promise what the scanner refuses: the fix line, its placeholders filled, is accepted whole.
     words = shlex.split(fix)[len(PROGRAM.split()):]
-    scanned = scan_commandspec(get_function_spec(fn), [_SAMPLES.get(word, word) for word in words])
+    scanned = scan_commandspec(build_function_spec(fn), [_SAMPLES.get(word, word) for word in words])
     assert not scanned.help
 
 
 def test_a_help_fix_gives_the_help() -> None:
     for argv in (["--help=x"], ["Ana", "-h=x"]):
         line = worded(greet, argv)
-        assert scan_commandspec(get_function_spec(greet), shlex.split(line.fix)[2:]).help
+        assert scan_commandspec(build_function_spec(greet), shlex.split(line.fix)[2:]).help
 
 
 def test_a_fix_line_is_quoted_for_the_shell() -> None:
@@ -151,7 +151,7 @@ def tool(
     ) -> None: ...
 
 
-TOOL = get_function_spec(tool)
+TOOL = build_function_spec(tool)
 
 #* A bad word, the problem it gives wherever it is typed, and the word its fix writes in its place.
 RULES: list[tuple[str, str, list[str]]] = [

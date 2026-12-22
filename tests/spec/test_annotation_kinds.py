@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Optional
 
 import pytest
 
-from kremy._spec import section_heading, arg_docs_from_docstring, get_function_spec, flag_form
+from kremy._spec import section_heading, arg_docs_from_docstring, build_function_spec, flag_form
 
 
 @pytest.mark.parametrize(
@@ -51,7 +51,7 @@ def test_flag_kind(annotation: object, kind: str) -> None:
     command.__annotations__ = {"flag": annotation}
     if annotation is bool:
         command.__kwdefaults__ = {"flag": False}
-    (only,) = get_function_spec(command).flags
+    (only,) = build_function_spec(command).flags
     assert only.kind == kind
     assert only.annotation == annotation
 
@@ -125,14 +125,14 @@ def test_typing_list_is_a_list_flag() -> None:
 
     def command(*, n: List[int] = []) -> None: ...
 
-    assert get_function_spec(command).flags[0].kind == "list"
+    assert build_function_spec(command).flags[0].kind == "list"
 
 
 def test_list_of_bool_is_a_list_flag() -> None:
     #* Text is read as a bool where no switch could say it: an item of a list.
     def mask(*, bits: list[bool] = []) -> None: ...
 
-    (only,) = get_function_spec(mask).flags
+    (only,) = build_function_spec(mask).flags
     assert (only.form, only.kind, only.annotation) == ("--bits", "list", list[bool])
 
 
@@ -160,7 +160,7 @@ def test_list_kinds(annotation: object, kind: str) -> None:
     def command(*, flag = None) -> None: ...
 
     command.__annotations__ = {"flag": annotation}
-    (only,) = get_function_spec(command).flags
+    (only,) = build_function_spec(command).flags
     assert only.kind == kind
 
 
@@ -182,7 +182,7 @@ def test_typing_names_of_sets_and_tuples_are_repeated() -> None:
 
     def command(*, a: Set[int] = set(), b: FrozenSet[int] = frozenset(), c: Tuple[int, ...] = ()) -> None: ...
 
-    assert [f.kind for f in get_function_spec(command).flags] == ["list", "list", "list"]
+    assert [f.kind for f in build_function_spec(command).flags] == ["list", "list", "list"]
 
 
 type _Count = int

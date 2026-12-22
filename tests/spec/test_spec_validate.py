@@ -17,7 +17,7 @@ from enforced.data_types import Port, SecretStr
 
 import pytest
 
-from kremy._spec import KremyDefinitionError, Positional, get_function_spec, get_method_spec
+from kremy._spec import KremyDefinitionError, Positional, build_function_spec, build_method_spec
 
 
 def kwargs_(name: str, /, **options: str) -> None: ...
@@ -136,7 +136,7 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
     )
 def test_parameter_is_refused(fn: Callable[..., object], message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(fn)
+        build_function_spec(fn)
     assert str(caught.value) == message
 
 
@@ -145,7 +145,7 @@ def test_refused_in_a_method_names_the_class() -> None:
         def show(self, *, port: bool = True) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        get_method_spec(Status.show, path = ("status", "show"))
+        build_method_spec(Status.show, path = ("status", "show"))
     assert str(caught.value) == (
         "Status.show: port is a switch, and a switch's default must be False (typing it always sets True): no_port: "
         "bool = False"
@@ -156,7 +156,7 @@ def test_first_refusal_in_signature_order() -> None:
     def two_wrongs(force: bool = False, /, **options: str) -> None: ...
 
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(two_wrongs)
+        build_function_spec(two_wrongs)
     assert str(caught.value).startswith("two_wrongs: force is a bool with a default before /")
 
 
@@ -164,7 +164,7 @@ def test_positionals_named_h_and_help_are_accepted() -> None:
     #* Before / and *args, a positional is typed by place only: these are never -h or --help.
     def show(h: int, help: str = "", /, *rest: str) -> None: ...
 
-    spec = get_function_spec(show)
+    spec = build_function_spec(show)
     assert [p.name for p in spec.positionals] == ["h", "help", "rest"]
 
 
@@ -203,7 +203,7 @@ def kwargs_private(**_options: str) -> None: ...
     )
 def test_more_parameters_refused(fn: Callable[..., object], message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(fn)
+        build_function_spec(fn)
     assert str(caught.value) == message
 
 
@@ -211,7 +211,7 @@ def test_variadic_bool_is_accepted() -> None:
     #* An item of *args is read from text as a bool: no switch could say it.
     def mask(*bits: bool) -> None: ...
 
-    assert get_function_spec(mask).positionals == (
+    assert build_function_spec(mask).positionals == (
         Positional(name = "bits", annotation = bool, default = (), variadic = True),
         )
 
@@ -219,7 +219,7 @@ def test_variadic_bool_is_accepted() -> None:
 def test_variadic_annotated_bool_is_accepted() -> None:
     def mask(*bits: Annotated[bool, "a note"]) -> None: ...
 
-    assert get_function_spec(mask).positionals[0].variadic
+    assert build_function_spec(mask).positionals[0].variadic
 
 
 def variadic_bool_union(*bits: bool | None) -> None: ...
@@ -284,7 +284,7 @@ def not_imported(x: "Nowhere", /) -> None: ...  # type: ignore[name-defined]  # 
     )
 def test_rest_of_m1_refused(fn: Callable[..., object], message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(fn)
+        build_function_spec(fn)
     assert str(caught.value) == message
 
 
@@ -292,7 +292,7 @@ def test_private_names_keep_their_own_rule() -> None:
     #* A leading _ (a dunder too) is never on the command line: __ in it isn't refused.
     def command(*, __cache: dict = {}, _a__b: int = 0) -> None: ...
 
-    assert get_function_spec(command).flags == ()
+    assert build_function_spec(command).flags == ()
 
 
 def fixed_flag(*, point: tuple[int, int] = (0, 0)) -> None: ...
@@ -310,7 +310,7 @@ def fixed_annotated(*, point: Annotated[tuple[int, int], "a note"] = (0, 0)) -> 
 def test_fixed_length_tuple_is_refused(fn: Callable[..., object]) -> None:
     name = next(iter(fn.__annotations__))
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(fn)
+        build_function_spec(fn)
     assert str(caught.value) == (
         f"{fn.__name__}: {name} is a fixed-length tuple, and each word on the command line is one value. Write "
         "tuple[T, ...] for several of one type, or one parameter per item"
@@ -406,7 +406,7 @@ def plain_double(dry__run: bool = False) -> None: ...
     )
 def test_plain_switch_refused(fn: Callable[..., object], message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(fn)
+        build_function_spec(fn)
     assert str(caught.value) == message
 
 
@@ -442,7 +442,7 @@ def test_a_positional_typed_by_name_is_refused_where_a_flag_would_be(source: str
     exec(source, namespace)
     function = next(value for key, value in namespace.items() if key != "__builtins__")
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(function)  # type: ignore[arg-type]
+        build_function_spec(function)  # type: ignore[arg-type]
     assert str(caught.value) == message
 
 
@@ -450,7 +450,7 @@ def test_a_positional_by_place_only_shares_no_name_with_flags() -> None:
     #* Before /, a positional is never typed by name: a flag may take the same form.
     def command(type: str, /, *, type_: str = "") -> None: ...
 
-    spec = get_function_spec(command)
+    spec = build_function_spec(command)
     assert ([p.form for p in spec.positionals], [f.form for f in spec.flags]) == ([""], ["--type"])
 
 
@@ -497,7 +497,7 @@ def test_a_type_no_text_makes_is_refused(annotation: object, said: str) -> None:
     namespace: dict[str, object] = {"annotation": annotation}
     exec("def f(p: annotation, /) -> None: ...", namespace)
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(namespace["f"])               # type: ignore[arg-type]
+        build_function_spec(namespace["f"])               # type: ignore[arg-type]
     assert str(caught.value) == f"f: {said}"
 
 
@@ -509,7 +509,7 @@ def test_a_type_no_text_makes_is_refused(annotation: object, said: str) -> None:
 def test_a_type_read_from_text_is_accepted(annotation: object) -> None:
     namespace: dict[str, object] = {"annotation": annotation}
     exec("def f(*, x: annotation = None) -> None: ...", namespace)
-    get_function_spec(namespace["f"])                   # type: ignore[arg-type]
+    build_function_spec(namespace["f"])                   # type: ignore[arg-type]
 
 
 def test_a_class_s_flag_of_no_text_is_refused_and_its_private_state_is_not() -> None:

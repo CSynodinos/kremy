@@ -10,7 +10,7 @@ from typing import Annotated, Any
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag, flags
-from kremy._app import build_app_spec, flag_fields
+from kremy._app import build_app_spec, read_flag_fields
 from kremy._spec import UNANNOTATED
 from kremy.testing import Runner
 from cases.app_cases import app_with
@@ -252,13 +252,13 @@ def test_flag_given_anything_else_by_place_is_a_type_error() -> None:
 
 def test_flag_fields_gives_what_the_class_layer_reads() -> None:
     hints = {"retries": int, "patience": float, "_used": int}
-    found = {field.name: field for field in flag_fields(Retries, hints)}
+    found = {field.name: field for field in read_flag_fields(Retries, hints)}
     assert (found["retries"].annotation, found["retries"].default, found["retries"].doc) == (
         int, 0, "How often to retry."
         )
     assert (found["patience"].default, found["patience"].doc, found["patience"].short) == (1.5, "Seconds to wait.", "p")
     assert found["_used"].default is None and found["_used"].doc == ""          # private: only that it has a default
-    assert flag_fields(Retries, {})[0].annotation is UNANNOTATED
+    assert read_flag_fields(Retries, {})[0].annotation is UNANNOTATED
 
 
 @pytest.mark.parametrize(("decorated", "message"), [

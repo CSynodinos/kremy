@@ -7,12 +7,12 @@ A group's spec is `nodes`; a class's members and their refusals, `members`; its 
 path), `checks`.
 """
 from .build import Plugin, build_app_spec
-from .flag_fields import check_flags_class, flag_fields
+from .flag_fields import check_flags_class, read_flag_fields
 
 
 __all__ = [
     "Plugin",
     "build_app_spec",
     "check_flags_class",
-    "flag_fields",
+    "read_flag_fields",
     ]

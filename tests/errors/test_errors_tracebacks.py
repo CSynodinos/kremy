@@ -15,7 +15,7 @@ import pytest
 from kremy import Main
 from kremy._errors import LibTracebackDisplay, RunContext, TracebackDisplay, error_renderer
 from kremy._errors.tracebacks import app_traceback, definition_place
-from kremy._spec import KremyDefinitionError, get_function_spec
+from kremy._spec import KremyDefinitionError, build_function_spec
 from cases.errors_cases import PROGRAM
 
 
@@ -24,7 +24,7 @@ def _raised(fn: Callable[..., object], *args: object) -> BaseException:
         Main(fn)  # built as the app is
         from kremy._run.call import call
         from kremy._values.bind import BoundCall
-        call(get_function_spec(fn), BoundCall(args = args, kwargs = {}))
+        call(build_function_spec(fn), BoundCall(args = args, kwargs = {}))
     except Exception as error:
         return error
     raise AssertionError("no exception")

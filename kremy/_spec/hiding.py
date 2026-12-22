@@ -1,7 +1,7 @@
 """
 What is hidden: kept out of everything kremy shows or offers (the help, the usage lines, a "did you mean"), and still
 typed. `hide` marks a group or a command, `hide_flags` the flags of what it decorates; the marks are read here when the
-app is built, and `word_is_displayed` is the one predicate every display and suggestion asks.
+app is built, and `is_displayed` is the one predicate every display and suggestion asks.
 """
 from .model import REQUIRED, CommandSpec, Flag, GroupSpec, KremyDefinitionError, Positional
 from collections.abc import Mapping
@@ -10,14 +10,14 @@ from typing import Final, TypeVar
 
 
 __all__ = [
-    "get_displayed_entries",
+    "displayed_only",
     "hidden_flag_names",
-    "hide_and_hide_flags_conflict_check",
+    "refuse_hide_with_hide_flags",
     "is_hidden",
     "mark_hidden",
     "mark_hidden_flags",
     "with_hidden_flags",
-    "word_is_displayed",
+    "is_displayed",
     ]
 
 
@@ -29,7 +29,7 @@ HIDE_FLAGS_MARK: Final = "__kremy_hide_flags__"
 T = TypeVar("T")
 
 
-def word_is_displayed(entry: Flag | Positional | CommandSpec | GroupSpec) -> bool:
+def is_displayed(entry: Flag | Positional | CommandSpec | GroupSpec) -> bool:
     """
     Whether kremy shows or suggests an entry: every flag, positional, command and group but a hidden one (a
     positional never is). Anything kremy lists, words or suggests asks this, never `hidden` itself.
@@ -37,11 +37,11 @@ def word_is_displayed(entry: Flag | Positional | CommandSpec | GroupSpec) -> boo
     return isinstance(entry, Positional) or not entry.hidden
 
 
-def get_displayed_entries(entries: Mapping[str, T]) -> dict[str, T]:
-    """The entries of a flag table or a node's commands that `word_is_displayed`, in their order."""
+def displayed_only(entries: Mapping[str, T]) -> dict[str, T]:
+    """The entries of a flag table or a node's commands that `is_displayed`, in their order."""
     return {
         name: entry for name, entry in entries.items()
-        if not isinstance(entry, Flag | CommandSpec | GroupSpec) or word_is_displayed(entry)
+        if not isinstance(entry, Flag | CommandSpec | GroupSpec) or is_displayed(entry)
         }
 
 
@@ -72,7 +72,7 @@ def hidden_flag_names(target: object) -> tuple[str, ...]:
     return tuple(found)
 
 
-def hide_and_hide_flags_conflict_check(target: object, label: str, *, flags_of: object = None) -> None:
+def refuse_hide_with_hide_flags(target: object, label: str, *, flags_of: object = None) -> None:
     """
     Refuse a class or function marked hidden that also hides flags of its own: a hidden group or command is never
     listed, so neither are its flags. A base's `hide_flags` is the base's (a template's), never a conflict.

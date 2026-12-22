@@ -16,7 +16,7 @@ from kremy import BaseApp, CommandGroup, Main, flag
 from kremy._app import Plugin, build_app_spec
 from kremy._completion.engine import Candidate, complete
 from kremy._completion.values import Values, enum_words, values_of
-from kremy._spec import UNANNOTATED, AppSpec, CommandSpec, get_function_spec
+from kremy._spec import UNANNOTATED, AppSpec, CommandSpec, build_function_spec
 from kremy.models import (
     DataSize,
     Dir,
@@ -212,7 +212,7 @@ def test_a_choice_read_as_a_flag_is_offered_only_where_it_is_a_value() -> None:
     def tune(mode: Literal["-fast", "slow", -1], /, *, level: Literal["-x", "y"] = "y") -> str:
         return f"{mode} {level}"
 
-    spec = get_function_spec(tune)
+    spec = build_function_spec(tune)
     slow, minus_one = Candidate("plain", "slow"), Candidate("plain", "-1")
     assert complete(spec, [], "", version = False) == [slow, minus_one]
     assert complete(spec, ["--level"], "", version = False) == [Candidate("plain", "y")]
@@ -402,7 +402,7 @@ def test_a_positional_typed_by_name_leaves_the_place_to_the_next() -> None:
 def test_a_positional_typed_in_brackets_is_offered_nothing() -> None:
     def tag(names: list[Literal["a", "b"]], paths: tuple[Path, ...], then: Literal["x", "y"]) -> None: ...
 
-    command = get_function_spec(tag)
+    command = build_function_spec(tag)
     assert complete(command, [], "", version = False) == []                    # neither a choice's words nor files
     assert complete(command, ["[a]"], "", version = False) == []
     assert complete(command, ["[a]", "[p]"], "", version = False) == _plain("x", "y")

@@ -14,10 +14,10 @@ from .._spec import (
     CommandSpec,
     Flag,
     Positional,
-    bracketed,
+    bracket_shape,
     classes_in,
     dict_types,
-    listed,
+    joined_with_and,
     metadata_in,
     unwrapped,
     without_trailing_underscore,
@@ -64,7 +64,7 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
         #* A dict's value problem names its key, and says what the value is: `--limit cpu: "x" is not an int`.
         head = f"{problem.typed_as} {problem.key}"
         annotation = dict_types(annotation)[1]
-    shape = bracketed(annotation) if isinstance(parameter, Positional) and not parameter.variadic else None
+    shape = bracket_shape(annotation) if isinstance(parameter, Positional) and not parameter.variadic else None
     if shape is not None and problem.item is not None and shape.items:
         #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
         annotation = shape.items[min(problem.item, len(shape.items) - 1) if shape.fixed else 0]
@@ -108,7 +108,7 @@ def missing_flags_line(problems: list[ValueProblem], ctx: RunContext) -> ErrorLi
     """The required flags not typed, in one sentence, as positionals are (`mycli needs --token <text>`)."""
     assert ctx.spec is not None, "a value problem comes from a command that was built"
     words = missing_flags_words(ctx.spec, missing_flags(problems, ctx.spec))
-    return ErrorLine(f"{command_name(ctx, ctx.spec)} needs {listed([' '.join(pair) for pair in words])}")
+    return ErrorLine(f"{command_name(ctx, ctx.spec)} needs {joined_with_and([' '.join(pair) for pair in words])}")
 
 
 def missing_flags(problems: list[ValueProblem], spec: CommandSpec) -> list[Flag]:
@@ -262,7 +262,7 @@ def _filled_hint(problem: ValueProblem, context: RunContext) -> str:
         return ""
     word = scanned.placed_positionals[problem.name]
     typed = "it" if problem.text is None else f'"{word}"'
-    names = listed(named)
+    names = joined_with_and(named)
     verb = "was" if len(named) == 1 else "were"
     shown = without_trailing_underscore(problem.name)
     return f"({typed} was typed by place, and filled <{shown}> because {names} {verb} typed by name)"

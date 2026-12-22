@@ -1,7 +1,7 @@
 """
 What an annotation is to a command line: a switch, a list or a dict flag, a value, a positional typed in brackets
-(`bracketed`); whether text is read as it (`unreadable_type`, `nested_collection`), and what is typed for a `TypeModel`
-or a `Transform`. Each reads the annotation past its wrappers (`annotations`).
+(`bracket_shape`); whether text is read as it (`unreadable_type`, `nested_collection`), and what is typed for a
+`TypeModel` or a `Transform`. Each reads the annotation past its wrappers (`annotations`).
 """
 from .annotations import (
     COLLECTIONS,
@@ -24,8 +24,8 @@ import inspect
 
 
 __all__ = [
-    "Bracketed",
-    "bracketed",
+    "BracketShape",
+    "bracket_shape",
     "bracketed_parts",
     "dict_types",
     "fixed_tuple",
@@ -34,7 +34,7 @@ __all__ = [
     "is_dict",
     "is_one_of",
     "is_plain_switch",
-    "is_repeated",
+    "is_repeatable",
     "nested_collection",
     "readable_annotation",
     "reads_as_int",
@@ -204,12 +204,12 @@ def how_bool_appears(annotation: object) -> Literal["bool", "annotated", "union"
 
 
 def flag_kind(annotation: object) -> FlagKind:
-    """A switch for exactly `bool`, a dict for a `dict`, a list for a collection (`is_repeated`), else a value."""
+    """A switch for exactly `bool`, a dict for a `dict`, a list for a collection (`is_repeatable`), else a value."""
     if how_bool_appears(annotation) == "bool":
         return "switch"
     if is_dict(unwrapped(annotation)):
         return "dict"
-    return "list" if is_repeated(annotation) else "value"
+    return "list" if is_repeatable(annotation) else "value"
 
 
 def is_dict(annotation: object) -> bool:
@@ -223,13 +223,13 @@ def dict_types(annotation: object) -> tuple[object, object]:
     return (args[0], args[1]) if len(args) == 2 else (str, str)
 
 
-def is_repeated(annotation: object) -> bool:
+def is_repeatable(annotation: object) -> bool:
     """
     Whether a flag is repeated to gather several values: a list, set, frozenset or `tuple[X, ...]`, or an abstract
     collection a list or a set is (`Sequence`, `Iterable`, `AbstractSet`), bare or of a type, through any wrapper. A
     fixed-length tuple is not (it is refused).
     """
-    shape = bracketed(annotation)
+    shape = bracket_shape(annotation)
     return shape is not None and not shape.fixed
 
 
@@ -239,11 +239,11 @@ def fixed_tuple(annotation: object) -> bool:
     in a union too; `tuple[X, ...]` and a bare `tuple` are not.
     """
     inner = unwrapped(annotation)
-    shape = bracketed(inner)
+    shape = bracket_shape(inner)
     return shape.fixed if shape is not None else any(fixed_tuple(member) for member in union_members(inner))
 
 
-class Bracketed(NamedTuple):
+class BracketShape(NamedTuple):
     """
     A positional typed as one word in brackets (`[a,b,c]`): what its items are gathered into, and their types.
 
@@ -259,7 +259,7 @@ class Bracketed(NamedTuple):
     fixed: bool
 
 
-def bracketed(annotation: object) -> Bracketed | None:
+def bracket_shape(annotation: object) -> BracketShape | None:
     """
     How a positional of this annotation is typed in brackets: a list, a set, a frozenset, a tuple (of any length), or
     an abstract collection a list or a set is (`Sequence`, `Iterable`, `Collection`, `AbstractSet`), bare or of a
@@ -271,9 +271,9 @@ def bracketed(annotation: object) -> Bracketed | None:
         return None
     collection, args = found
     if get_origin(inner) is tuple and not (len(args) == 2 and args[1] is Ellipsis):
-        return Bracketed(tuple, args, fixed = True)             # none for tuple[()]
+        return BracketShape(tuple, args, fixed = True)             # none for tuple[()]
     items = [item for item in args if item is not Ellipsis]
-    return Bracketed(collection, (items[0] if items else str,), fixed = False)
+    return BracketShape(collection, (items[0] if items else str,), fixed = False)
 
 
 def bracketed_parts(text: str) -> tuple[bool, list[str]]:

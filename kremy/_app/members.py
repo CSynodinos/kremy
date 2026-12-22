@@ -5,7 +5,7 @@ the fix.
 """
 from .flag_fields import RESERVED_NAME, field_default
 from .._classes import BaseApp, CommandGroup, KremyBase, PluginCommand, PluginGroup
-from .._spec import REQUIRED, KremyDefinitionError, annotation_name, as_written, hidden_flag_names, is_hidden
+from .._spec import REQUIRED, KremyDefinitionError, annotation_name, value_as_code, hidden_flag_names, is_hidden
 from collections.abc import Callable, Iterator
 from dataclasses import Field, fields
 from types import FunctionType
@@ -390,7 +390,7 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
                     )
             raise KremyDefinitionError(
                 f"{label}.{name} has no annotation, and a flag must say its type: "
-                f"{name}: {type(value).__name__} = {as_written(value)} (or _{name}, if it is no flag)"
+                f"{name}: {type(value).__name__} = {value_as_code(value)} (or _{name}, if it is no flag)"
                 )
 
 
@@ -406,7 +406,7 @@ def _attribute_on_command(
     parameters, so the fix is the parameter it becomes there.
     """
     typed = f": {annotation_name(annotation)}" if annotation is not None else ""
-    given = "" if default is REQUIRED else f" = {as_written(default, annotation)}"
+    given = "" if default is REQUIRED else f" = {value_as_code(default, annotation)}"
     parameter = f"def __call__(self, ..., *, {name}{typed}{given})"
     if owner is cls:
         return KremyDefinitionError(

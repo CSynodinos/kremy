@@ -14,7 +14,7 @@ from .annotations import (
     unwrapped,
     )
 from .annotation_kinds import (
-    bracketed,
+    bracket_shape,
     dict_types,
     fixed_tuple,
     how_bool_appears,
@@ -209,7 +209,8 @@ class ParameterValidationPipeline:
         """
         kind = self.parameter.kind
         one_word = kind in (self.parameter.POSITIONAL_ONLY, self.parameter.POSITIONAL_OR_KEYWORD)
-        if one_word and not is_plain_switch(self.parameter, self.annotation) and bracketed(self.annotation) is not None:
+        plain_switch = is_plain_switch(self.parameter, self.annotation)
+        if one_word and not plain_switch and bracket_shape(self.annotation) is not None:
             return
         if fixed_tuple(self.annotation):
             raise KremyDefinitionError(

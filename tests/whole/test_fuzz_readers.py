@@ -16,7 +16,7 @@ from kremy._app import Plugin, build_app_spec
 from kremy._completion.engine import _walk              # pyright: ignore[reportPrivateUsage]
 from kremy._scan import ScannedCommand, UsageProblem, scan_app, scan_commandspec
 from kremy._scan.tree import help_path
-from kremy._spec import AppSpec, CommandSpec, get_function_spec
+from kremy._spec import AppSpec, CommandSpec, build_function_spec
 from kremy.plugins import PluginGroup
 from fuzzing.apps import Shop, lists, tool
 from fuzzing.lines import lists_lines, shop_lines, tool_lines
@@ -79,7 +79,7 @@ def _shop() -> AppSpec:
     return spec
 
 
-SHOP, TOOL, LISTS = _shop(), get_function_spec(tool), get_function_spec(lists)
+SHOP, TOOL, LISTS = _shop(), build_function_spec(tool), build_function_spec(lists)
 
 
 def check_read_alike(app: AppSpec | CommandSpec, argv: list[str]) -> bool:

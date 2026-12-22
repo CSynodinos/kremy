@@ -13,9 +13,9 @@ from .._spec import (
     GroupSpec,
     Node,
     Positional,
-    bracketed,
+    bracket_shape,
     forms_of,
-    word_is_displayed,
+    is_displayed,
     without_trailing_underscore,
     )
 from typing import Final
@@ -56,7 +56,7 @@ def get_help_display(
 
     def rows(flags: Iterable[Flag]) -> tuple[HelpRow, ...]:
         return tuple(
-            _flag_row(flag, aliases = aliases) for flag in flags if show_hidden or word_is_displayed(flag)
+            _flag_row(flag, aliases = aliases) for flag in flags if show_hidden or is_displayed(flag)
             )
 
     own_rows = rows(own)
@@ -142,7 +142,7 @@ def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
     plugins = spec.plugins if isinstance(spec, AppSpec) else {}
     found: list[HelpRow] = []
     for name, entry in spec.children.items():
-        if not show_hidden and not word_is_displayed(entry):
+        if not show_hidden and not is_displayed(entry):
             continue
         found.append(HelpRow(
             name = name,
@@ -151,7 +151,7 @@ def _command_rows(spec: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
             required = False,
             doc = docstring_parts(entry.doc)[0],
             plugin = plugins.get(name, ""),
-            hidden = not word_is_displayed(entry),
+            hidden = not is_displayed(entry),
             group = isinstance(entry, GroupSpec),
             ))
     if isinstance(spec, AppSpec):
@@ -201,7 +201,7 @@ def usage_line(spec: Node, program: str, *, every_flag: bool, aliases: Aliases =
             words.append(f"[{token}]")
     left_out = False
     for flag in spec.flags:
-        if not word_is_displayed(flag):
+        if not is_displayed(flag):
             continue
         if flag.default is not REQUIRED and not every_flag:
             left_out = True
@@ -239,7 +239,7 @@ def _positional_row(positional: Positional, *, aliases: Aliases = ()) -> HelpRow
 
 def _in_brackets(positional: Positional) -> bool:
     """Whether a positional is typed as one word in brackets (`[a,b]`): a collection, never `*args`."""
-    return not positional.variadic and bracketed(positional.annotation) is not None
+    return not positional.variadic and bracket_shape(positional.annotation) is not None
 
 
 def _positional_wording(positional: Positional, *, short: bool, aliases: Aliases) -> str:
@@ -260,5 +260,5 @@ def _flag_row(flag: Flag, *, aliases: Aliases = ()) -> HelpRow:
         default = "" if switch else default_wording(flag.annotation, flag.default),
         required = flag.default is REQUIRED,
         doc = flag.doc,
-        hidden = not word_is_displayed(flag),
+        hidden = not is_displayed(flag),
         )

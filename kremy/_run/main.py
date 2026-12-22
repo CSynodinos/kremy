@@ -41,7 +41,7 @@ from .._spec import (
     Positional,
     every_command,
     function_label,
-    get_function_spec,
+    build_function_spec,
     )
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
@@ -162,7 +162,7 @@ class Main:
                 f"Main({function_label(function)}, depth = {depth}): the depth is for a class app's nested groups; a "
                 "function is a single command. Remove it"
                 )
-        self._spec: CommandSpec = get_function_spec(function)
+        self._spec: CommandSpec = build_function_spec(function)
         _check_defaults(self._spec)
         check_return(self._spec.target)
         if self._version is not None:

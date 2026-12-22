@@ -13,7 +13,7 @@ from kremy._errors import ErrorLine, RunContext, usage_problem_line
 from kremy._scan import UsageProblem, scan_app, scan_commandspec
 from kremy._scan.unknown_flag import switches_then_value
 from kremy._app import build_app_spec
-from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, get_function_spec
+from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, build_function_spec
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -44,7 +44,7 @@ class Deploy(CommandGroup[App]):
 
 function_app = Runner(Main(tool), program = "app")
 quiet_flag, number_flag = (
-    next(flag for flag in get_function_spec(tool).flags if flag.name == name) for name in ("quiet", "number")
+    next(flag for flag in build_function_spec(tool).flags if flag.name == name) for name in ("quiet", "number")
     )
 class_app = Runner(Main(app_with(App, [Deploy])), program = "app")
 
@@ -205,7 +205,7 @@ def test_a_bundle_starting_with_a_value_flag_is_left_to_the_glued_value_rule() -
 
 def test_a_problem_made_by_hand_finds_its_word_in_the_line() -> None:
     #* With no place of its own, its word is looked for in the line: the value it needs is a placeholder.
-    spec = get_function_spec(tool)
+    spec = build_function_spec(tool)
     problem = UsageProblem("unknown_flag", "--numbr", spec, fix = "--number")
     line = usage_problem_line(problem, RunContext(argv = ("--numbr",), program = "app", target = tool))
     assert (line.text, line.fix) == ("--numbr is not a flag of app", "app --number <int>")
@@ -295,7 +295,7 @@ def level(*, loud: Annotated[bool, flag(short = "l")] = False, verbose: bool = F
 
 def _counting() -> CommandSpec:
     """`level`'s spec with `verbose` made a counted flag, as the app's verbosity flag is."""
-    spec = get_function_spec(level)
+    spec = build_function_spec(level)
     counted = tuple(
         replace(flag, kind = "count", short = "v", form = "--verbose") if flag.name == "verbose" else flag
         for flag in spec.flags

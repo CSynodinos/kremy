@@ -171,7 +171,7 @@ def _protocol_members(protocol: type) -> frozenset[str]:
     return frozenset(getattr(protocol, "__protocol_attrs__", ()))
 
 
-def _by(owners: list[str]) -> str:
+def _joined_owners(owners: list[str]) -> str:
     """Owners as a message lists them: `A and by B`, `A, by B and by C`."""
     if len(owners) == 2:
         return f"{owners[0]} and by {owners[1]}"
@@ -210,7 +210,7 @@ def check_unique_along_path(spec: CommandSpec, *, plugin_labels: dict[type, str]
         declared.setdefault(form, []).append(owner)
     clashes = [(form, owners) for form, owners in declared.items() if len(owners) > 1]
     if clashes:
-        said = [f"{form} is declared by {_by(owners)}" for form, owners in clashes]
+        said = [f"{form} is declared by {_joined_owners(owners)}" for form, owners in clashes]
         pair = len(clashes) == 1 and len(clashes[0][1]) == 2
         fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
         raise KremyDefinitionError(f"{'; '.join(said)}. {fix}")

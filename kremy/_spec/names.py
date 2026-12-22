@@ -10,14 +10,14 @@ from collections.abc import Callable, Iterable
 
 __all__ = [
     "annotation_name",
-    "as_written",
+    "value_as_code",
     "check_typed_once",
     "command_key",
     "describe_object",
     "flag_form",
     "forms_of",
     "function_label",
-    "listed",
+    "joined_with_and",
     "without_trailing_underscore",
     ]
 
@@ -38,7 +38,7 @@ def forms_of(entry: "Flag | Positional") -> tuple[str, ...]:
     return (entry.form, f"-{entry.short}") if entry.short and f"-{entry.short}" != entry.form else (entry.form,)
 
 
-def listed(names: list[str]) -> str:
+def joined_with_and(names: list[str]) -> str:
     """Names read as a list: `a and b`, `a, b and c`."""
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
@@ -62,7 +62,8 @@ def check_typed_once(label: str, entries: "Iterable[Flag | Positional]") -> None
     if not clashes:
         return
     said = [
-        f"{listed(names)} would {'both' if len(names) == 2 else 'all'} be typed {typed}" for typed, names in clashes
+        f"{joined_with_and(names)} would {'both' if len(names) == 2 else 'all'} be typed {typed}"
+        for typed, names in clashes
         ]
     pair = len(clashes) == 1 and len(clashes[0][1]) == 2
     fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
@@ -99,7 +100,7 @@ def annotation_name(annotation: object) -> str:
     return str(annotation).replace("typing.", "")
 
 
-def as_written(value: object, annotation: object = None) -> str:
+def value_as_code(value: object, annotation: object = None) -> str:
     """
     A value as a line of code writes it (`3`, `'eu'`, `[1, 2]`), or `...` when only its `repr` could say it (an object's
     holds an address, so a message could not be asserted whole), or when its annotation makes it a secret.
@@ -111,7 +112,7 @@ def as_written(value: object, annotation: object = None) -> str:
     if isinstance(value, (list, tuple, dict)) and type(cast(object, value)) in (list, tuple, dict):
         whole = cast("list[object] | tuple[object, ...] | dict[object, object]", value)
         items = [*whole.keys(), *whole.values()] if isinstance(whole, dict) else whole
-        return "..." if any(as_written(item) == "..." for item in items) else repr(whole)
+        return "..." if any(value_as_code(item) == "..." for item in items) else repr(whole)
     return "..."
 
 

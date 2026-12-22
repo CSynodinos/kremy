@@ -24,8 +24,8 @@ from .._spec import (
     Positional,
     command_key,
     forms_of,
-    get_displayed_entries,
-    word_is_displayed,
+    displayed_only,
+    is_displayed,
     )
 
 
@@ -87,9 +87,9 @@ def every_entry(app: AppSpec) -> AppEntries:
             if (known := valued.get(form)) is None:
                 valued[form] = switches[form] = entry
             elif known is not entry:
-                valued[form] = min(known, entry, key = lambda one: (is_switch(one), not word_is_displayed(one)))
+                valued[form] = min(known, entry, key = lambda one: (is_switch(one), not is_displayed(one)))
                 switches[form] = min(
-                    switches[form], entry, key = lambda one: (not is_switch(one), not word_is_displayed(one)),
+                    switches[form], entry, key = lambda one: (not is_switch(one), not is_displayed(one)),
                     )
     return AppEntries(valued, switches)
 
@@ -122,7 +122,7 @@ def _every_node(app: AppSpec, *, displayed: bool = False) -> list[Node]:
     pending: list[CommandSpec | GroupSpec] = list(reversed(app.children.values()))
     while pending:
         node = pending.pop()
-        if displayed and not word_is_displayed(node):
+        if displayed and not is_displayed(node):
             continue
         nodes.append(node)
         if isinstance(node, GroupSpec):
@@ -230,7 +230,7 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
                 continue                                    # -d5: a flag and its value in one word
             if value is None and switch_bundle(form, table) is not None:
                 continue                                    # -ql: switches, which take no word
-            displayed = get_displayed_entries(table)
+            displayed = displayed_only(table)
             entry = table.get(form) or (table.get(close) if (close := closest_name(form, displayed)) else None)
             follows = value is None and index < len(words) and not looks_like_flag(words[index])
             if follows and (entry is None or (form not in table and is_switch(entry))):
@@ -252,7 +252,7 @@ def help_path(app: AppSpec, words: list[str]) -> tuple[str, ...]:
                 kind = "unknown_command",
                 word = word,
                 spec = node,
-                fix = closest_name(command_key(word), get_displayed_entries(node.children)),
+                fix = closest_name(command_key(word), displayed_only(node.children)),
                 at = index - 1,
                 )
         path.append(command_key(word))

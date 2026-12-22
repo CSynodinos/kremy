@@ -9,7 +9,7 @@ import random
 import pytest
 
 from kremy._scan import ScannedCommand, UsageProblem, scan_commandspec
-from kremy._spec import CommandSpec, get_function_spec
+from kremy._spec import CommandSpec, build_function_spec
 
 
 def deploy(
@@ -30,8 +30,8 @@ def deploy(
 def show(*services: str, port: int = 8080) -> None: ...
 
 
-DEPLOY = get_function_spec(deploy)
-SHOW = get_function_spec(show)
+DEPLOY = build_function_spec(deploy)
+SHOW = build_function_spec(show)
 
 
 def scanned(*positionals: str, named: dict[str, str] | None = None, **flags: object) -> ScannedCommand:
@@ -169,7 +169,7 @@ def test_problem(argv: list[str], kind: str, word: str, fix: str) -> None:
 def test_bundled_switches() -> None:
     def tool(*, v: bool = False, q: bool = False, n: int = 0) -> None: ...
 
-    spec = get_function_spec(tool)
+    spec = build_function_spec(tool)
     assert scan_commandspec(spec, ["-vq"]).flags == {"v": True, "q": True}
     assert scan_commandspec(spec, ["-qv"]).flags == {"q": True, "v": True}
     with pytest.raises(UsageProblem) as caught:
@@ -204,7 +204,7 @@ def _random_command(rng: random.Random) -> CommandSpec:
     signature = ", ".join(part for part in (head, tail) if part)
     namespace: dict[str, object] = {}
     exec(f"def command({signature}) -> None: ...", namespace)
-    return get_function_spec(namespace["command"])  # type: ignore[arg-type]
+    return build_function_spec(namespace["command"])  # type: ignore[arg-type]
 
 
 def _random_call(spec: CommandSpec, rng: random.Random) -> tuple[list[str], ScannedCommand]:
@@ -382,7 +382,7 @@ def test_words_like_inf_are_flags(word: str) -> None:
 def deploy_plain(tag: str, dry_run: bool = False, replicas: int = 1) -> None: ...
 
 
-DEPLOY_PLAIN = get_function_spec(deploy_plain)
+DEPLOY_PLAIN = build_function_spec(deploy_plain)
 
 
 @pytest.mark.parametrize(
@@ -428,7 +428,7 @@ def calc(x: int, y: int = 0) -> None: ...
 def copy(src: str, *rest: str) -> None: ...
 
 
-GREET = get_function_spec(greet)
+GREET = build_function_spec(greet)
 
 
 @pytest.mark.parametrize(
@@ -452,7 +452,7 @@ GREET = get_function_spec(greet)
         ],
     )
 def test_a_positional_typed_by_name(fn: object, argv: list[str], expected: ScannedCommand) -> None:
-    assert scan_commandspec(get_function_spec(fn), argv) == expected  # type: ignore[arg-type]
+    assert scan_commandspec(build_function_spec(fn), argv) == expected  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -474,7 +474,7 @@ def test_a_positional_typed_by_name(fn: object, argv: list[str], expected: Scann
     )
 def test_a_positional_typed_by_name_problems(fn: object, argv: list[str], kind: str, word: str, fix: str) -> None:
     with pytest.raises(UsageProblem) as caught:
-        scan_commandspec(get_function_spec(fn), argv)  # type: ignore[arg-type]
+        scan_commandspec(build_function_spec(fn), argv)  # type: ignore[arg-type]
     assert (caught.value.kind, caught.value.word, caught.value.fix) == (kind, word, fix)
 
 
@@ -487,7 +487,7 @@ def test_typed_at_finds_a_bundled_switch_and_a_glued_int() -> None:
 
     def ping(host: str = "x", /, *, q: bool = False, l: bool = False, d: int = 1) -> None: ...
 
-    spec = get_function_spec(ping)
+    spec = build_function_spec(ping)
     entry = {flag.name: flag for flag in spec.flags}
     assert typed_at(entry["q"], spec, ["ping", "-lq"], 0, 2) == 1     # inside a bundle
     assert typed_at(entry["d"], spec, ["ping", "-d5"], 0, 2) == 1     # glued to its value

@@ -10,7 +10,7 @@ import pytest
 from enforced.data_types import SecretStr
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
-from kremy._spec import dict_types, flag_kind, get_function_spec
+from kremy._spec import dict_types, flag_kind, build_function_spec
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -63,7 +63,7 @@ def test_a_dict_flag_s_types(annotation: object, types: tuple[object, object]) -
 
 
 def test_the_spec_of_a_dict_flag() -> None:
-    spec = get_function_spec(deploy)
+    spec = build_function_spec(deploy)
     assert [(entry.name, entry.kind) for entry in spec.flags] == [("env", "dict"), ("limit", "dict"), ("bare", "dict")]
 
 
@@ -76,7 +76,7 @@ def _refusal(source: str) -> str:
     exec(source, namespace)
     function = next(value for key, value in namespace.items() if callable(value) and key == "f")
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(function)                                 # type: ignore[arg-type]
+        build_function_spec(function)                                 # type: ignore[arg-type]
     return str(caught.value)
 
 

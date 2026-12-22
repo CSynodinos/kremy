@@ -240,10 +240,10 @@ def test_no_colour_never_loads_pygments() -> None:
     code = (
         "import sys\n"
         "from kremy._help import get_help_display\n"
-        "from kremy._spec import get_function_spec\n"
+        "from kremy._spec import build_function_spec\n"
         "def f():\n"
         "    'Run.\\n\\nExample:\\n    >>> f()'\n"
-        "help = get_help_display(get_function_spec(f), program = 'mycli')\n"
+        "help = get_help_display(build_function_spec(f), program = 'mycli')\n"
         "plain = help.render(width = 80, colour = False)\n"
         "print('>>> f()' in plain, 'pygments' in sys.modules)\n"
         )

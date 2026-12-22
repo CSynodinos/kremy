@@ -22,12 +22,12 @@ from kremy._errors import ErrorLine, RunContext, value_problem_line
 from kremy._errors.value_problems import _as_a, _ordinal
 from kremy._help import type_wording
 from kremy._scan import UsageProblem, scan_commandspec
-from kremy._spec import KremyDefinitionError, get_function_spec
+from kremy._spec import KremyDefinitionError, build_function_spec
 from cases.errors_cases import PROGRAM, greet, copy, Region, deploy, display_of
 
 
 def value_lines(fn: Callable[..., object], argv: list[str]) -> list[str]:
-    spec = get_function_spec(fn)
+    spec = build_function_spec(fn)
     scanned = scan_commandspec(spec, argv)
     with pytest.raises(ValueProblems) as caught:
         bind_parameters(spec, scanned)
@@ -166,7 +166,7 @@ def test_the_scanner_records_what_each_word_filled(
     placed: dict[str, str],
     rest: tuple[str, ...],
     ) -> None:
-    scanned = scan_commandspec(get_function_spec(copy), argv)
+    scanned = scan_commandspec(build_function_spec(copy), argv)
     assert scanned.placed_positionals == placed
     #* *args takes the words after those
     assert scanned.positionals[len(scanned.placed_positionals):] == rest
@@ -263,7 +263,7 @@ def _check_arrangement(
     rng: random.Random,
     ) -> bool:
     """Type one arrangement, its flags shuffled among the words; False when the scanner refuses it (too few, many)."""
-    spec = get_function_spec(fn)
+    spec = build_function_spec(fn)
     words = [f"w{index}" for index in range(count_placed)]
     chunks: list[list[str]] = [[word] for word in words]
     for name in named_order:
@@ -300,7 +300,7 @@ def test_the_hint_in_every_arrangement(count: int) -> None:
         namespace: dict[str, object] = {}
         try:
             exec(f"def f({signature}) -> None: ...", namespace)
-            spec = get_function_spec(namespace["f"])  # type: ignore[arg-type]
+            spec = build_function_spec(namespace["f"])  # type: ignore[arg-type]
         except (SyntaxError, KremyDefinitionError):
             continue                    # no Python (a default before a required one), or refused by the spec
         nameable = [p.name for p in spec.positionals if p.form]
@@ -323,7 +323,7 @@ def test_the_hint_on_random_signatures(seed: int) -> None:
         namespace: dict[str, object] = {}
         try:
             exec(f"def f({rng.choice(signatures)}) -> None: ...", namespace)
-            spec = get_function_spec(namespace["f"])  # type: ignore[arg-type]
+            spec = build_function_spec(namespace["f"])  # type: ignore[arg-type]
         except (SyntaxError, KremyDefinitionError):
             continue
         nameable = [p.name for p in spec.positionals if p.form]
@@ -361,7 +361,7 @@ def test_an_enum_no_command_line_can_type_is_refused(annotation: object, message
     namespace: dict[str, object] = {"annotation": annotation}
     exec("def f(*, x: annotation = None) -> None: ...", namespace)
     with pytest.raises(KremyDefinitionError) as caught:
-        get_function_spec(namespace["f"])  # type: ignore[arg-type]
+        build_function_spec(namespace["f"])  # type: ignore[arg-type]
     assert str(caught.value) == message
 
 
@@ -369,7 +369,7 @@ def test_an_enum_of_text_or_numbers_is_accepted() -> None:
     #* numbers are read by their text (enforced>=0.2.2)
     def f(level: Level = Level.LOW, *, region: Region = Region.EU, levels: list[Level] = []) -> None: ...
 
-    get_function_spec(f)
+    build_function_spec(f)
 
 
 class Mode(Enum):

@@ -323,7 +323,7 @@ def test_glued_value_fix_is_accepted_and_keeps_the_value(argv: list[str]) -> Non
 
 
 
-# ── words that start like a number, help with a value, and the rest of the review (2026-11-28) ─
+# ── words that start like a number, help with a value, and other odd lines ─────────────────────
 
 @pytest.mark.parametrize(
     ("argv", "expected"),
@@ -377,7 +377,7 @@ def test_words_like_inf_are_flags(word: str) -> None:
     assert scan_commandspec(DEPLOY, ["v1", f"--region={word}"]).flags == {"region": word}
 
 
-# ── a plain bool with a default is a switch (2026-11-29) ──────────────────────────────────────
+# ── a plain bool with a default is a switch ───────────────────────────────────────────────────
 
 def deploy_plain(tag: str, dry_run: bool = False, replicas: int = 1) -> None: ...
 
@@ -393,7 +393,7 @@ DEPLOY_PLAIN = build_function_spec(deploy_plain)
         (["v1", "--dry-run"], scanned("v1", dry_run = True)),
         (["--dry_run", "v1", "3"], scanned("v1", "3", dry_run = True)),
         (["v1", "--dry-run", "3"], scanned("v1", "3", dry_run = True)),
-        #* a plain positional is typed by name too (2026-11-29)
+        #* a plain positional is typed by name too
         (["v1", "--replicas", "3"], scanned("v1", named = {"replicas": "3"})),
         (["--replicas", "3", "--tag", "v1", "--dry-run"], scanned(named = {"replicas": "3", "tag": "v1"}, dry_run = True)),
         ],
@@ -417,7 +417,7 @@ def test_a_plain_switch_problems(argv: list[str], kind: str, word: str) -> None:
     assert (caught.value.kind, caught.value.word) == (kind, word)
 
 
-# ── a plain positional is typed by place or by name (2026-11-29) ──────────────────────────────
+# ── a plain positional is typed by place or by name ───────────────────────────────────────────
 
 def greet(name: str, times: int = 1, *, loud: bool = False, user_id: str = "") -> None: ...
 

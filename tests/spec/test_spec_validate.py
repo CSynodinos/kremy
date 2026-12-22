@@ -56,7 +56,7 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
             ),
         (
             bool_plain_default,
-            #* plain, with a default: a switch (2026-11-29), so a default of True is refused as for any switch
+            #* plain, with a default: a switch, so a default of True is refused as for any switch
             "bool_plain_default: force is a switch, and a switch's default must be False (typing it always sets "
             "True): no_force: bool = False",
             ),

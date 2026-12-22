@@ -208,7 +208,7 @@ def test_method_whole_spec() -> None:
                 annotation = bool,
                 kind = "switch",
                 default = False,
-                declared_by = "Deploy.run",                   # the label a message names it by (2026-12-06; was "run")
+                declared_by = "Deploy.run",                   # the label a message names it by
                 doc = "Simulate it.",
                 ),
             ),

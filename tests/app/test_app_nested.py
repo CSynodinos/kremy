@@ -1,5 +1,5 @@
 """
-Apps nested to any depth: a group lists the groups under it (`groups = [...]`), `Main`'s list
+Apps nested to any depth: a group lists the groups under it (`groups = [...]`), the app's
 holds the top; the generic is optional and only types `self.kremy` (`root`, and `parent`, the group above), and one that
 disagrees with where the class is placed is refused. Paths, help, problems and flags work at every level, up to the
 app's `depth` (3 unless `Main(..., depth = ...)` says, at most 8).

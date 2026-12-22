@@ -422,7 +422,7 @@ def test_a_failing_secret_is_never_echoed() -> None:
     assert all("hunter2" not in repr(problem) for problem in caught.value.problems)
 
 
-# ── what the review found untested (2026-11-28) ───────────────────────────────────────────────
+# ── what is bound, case by case ──────────────────────────────────────────────────────────────
 
 def test_wrapped_function_binds_through_the_wrapper() -> None:
     import functools
@@ -516,7 +516,7 @@ def test_a_required_bool_positional_in_eight_spellings() -> None:
     assert problems(deploy, ["maybe"]) == [("<force>", None, "type", "maybe", "bool")]
 
 
-# ── a plain bool with a default is a switch: what comes after it is passed by name (2026-11-29) ─
+# ── a plain bool with a default is a switch: what comes after it is passed by name ──────────────
 
 def test_a_positional_after_a_plain_switch_is_passed_by_name() -> None:
     def deploy(tag: str, dry_run: bool = False, replicas: int = 1) -> tuple[str, bool, int]:
@@ -572,7 +572,7 @@ def test_several_positionals_after_plain_switches() -> None:
     assert command(*bound.args, **bound.kwargs) == ("x", False, 2, True, "y")
 
 
-# ── a plain positional is typed by place or by name (2026-11-29) ──────────────────────────────
+# ── a plain positional is typed by place or by name ───────────────────────────────────────────
 
 def test_positionals_typed_by_name_are_given_by_place_when_they_can_be() -> None:
     def greet(name: str, times: int = 1) -> tuple[str, int]:

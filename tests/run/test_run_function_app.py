@@ -270,7 +270,7 @@ def test_a_list_given_is_not_sys_argv(monkeypatch: pytest.MonkeyPatch, capsys: p
         ],
     )
 def test_program_name(argv0: str, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    #* never the interpreter's full path (2026-11-29)
+    #* never the interpreter's full path
     monkeypatch.setattr(sys, "argv", [argv0])
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "executable", "/venv/bin/python")
@@ -498,7 +498,7 @@ def test_a_required_bool_positional_end_to_end(capsys: pytest.CaptureFixture[str
     assert cli(["v1"]) == EXIT_USAGE
 
 
-# ── a plain bool with a default is a switch, end to end (2026-11-29) ──────────────────────────
+# ── a plain bool with a default is a switch, end to end ───────────────────────────────────────
 
 def test_a_plain_switch_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     def main_app(x: str, switch: bool = False, times: int = 1) -> str:

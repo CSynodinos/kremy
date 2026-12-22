@@ -61,7 +61,7 @@ def test_flag_kind(annotation: object, kind: str) -> None:
     [
         ("", {}),
         ("Just a summary.", {}),
-        #* the other names of the section (2026-11-29): the help leaves out what is read here
+        #* the other names of the section: the help leaves out what is read here
         ("Run it.\n\nArguments:\n    tag: The tag.", {"tag": "The tag."}),
         ("Parameters:\n    n (int): How many.", {"n": "How many."}),
         ("Params:\n    n (int): How many.", {}),

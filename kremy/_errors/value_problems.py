@@ -4,8 +4,9 @@ required value missing, an item by its place, how a word typed by place came to 
 long choice closest to what was typed; a positional typed in brackets (`[a,b]`) whose word isn't, or has an empty
 item, or too few or too many.
 """
-from .error_displays import RunContext, WordedProblem
+from .error_displays import WordedProblem
 from .hidden_secrets import typed_value_with_secret_hidden
+from .run_context import RunContext
 from .usage_problems import command_name, missing_flags_words
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
@@ -22,7 +23,8 @@ from .._spec import (
     unwrapped,
     without_trailing_underscore,
     )
-from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, cut_choices, named_aliases, type_wording
+from .._drawing import CHOICES_SHOWN, cut_choices
+from .._help import bracketed_wording, choice_values, named_aliases, type_wording
 from .._scan import closest_values
 from dataclasses import replace
 from enum import EnumType
@@ -146,7 +148,7 @@ def _refusal_of(annotation: object, text: str | None) -> str | None:
     """
     if text is None:
         return None
-    found = _refusing_types(annotation)
+    found = _types_with_hook(annotation)
     if len(found) != 1:
         return None
     return found[0].__kremy_refusal__(text)
@@ -160,7 +162,7 @@ def _marks_of(annotation: object, text: str | None, offset: int) -> tuple[tuple[
     """
     if text is None:
         return ()
-    found = _refusing_types(annotation, "__kremy_marks__")
+    found = _types_with_hook(annotation, "__kremy_marks__")
     if len(found) != 1:
         return ()
     return tuple((start + offset, end + offset, style) for start, end, style in found[0].__kremy_marks__(text))
@@ -171,7 +173,7 @@ def _has_words(annotation: object) -> bool:
     return any(isinstance(item, Words) for item in metadata_in(annotation))
 
 
-def _refusing_types(annotation: object, hook: str = "__kremy_refusal__") -> list[Any]:
+def _types_with_hook(annotation: object, hook: str = "__kremy_refusal__") -> list[Any]:
     """The classes with a hook (`__kremy_refusal__`) in an annotation: through its wrappers, a union, a collection."""
     return [cls for cls in classes_in(annotation) if hasattr(cls, hook)]
 

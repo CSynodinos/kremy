@@ -2,15 +2,13 @@
 A fix line: the edits a problem's fix makes to the words typed, made at once for every problem of a line, read again
 to be shown only if it reads clean, and quoted for the shell (a placeholder, `<name>`, left as the help writes it).
 """
-from .error_displays import RunContext
+from .run_context import RunContext
 from .hidden_secrets import Placeholder, words_with_secrets_hidden
-from .._help import KEPT_SPACE
-from .._spec import AppSpec, CommandSpec, Entry, GroupSpec, Node, Positional, bracketed_parts, forms_of
+from .shell_quoting import shell_join
+from .._spec import AppSpec, CommandSpec, GroupSpec, Node, Positional, bracketed_parts, forms_of
 from .._values.bind import ValueProblems, bind_parameters, brackets_are_read
 from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass, replace
-import shlex
-import sys
 
 
 __all__ = [
@@ -127,8 +125,8 @@ def _index_of(context: RunContext, word: str, start: int = 0) -> int:
 
 
 def shell_line(context: RunContext, words: list[str]) -> str:
-    """The program, then the words quoted for the shell (`_shell_join`)."""
-    joined = _shell_join(words)
+    """The program, then the words quoted for the shell (`shell_join`)."""
+    joined = shell_join(words)
     return f"{context.program} {joined}".rstrip() if joined else context.program
 
 
@@ -159,20 +157,7 @@ def positional_in_place(
     if not equals:
         value = argv[index + 1] if takes_next else ""
     rest: list[str] = [*argv[:index], *argv[index + (2 if takes_next else 1):]]
-    #* The words typed by place, found as the scanner finds them: what isn't a flag or a flag's value.
-    table: dict[str, Entry] = flag_table(spec)
-    placed: list[int] = []
-    position, after_dashes = 0, False
-    while position < len(rest):
-        typed = rest[position]
-        if after_dashes or not looks_like_flag(typed):
-            after_dashes = after_dashes or typed == "--"
-            if typed != "--":
-                placed.append(position)
-            position += 1
-            continue
-        entry = table.get(split_flag_word(typed)[0])
-        position += 2 if entry is not None and not is_switch(entry) and "=" not in typed else 1
+    placed = _places_typed_by_place(spec, rest)
     typed_forms = {split_flag_word(typed)[0] for typed in rest if typed.startswith("-")}
     named = {p.name for p in spec.positionals if any(form in typed_forms for form in forms_of(p))}
     before = spec.positionals[:spec.positionals.index(positional)]
@@ -186,10 +171,10 @@ def positional_in_place(
 def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
     """
     The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
-    without brackets or with an empty item: each one's word written in brackets,
-    its empty items left out (`a,b` as `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as
-    typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
-    and every value typed is then read without a problem: a `write:` line is never one that would fail again.
+    without brackets or with an empty item: each one's word written in brackets, its empty items left out (`a,b` as
+    `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as typed, both quoted for the
+    shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean and every value typed is
+    then read without a problem: a `write:` line is never one that would fail again.
     Empty when a word can't be found where it was typed, or the line would fail.
 
     Args:
@@ -205,7 +190,7 @@ def values_fix(context: RunContext, spec: CommandSpec, names: list[str], missing
     if scanned is None:
         return "", ""
     words = list(context.argv)
-    placed = _placed_words(context, spec)
+    placed = _places_typed_by_place(spec, words)[len(spec.path):]      # past the command's own words
     named, by_place = dict(scanned.positionals_by_name), dict(scanned.positionals_by_place)
     for name in names:
         found = _value_word(context, spec, name, placed)
@@ -244,27 +229,20 @@ def split_list_is_read(node: Node, problem: UsageProblem) -> bool:
     return brackets_are_read(node, problem.value, text)
 
 
-def _placed_words(context: RunContext, spec: CommandSpec) -> list[int]:
-    """
-    Where the words typed by place are in argv, found as the scanner finds them (what isn't a flag or a flag's value,
-    and what follows `--`), past the command's own words (its path).
-    """
-    table: dict[str, Entry] = flag_table(spec)
+def _places_typed_by_place(spec: CommandSpec, words: list[str]) -> list[int]:
+    """Where the words typed by place are: what is no flag nor a flag's value, and what follows `--`."""
+    table = flag_table(spec)
     placed: list[int] = []
-    position, after_dashes = 0, False
-    while position < len(context.argv):
-        typed = context.argv[position]
-        if typed == "--" and not after_dashes:
-            after_dashes = True
-            position += 1
-            continue
-        if after_dashes or not looks_like_flag(typed):
-            placed.append(position)
-            position += 1
-            continue
-        entry = table.get(split_flag_word(typed)[0])
-        position += 2 if entry is not None and not is_switch(entry) and "=" not in typed else 1
-    return placed[len(spec.path):]
+    end = words.index("--") if "--" in words else len(words)
+    position = 0
+    while position < end:
+        word = words[position]
+        position += 1
+        if not looks_like_flag(word):
+            placed.append(position - 1)
+        elif (entry := table.get(split_flag_word(word)[0])) is not None and not is_switch(entry) and "=" not in word:
+            position += 1                               # its value is the next word
+    return [*placed, *range(end + 1, len(words))]
 
 
 def _value_word(context: RunContext, spec: CommandSpec, name: str, placed: list[int]) -> tuple[int, str, str] | None:
@@ -292,56 +270,3 @@ def _value_word(context: RunContext, spec: CommandSpec, name: str, placed: list[
     at = placed[slots.index(name)]
     text = scanned.positionals_by_place[name]
     return (at, "", text) if context.argv[at] == text else None
-
-
-def _shell_join(words: list[str]) -> str:
-    """
-    Words as one command line a shell reads back as the same words: `shlex.join` on POSIX, `subprocess.list2cmdline`
-    on Windows. A placeholder (`<name>`) stays as the help writes it: it is replaced by hand, never run as it is.
-    """
-    return " ".join(word if isinstance(word, Placeholder) else _quoted(word) for word in words)
-
-
-def _quoted(word: str) -> str:
-    """
-    A word quoted for the platform's shell: `_posix_quote`, or on Windows as `subprocess.list2cmdline` quotes it; there
-    a word with a control character, which no Windows shell can type, is shown escaped as a placeholder (`<a\\nb>`):
-    the line stays one line, the word replaced by hand.
-    """
-    if sys.platform != "win32":
-        return _posix_quote(word)
-    import subprocess
-
-    if any(_is_control(char) for char in word):
-        return f"<{_posix_quote(word)[2:-1]}>"
-    return subprocess.list2cmdline([word])
-
-
-def _posix_quote(word: str) -> str:
-    """
-    A word quoted for a POSIX shell: `shlex.quote`, or, when it holds a control character or a line separator (a
-    newline, an escape, NEL, U+2028), as bash and zsh write one, `$'...'` with each such character escaped: the fix line
-    stays one line, and never sends the terminal a code of its own.
-    """
-    if not any(_is_control(char) for char in word):
-        return shlex.quote(word)
-    named = {"\n": "\\n", "\t": "\\t", "\r": "\\r", "\\": "\\\\", "'": "\\'"}
-
-    def escaped(char: str) -> str:
-        if char in named:
-            return named[char]
-        if not _is_control(char):
-            return char
-        return f"\\x{ord(char):02x}" if ord(char) < 0x80 else f"\\u{ord(char):04x}"
-
-    return "$'" + "".join(escaped(char) for char in word) + "'"
-
-
-def _is_control(char: str) -> bool:
-    """
-    Whether a character is written escaped: a control character or a line or paragraph separator (`unicodedata`'s Cc,
-    Zl, Zp), or the one kremy marks a space it keeps from wrapping with, which would be drawn as a space.
-    """
-    import unicodedata
-
-    return unicodedata.category(char) in ("Cc", "Zl", "Zp") or char == KEPT_SPACE

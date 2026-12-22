@@ -2,7 +2,7 @@
 A usage problem worded: its sentence by its kind (`--lod is not a flag of greet.py`), and its fix as a whole command
 line (`fixes`).
 """
-from .error_displays import RunContext, WordedProblem
+from .error_displays import WordedProblem
 from .fixes import (
     Edit,
     Fix,
@@ -22,6 +22,7 @@ from .hidden_secrets import (
     problem_word_with_secret_hidden,
     words_with_secrets_hidden,
     )
+from .run_context import RunContext
 from .._spec import (
     REQUIRED,
     AppSpec,
@@ -32,6 +33,7 @@ from .._spec import (
     displayed_only,
     flag_form,
     forms_of,
+    is_secret,
     joined_with_and,
     without_trailing_underscore,
     )
@@ -286,8 +288,6 @@ def command_name(context: RunContext, node: Node | None = None, *, path: tuple[s
 
 def _holds_secrets(node: Node, form: str) -> bool:
     """Whether the flag typed as `form` holds secrets (`dict[str, SecretStr]`)."""
-    from .._values.bind import is_secret
-
     entry = flag_table(node).get(form)
     return entry is not None and is_secret(entry.annotation)
 
@@ -300,8 +300,6 @@ def _are_switches(letters: str, node: Node) -> bool:
 
 def _is_secret_positional(spec: CommandSpec, name: str) -> bool:
     """Whether the positional named `name` holds a secret (`list[SecretStr]`)."""
-    from .._values.bind import is_secret
-
     return any(positional.name == name and is_secret(positional.annotation) for positional in spec.positionals)
 
 

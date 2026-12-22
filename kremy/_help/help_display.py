@@ -1,32 +1,32 @@
 """
-The help as it is shown (`HelpDisplay`, its rows and sections, every part already worded) and how a display is
-drawn: a console into a buffer, a line of what can be typed styled, the usage line, an example's prompts. rich is
-imported only when something is drawn.
+The help as it is shown (`HelpDisplay`, its rows and sections, every part already worded), and how it is laid out: its
+tables, an example's prompts. rich is imported only when it is drawn.
 """
-from .type_wording import fit_choices, fit_words
-from typing import TYPE_CHECKING, Any, Final
+from .._drawing import (
+    KEPT_SPACE,
+    STYLE_HEADING,
+    drawing_console,
+    drawn_text,
+    fit_choices,
+    fitted_usage,
+    style_line,
+    usage_grid,
+    )
+from typing import TYPE_CHECKING, Final
 from dataclasses import dataclass, field
 import re
 import sys
 
 if TYPE_CHECKING:
-    from io import StringIO
     from rich.console import Console, RenderableType
     from rich.table import Table
     from rich.text import Text                          # for the annotations only: rich is imported when drawing
 
 
 __all__ = [
-    "drawing_console",
-    "drawn_text",
-    "fitted_usage",
     "HelpDisplay",
     "HelpRow",
     "HelpSection",
-    "KEPT_SPACE",
-    "ONION",
-    "style_line",
-    "usage_grid",
     ]
 
 
@@ -151,7 +151,7 @@ class HelpDisplay:
                     entries,
                     commands = commands,
                     coloured = console.color_system is not None,
-                    width = console.width - (_IN_A_BOX if terminal else _UNDER_A_HEADING),
+                    width = console.width - (_BOX_WIDTH if terminal else _HEADING_INDENT),
                     )
                 console.print(_framed(heading, table, terminal = terminal))
         for section in self.sections:
@@ -186,7 +186,7 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool,
 
     abouts = [_about(row, coloured = coloured, width = width) for row in entries]
     names = max(cell_len(row.name) for row in entries)
-    docs = min(_DOC_ROOM, max(cell_len(about.plain) for about in abouts))
+    docs = min(_DOC_WIDTH_KEPT, max(cell_len(about.plain) for about in abouts))
     room = width - names - 2 * _PADDING - docs
     wordings = [fit_choices(row.wording, room) for row in entries]
     #* A cut choice wider than its room (the fewest values, on a narrow terminal) wraps in it, a line ending after a
@@ -199,7 +199,7 @@ def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool,
         wordings = [fitted.replace(" | ", f"{KEPT_SPACE}| ") for fitted in wordings]
         taken = max(room, *(cell_len(word) for fitted in wordings for word in fitted.split()))
     left = width - names - taken - 2 * _PADDING
-    if left < min(_DOC_LEAST, max(cell_len(about.plain) for about in abouts)):
+    if left < min(_DOC_WIDTH_LEAST, max(cell_len(about.plain) for about in abouts)):
         return _stacked_rows(entries, abouts, commands = commands, width = width)
     #* A default is kept on one line with its `(default:` where it fits; a word wider than the column is folded.
     abouts = [_about(row, coloured = coloured, width = left) for row in entries]
@@ -227,7 +227,7 @@ def _stacked_rows(entries: "tuple[HelpRow, ...]", abouts: "list[Text]", *, comma
     from rich.table import Table
     from rich.text import Text
 
-    indent = _UNDER_A_ROW if width > 2 * _UNDER_A_ROW else 0
+    indent = _ROW_INDENT if width > 2 * _ROW_INDENT else 0
     table = Table.grid()
     table.add_column(ratio = 1, overflow = "fold")
     for row, about in zip(entries, abouts, strict = True):
@@ -289,12 +289,12 @@ def _about(row: HelpRow, *, coloured: bool, width: int) -> "Text":
 #* The columns between a table's columns; what a box takes of the width (its sides and padding), and the indent under
 #* a plain heading; the room a long choice leaves for the docs beside it (less when every doc is shorter).
 _PADDING: Final = 2
-_IN_A_BOX: Final = 4
-_UNDER_A_HEADING: Final = 2
-_DOC_ROOM: Final = 24
+_BOX_WIDTH: Final = 4
+_HEADING_INDENT: Final = 2
+_DOC_WIDTH_KEPT: Final = 24
 #* The fewest columns the docs are laid out in beside their rows; with less left they go under them, this far in.
-_DOC_LEAST: Final = 14
-_UNDER_A_ROW: Final = 4
+_DOC_WIDTH_LEAST: Final = 14
+_ROW_INDENT: Final = 4
 
 
 def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":
@@ -311,13 +311,13 @@ def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType"
     if terminal:
         return Panel(
             renderable = table,
-            title = Text(heading, style = _STYLE_HEADING),
+            title = Text(heading, style = STYLE_HEADING),
             title_align = "left",
             box = ROUNDED,
             border_style = _STYLE_BORDER,
             padding = (0, 1),
             )
-    return Group(Text(heading, style = _STYLE_HEADING), Padding(table, (0, 0, 0, 2)))
+    return Group(Text(heading, style = STYLE_HEADING), Padding(table, (0, 0, 0, 2)))
 
 
 def _print_section(console: "Console", section: HelpSection) -> None:
@@ -335,119 +335,6 @@ def _print_section(console: "Console", section: HelpSection) -> None:
         console.print(Padding(Text(section.text), (0, 0, 0, len(indent))))
 
 
-def drawing_console(width: int | None, colour: bool | None, *, stderr: bool) -> "tuple[Console, bool, StringIO]":
-    """
-    A rich console drawing into a buffer, as the stream a display is written to would show it: its colour (rich's
-    reading: a terminal or not, `NO_COLOR`, `FORCE_COLOR`) and its width (the terminal's when it is one, else
-    `COLUMNS` if set, else 80, so a log is the same whatever window it was started from).
-
-    Args:
-        width (int | None): The width; `None` for the stream's.
-        colour (bool | None): `None` for the stream's; `False` plain; `True` forced.
-        stderr (bool): The display is written to stderr, not stdout.
-
-    Returns:
-        tuple[Console, bool, StringIO]: The console, whether it draws for a terminal (the boxes go with it), and the
-            buffer it writes into (`drawn_text` reads it).
-    """
-    from io import StringIO
-    import os
-    from rich.console import Console
-
-    #* legacy_windows off, as the console drawn on: rich takes a column off a legacy Windows console's width, which
-    #* would make every box one column narrower than COLUMNS says.
-    probe = Console(stderr = stderr, legacy_windows = False) if width is None or colour is None else None
-    system: Any                                         # rich's names: "standard", "truecolor", ... or None
-    if colour is None and probe is not None:
-        terminal, system, no_colour = probe.is_terminal, probe.color_system, probe.no_color
-    else:
-        terminal, system, no_colour = bool(colour), "standard" if colour else None, not colour
-    if width is None and probe is not None:
-        columns = os.environ.get("COLUMNS", "")
-        width = probe.width if probe.is_terminal else int(columns) if columns.isdigit() and int(columns) > 0 else 80
-    buffer = StringIO()
-    console = Console(
-        file = buffer,
-        width = width if width is not None else 80,
-        force_terminal = terminal,
-        color_system = system,
-        no_color = no_colour,
-        highlight = False,
-        markup = False,
-        emoji = False,
-        soft_wrap = False,
-        legacy_windows = False,
-        )
-    return console, terminal, buffer
-
-
-def style_line(text: str) -> "Text":
-    """
-    A line of what can be typed, styled: a flag (typed as shown) in one style, a value to put in its place (`<...>`)
-    in another. A `<...>` is never split by a wrap.
-
-    Args:
-        text (str): A usage line, a row's name, a fix line.
-    """
-    from rich.text import Text
-
-    result = Text(re.sub(r"<[^>]*>", lambda match: match.group().replace(" ", KEPT_SPACE), text))
-    result.highlight_regex(r"<[^>]*>", _STYLE_VALUE)
-    result.highlight_regex(r"(?<![\w<-])--?[A-Za-z][\w-]*", _STYLE_TYPED)
-    return result
-
-
-def fitted_usage(usage: str, usage_short: str, *, width: int, terminal: bool) -> str:
-    """
-    The usage line drawn at a width: every flag on it while it fits on one line, else the optional ones as `[flags]`;
-    a long choice in it cut to fit the line beside `usage:` (`fit_words`).
-
-    Args:
-        usage (str): The line with every flag.
-        usage_short (str): The line with `[flags]`.
-        width (int): The console's width.
-        terminal (bool): Drawn for a terminal, where the onion is before `usage:` (`usage_grid`).
-    """
-    from rich.cells import cell_len
-
-    room = width - cell_len(f"{ONION if terminal else ''}usage: ")
-    whole = fit_words(usage, room)
-    return whole if cell_len(whole) <= room else fit_words(usage_short, room)
-
-
-def usage_grid(usage: str, *, terminal: bool) -> "Table":
-    """
-    `usage:` and the line, in two columns: a line too long for the width wraps under itself, not under `usage:`. On a
-    terminal, kremy's onion before it; never in a log or a pipe, where an emoji may be drawn as `?`.
-    """
-    from rich.table import Table
-    from rich.text import Text
-    line = Table.grid(padding = (0, 1))
-    line.add_column(no_wrap = True)
-    #* A word wider than the line (a cut choice's fewest values, on a narrow terminal) is folded, never cropped.
-    line.add_column(ratio = 1, overflow = "fold")
-    heading = Text.assemble(ONION if terminal else "", ("usage:", _STYLE_HEADING))
-    line.add_row(heading, style_line(usage))
-    return line
-
-
-ONION: Final = "\N{ONION} "     # Emoji for kremy's mark (an onion)
-
-
-def drawn_text(buffer: "StringIO") -> str:
-    """
-    What a display drew, as text to print: no line ends in spaces (a table pads its cells), the kept spaces are
-    spaces again, a newline at the end of each line.
-    """
-    return "".join(line.rstrip(" ").replace(KEPT_SPACE, " ") + "\n" for line in buffer.getvalue().splitlines())
-
-
-#* A space rich never wraps at, made a space again once a display is drawn: one cell, not whitespace (rich wraps at a
-#* no-break space too), from Unicode's private use, never in a display's own text.
-KEPT_SPACE: Final = ""
-_STYLE_HEADING: Final = "bold magenta"
-_STYLE_TYPED: Final = "bold cyan"
-_STYLE_VALUE: Final = "green"
 _STYLE_WORDING: Final = "yellow"
 _STYLE_NOTE: Final = "dim"
 _STYLE_BORDER: Final = "bold"

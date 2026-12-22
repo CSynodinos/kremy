@@ -24,12 +24,12 @@ if TYPE_CHECKING:
         ErrorDisplay,
         FailDisplay,
         RefusalDisplay,
-        RunContext,
         TracebackDisplay,
         WordedProblem,
         changed_words,
         )
     from .hidden_secrets import Placeholder
+    from .run_context import RunContext
     from .usage_problems import usage_problem_line
     from .value_problems import value_problem_line
 
@@ -59,7 +59,7 @@ _MODULE_OF = {
     "FailDisplay": "error_displays",
     "Placeholder": "hidden_secrets",
     "RefusalDisplay": "error_displays",
-    "RunContext": "error_displays",
+    "RunContext": "run_context",
     "TracebackDisplay": "error_displays",
     "WordedProblem": "error_displays",
     "changed_words": "error_displays",

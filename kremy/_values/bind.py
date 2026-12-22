@@ -42,7 +42,6 @@ __all__ = [
     "brackets_are_read",
     "check_command_defaults",
     "check_layer_defaults",
-    "is_secret",
     ]
 
 

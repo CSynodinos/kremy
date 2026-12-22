@@ -429,7 +429,7 @@ class Main:
     def _secret_flags(self) -> dict[str, Entry]:
         """What the app takes a secret by, at any layer, by form: what an error hides wherever it is typed."""
         from .._scan import flag_table
-        from .._values.bind import is_secret
+        from .._spec import is_secret
 
         commands = every_command(self._root.children) if isinstance(self._root, AppSpec) else [self._root]
         return {

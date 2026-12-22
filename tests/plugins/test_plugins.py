@@ -10,7 +10,8 @@ import sys
 import pytest
 
 from kremy import BaseApp, CommandGroup, KremyDefinitionError, Main, flag
-from kremy._help.help_display import _STYLE_GROUP, drawing_console
+from kremy._drawing import drawing_console
+from kremy._help.help_display import _STYLE_GROUP
 from kremy.plugins import PluginCommand, PluginGroup
 from kremy.testing import Runner
 from kremy._app import Plugin, build_app_spec

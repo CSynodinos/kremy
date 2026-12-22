@@ -602,7 +602,7 @@ def _output_has_lost_its_reader() -> bool:
         try:
             if stream is not None:                      # pyright: ignore[reportUnnecessaryComparison]
                 stream.flush()
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):   # AttributeError: a stream of the app's own that only writes
             from .streams import flush_standard_streams     # only when a flush failed
             return flush_standard_streams()
     return False

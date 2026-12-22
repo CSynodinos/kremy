@@ -152,3 +152,30 @@ def test_in_the_runner_a_broken_pipe_is_the_app_s_own() -> None:
     result = Runner(Main(send)).invoke("")
     assert result.exit_code == 1
     assert result.stderr.endswith("BrokenPipeError: [Errno 32] Broken pipe\n")
+
+
+class _OnlyWrites:
+    """A stream of the developer's own: `write` is all `print` asks of one."""
+
+    def __init__(self) -> None:
+        self.text = ""
+
+    def write(self, text: str) -> int:
+        self.text += text
+        return len(text)
+
+
+def test_a_stream_that_only_writes_is_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+    def greet(name: str) -> str:
+        return f"hello {name}"
+
+    out, err = _OnlyWrites(), _OnlyWrites()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    cli = Main(greet)
+    assert cli(["Ana"]) == 0
+    assert cli([]) == 2
+    assert out.text == "hello Ana\n"
+    assert err.text == (
+        "error: app needs <name>\nwrite: app <name>\nusage: app <name: text>\nsee: app --help\n"
+        )

@@ -41,7 +41,7 @@ def flush_standard_streams() -> bool:
             if _is_broken_pipe(error):
                 _send_nowhere(stream)
                 gone = True
-        except ValueError:                              # closed by the app
+        except (ValueError, AttributeError):            # closed by the app; or one of its own that only writes
             pass
     return gone
 
@@ -52,7 +52,8 @@ def write_to_stderr(text: str) -> None:
         return
     try:
         sys.stderr.write(text)
-        sys.stderr.flush()
+        if hasattr(sys.stderr, "flush"):                # one of the app's own may only write, as `print` allows
+            sys.stderr.flush()
     except OSError as error:
         if not _is_broken_pipe(error):
             raise
@@ -79,7 +80,7 @@ def _has_no_reader(stream: TextIO) -> bool:
         stream.flush()
     except OSError as error:
         return _is_broken_pipe(error)
-    except ValueError:                                  # closed by the app
+    except (ValueError, AttributeError):                # closed by the app; or one of its own that only writes
         return False
     return _pipe_is_broken(stream)
 
@@ -88,7 +89,7 @@ def _pipe_is_broken(stream: TextIO) -> bool:
     """Whether the system says the stream's pipe has no reader."""
     try:
         return bool(_broken_descriptors([stream.fileno()]))
-    except (OSError, ValueError):                       # a stream in memory
+    except (OSError, ValueError, AttributeError):       # a stream in memory, or one of the app's own
         return False
 
 
@@ -131,7 +132,7 @@ def _send_nowhere(stream: TextIO) -> None:
     """Point the stream's descriptor at the null device, and empty its buffer there."""
     try:
         descriptor = stream.fileno()
-    except (OSError, ValueError):                       # a stream in memory
+    except (OSError, ValueError, AttributeError):       # a stream in memory, or one of the app's own
         return
     nowhere = os.open(os.devnull, os.O_WRONLY)
     try:

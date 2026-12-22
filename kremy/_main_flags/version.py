@@ -231,5 +231,5 @@ def refuse_version_value(argv: list[str], spec: CommandSpec | AppSpec) -> None:
     end = argv.index("--") if "--" in argv else len(argv)
     for word in argv[:end]:
         if word.startswith(f"{VERSION}="):
-            raise UsageProblem("help_value", word, spec, fix = VERSION)
+            raise UsageProblem("help_value", word, spec, fix = (VERSION,))
     return

@@ -60,11 +60,11 @@ def display_for(e: BaseException, context: RunContext) -> AnyErrorDisplay:
 @display_for.register
 def _(e: UsageProblem, context: RunContext) -> AnyErrorDisplay:
     """
-    The usage problems of a line (the first, and those it carries in `also`), a line each, in the order typed. One
+    The usage problems of a line (the first, and its `later_problems`), a line each, in the order typed. One
     problem has its own fix; several share one `write:` line, under the last, every fix made at once, and shown only
     if it reads clean: a `write:` line is never one that would fail again.
     """
-    problems = (e, *e.also)
+    problems = (e, *e.later_problems)
     if len(problems) == 1:
         lines: tuple[WordedProblem, ...] = (usage_problem_line(e, context),)
     else:

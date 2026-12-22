@@ -11,7 +11,7 @@ import pytest
 from kremy import BaseApp, CommandGroup, Main, flag, hide
 from kremy._errors import RunContext, WordedProblem, usage_problem_line
 from kremy._scan import UsageProblem, scan_app, scan_commandspec
-from kremy._scan.unknown_flag import switches_then_value
+from kremy._scan.unknown_flag import read_bundle_with_value
 from kremy._app import build_app_spec
 from kremy._spec import AppSpec, CommandSpec, Entry, Flag, GroupSpec, build_function_spec
 from kremy.testing import Runner
@@ -71,7 +71,7 @@ def test_a_class_app_reads_them_wherever_its_flags_are(argv: str, printed: str) 
     assert outcome(class_app, argv) == (0, printed, "")
 
 
-def _first_lines(runner: Runner, argv: str, count: int = 2) -> list[str]:
+def _first_lines(runner: Runner, argv: str | list[str], count: int = 2) -> list[str]:
     result = runner.invoke(argv)
     assert (result.exit_code, result.stdout) == (2, "")
     return result.stderr.splitlines()[:count]
@@ -107,6 +107,21 @@ def test_a_value_in_the_bundle_is_written_apart_and_kept(argv: str, written: str
         f"write: app {written}\n"
         f"{_FUNCTION_TAIL}"
         )
+
+
+def test_a_value_starting_with_a_dash_in_the_bundle_keeps_its_spaces() -> None:
+    def note(*, quiet: Annotated[bool, flag(short = "q")] = False, text: Annotated[str, flag(short = "t")] = "") -> str:
+        return repr(text)
+
+    runner = Runner(Main(note), program = "app")
+    assert _first_lines(runner, ["-qt-5 degrees"]) == [
+        "error: -qt-5 degrees: -t takes a value, so it is a word of its own",
+        "write: app -q -t '-5 degrees'",
+        ]
+    assert _first_lines(runner, ["-qt-x y"]) == [
+        "error: -qt-x y: -t takes a value, so it is a word of its own",
+        "write: app -q '-t=-x y'",
+        ]
 
 
 def test_a_value_in_the_bundle_leaves_the_next_word_to_be_read() -> None:
@@ -198,14 +213,15 @@ def test_a_hidden_group_s_flag_before_another_command_never_names_its_group(argv
 def test_a_bundle_starting_with_a_value_flag_is_left_to_the_glued_value_rule() -> None:
     #* -nq is -n with the value q: never split as a bundle of switches.
     table: dict[str, Entry] = {"-n": number_flag, "-q": quiet_flag}
-    assert switches_then_value("-nq", "-nq", table) is None
-    assert switches_then_value("-qn5", "-qn5", table) == ("-q -n 5", None)
+    assert read_bundle_with_value("-nq", table) is None
+    bundle = read_bundle_with_value("-qn5", table)
+    assert bundle is not None and (bundle.fix, bundle.meant) == (("-q", "-n", "5"), None)
 
 
 def test_a_problem_made_by_hand_finds_its_word_in_the_line() -> None:
     #* With no place of its own, its word is looked for in the line: the value it needs is a placeholder.
     spec = build_function_spec(tool)
-    problem = UsageProblem("unknown_flag", "--numbr", spec, fix = "--number")
+    problem = UsageProblem("unknown_flag", "--numbr", spec, fix = ("--number",))
     line = usage_problem_line(problem, RunContext(argv = ("--numbr",), program = "app", target = tool))
     assert (line.text, line.fix) == ("--numbr is not a flag of app", "app --number <int>")
 

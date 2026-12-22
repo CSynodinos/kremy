@@ -13,12 +13,11 @@ from .._scan.words import (
     HELP_ALL,
     MOST_COUNTED,
     VERSION,
-    find_glued_int_flag,
     flag_table,
-    is_switch,
     looks_like_flag,
+    open_positionals,
+    read_flag_word,
     split_flag_word,
-    switch_bundle,
     )
 from .._spec import (
     AppSpec,
@@ -142,20 +141,14 @@ def _read_flag(line: _LineRead, word: str) -> bool:
         #* The help, or kremy's version (never a flag the app has of that name): valid anywhere before `--`, no value.
         _count(line, "--help" if form in HELP and form != HELP_ALL else form)
         return value is None
-    entry = table.get(form)
-    if entry is not None:
+    read = read_flag_word(word, table)
+    if read is None:
+        return False
+    for entry in read.entries:
         _count(line, entry.form)
-        if value is None and not is_switch(entry):
-            line.waiting = entry
-        return True
-    if value is None and (bundle := switch_bundle(form, table)) is not None:
-        for _, switch in bundle:
-            _count(line, switch.form)
-        return True
-    if (glued := find_glued_int_flag(word, table)) is not None:
-        _count(line, glued[0].form)
-        return True
-    return False
+    if read.takes_next_word:
+        line.waiting = read.entries[0]
+    return True
 
 
 def _count(line: _LineRead, form: str) -> None:
@@ -188,13 +181,9 @@ def _offered(entry: Entry, line: _LineRead, *, value: bool = False) -> bool:
 
 
 def _open_slots(line: _LineRead) -> list[Positional]:
-    """The positionals words typed by place fill, in order: every one but `*args` and those typed by name."""
-    if not isinstance(line.node, CommandSpec):
-        return []
-    return [
-        positional for positional in line.node.positionals
-        if not positional.variadic and not (positional.form and positional.form in line.typed)
-        ]
+    """The positionals words typed by place fill, in order (`open_positionals`)."""
+    typed_by_name = {positional.name for positional in line.node.positionals if positional.form in line.typed}
+    return open_positionals(line.node, typed_by_name)
 
 
 def _placed(line: _LineRead) -> list[Positional]:

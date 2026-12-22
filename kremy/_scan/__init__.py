@@ -5,8 +5,8 @@ A pure function of the spec and argv: no printing, no exit, no enforced, no envi
 problem wherever it knows how many words the problem took, so every problem of a line is reported at once; it stops
 where reading on would be guesswork (a flag it can't place, a word that names no command).
 
-`scan_commandspec` reads a command's words (`command`), `scan_app` a class app's whole line (`app`, a flag before
-the command in `early_flags`); what one word is, `words`; what a word that names no flag meant, `unknown_flag`; where a
+`scan_commandspec` reads a function app's line (`command`), `scan_app` a class app's (`app`, a flag before the command
+in `early_flags`), each with a `LineReader`; what one word is, `words`; what a word that names no flag meant, `unknown_flag`; where a
 name lives in the app, `tree`; what they return, `problems`.
 """
 from .problems import FlagText, ProblemKind, ScannedCommand, UsageProblem

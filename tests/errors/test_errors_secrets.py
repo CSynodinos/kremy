@@ -400,16 +400,30 @@ def plain_key(key: SecretStr, *, times: int = 1) -> None:
 def test_a_secret_positional_s_name_misspelled_hides_its_word_typed_by_place() -> None:
     #* `--ky` is read as `--key` with no value: the word typed in its place is still the secret, and never shown.
     assert _stderr(plain_key, ["hunter2", "--ky"]) == (
-        'error: app takes at most 1 argument (<key>): "<secret>" is one too many\n'
         "error: --ky is not a flag of app\n"
         "usage: app <key: secret> [--times <int>]\n"
         "see: app --help\n"
         )
     #* With a value: which of the two was meant as the secret is the user's to say; both are hidden.
     assert _stderr(plain_key, ["hunter2", "--ky", "other"]) == (
-        'error: app takes at most 1 argument (<key>): "<secret>" is one too many\n'
         "error: --ky is not a flag of app\n"
         "usage: app <key: secret> [--times <int>]\n"
+        "see: app --help\n"
+        )
+
+
+def test_a_secret_with_a_space_in_a_bundle_before_the_command_is_hidden_whole() -> None:
+    class Greeter(BaseApp):
+        loud: bool = flag(default = False, short = "l")
+        key: SecretStr = flag(default = SecretStr("unset"), short = "y")
+
+        def greet(self, name: str = "Ana") -> None: ...
+
+    assert _stderr(Greeter, ["-ly-my s3cret"]) == (
+        "error: -ly<secret> must come after the command\n"
+        "error: app needs a command: greet\n"
+        "write: app <greet> -l -y=<secret>\n"
+        "usage: app <command> [--loud] [--key <secret>]\n"
         "see: app --help\n"
         )
 
@@ -464,6 +478,10 @@ _TOO_MANY = "app takes at most 2 arguments (<user>, <password>)"
     (login, ["--password", "correct", "-s3cret"], "error: <secret> is not a flag of app\n"),
     #* ... or what starts with a flag's letter, no fix line writing it.
     (put, ["bob", "-ns3cret"], "error: -n<secret>: a flag's value is a word of its own\nerror: app needs <key>\n"),
+    (put, ["bob", "-n-5=s3cret"], "error: -n<secret>: a flag's value is a word of its own\nerror: app needs <key>\n"),
+    #* A dash first and a space in it, glued to a bundle's last letter: hidden whole.
+    (user_short, ["ana", "-qp-my s3cret"],
+     "error: -qp<secret>: -p takes a value, so it is a word of its own\nwrite: app ana -q -p=<secret>\n"),
     #* The rest of a word that starts with what takes a secret.
     (login, ["--password:s3cret"], "error: --password:<secret> is not a flag of app\nwrite: app --password <secret>\n"),
     (login, ["--passwords3cret"], "error: --password<secret> is not a flag of app\nwrite: app --password <secret>\n"),

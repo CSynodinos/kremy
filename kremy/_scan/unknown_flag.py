@@ -1,57 +1,83 @@
 """
 What the user meant by a flag word that names no flag: the wrong number of dashes, a value glued or bundled, a
-negated switch, a positional typed by place only, or a name that isn't there (the closest offered), and whether
-reading on past it would be a guess.
+negated switch, a positional typed by place only, or a name that isn't there (the closest offered), and how many words
+it takes, when that can be known.
 """
-from .problems import UsageProblem
-from .words import AppEntries, is_switch, looks_like_flag
+from .problems import ProblemKind
+from .words import FlagTable, is_switch, looks_like_flag, next_is_value, split_flag_word
 from .._spec import Entry, Node, displayed_only, flag_form
-from collections.abc import Iterable
-from typing import Final, NamedTuple
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Final, NamedTuple
+
+if TYPE_CHECKING:
+    from .tree import AppEntries
 
 
 __all__ = [
     "closest_name",
     "closest_values",
-    "WHOLE_IN_ITS_WORD",
-    "is_whole_in_its_word",
-    "switches_then_value",
-    "unknown_flag_problem",
-    "next_word_is_ambiguous",
+    "FlagMistake",
+    "read_bundle_with_value",
+    "read_unknown_flag",
+    "words_to_read_past",
     ]
 
 
-def next_word_is_ambiguous(
-    problem: UsageProblem,
-    meant: Entry,
-    form: str,
-    value: str | None,
-    words: list[str],
-    index: int,
-    app_entries: AppEntries | None,
-    ) -> bool:
+class FlagMistake(NamedTuple):
     """
-    Whether reading past a misspelled flag would be a guess: its closest flag is a switch, but a word that isn't a
-    flag follows it (`--lod yes`), which may well be the value meant. A flag that is another branch's by its exact
-    name, one typed with the wrong dashes, or one with a value after `=` is known; but not one that is a switch in one
-    command and takes a value in another.
+    What is wrong with a flag word, and what it is read past as.
 
     Args:
-        problem (UsageProblem): The word's problem.
-        meant (Entry): What the scanner would read it as.
-        form (str): The word's name in flag form.
-        value (str | None): What followed `=`, if anything.
-        words (list[str]): The words read.
-        index (int): The place after the word.
+        kind (ProblemKind): Which rule it broke.
+        fix (tuple[str, ...]): The words to write instead, if any.
+        meant (Entry | None): The flag, or the positional, it is read as; `None` when it is nobody's, or its value (if
+            any) is in the word.
+        typed_value (str): The value glued to it (`5` of `-n5`), if any.
+    """
+    kind: ProblemKind
+    fix: tuple[str, ...] = ()
+    meant: Entry | None = None
+    typed_value: str = ""
+
+
+def words_to_read_past(
+    mistake: FlagMistake,
+    words: Sequence[str],
+    index: int,
+    app_entries: "AppEntries | None",
+    ) -> int | None:
+    """
+    How many words a flag word that names no flag takes, or `None` when that would be a guess: a flag that is nobody's,
+    or one whose closest is a switch, but a word that isn't a flag follows it (`--lod yes`), which may well be the value
+    meant. A flag that is another branch's by its exact name, one typed with the wrong dashes, or one with a value after
+    `=` is known; but not one that is a switch in one command and takes a value in another.
+
+    Args:
+        mistake (FlagMistake): What is wrong with the word (`read_unknown_flag`).
+        words (Sequence[str]): The line.
+        index (int): Where the word is.
         app_entries (AppEntries | None): Every flag of a class app.
     """
-    if problem.kind != "unknown_flag" or value is not None:
-        return False
-    if app_entries is not None and form in app_entries.valued:
-        unsure = is_switch(app_entries.valued[form]) != is_switch(app_entries.switches[form])
-    else:
-        unsure = is_switch(meant)
-    return unsure and index < len(words) and not looks_like_flag(words[index]) and words[index] != "--"
+    meant = mistake.meant
+    if mistake.kind in _WHOLE_IN_ITS_WORD or (mistake.kind == "bundled_value" and meant is None):
+        return 1
+    if meant is None:
+        return None
+    form, value = split_flag_word(words[index])
+    if value is not None or not next_is_value(words, index + 1):
+        return 1
+    if mistake.kind == "unknown_flag":
+        if app_entries is not None and form in app_entries.valued:
+            is_a_guess = is_switch(app_entries.valued[form]) != is_switch(app_entries.switches[form])
+        else:
+            is_a_guess = is_switch(meant)
+        if is_a_guess:
+            return None
+    return 1 if is_switch(meant) else 2
+
+
+#* The mistakes whose word is one word, with no value after it to read past.
+_WHOLE_IN_ITS_WORD: Final = frozenset({"glued_value", "negated_switch"})
 
 
 def closest_name(word: str, candidates: Iterable[str]) -> str:
@@ -108,32 +134,16 @@ def closest_values(word: str, candidates: Iterable[str], *, most: int) -> list[s
 _CLOSE: Final = 0.6
 
 
-#* The problems whose word is one word, with no value after it to read past.
-WHOLE_IN_ITS_WORD: Final = frozenset({"glued_value", "negated_switch"})
-
-
-def is_whole_in_its_word(problem: UsageProblem, meant: Entry | None) -> bool:
+def read_bundle_with_value(word: str, table: FlagTable) -> FlagMistake | None:
     """
-    Whether a flag word's problem is the word alone, its value (if any) in it: a glued value, a negated switch, or a
-    bundle whose value flag has its value in the word (`-qn5`, `-qn=5`), so the next word is read as itself.
-    """
-    return problem.kind in WHOLE_IN_ITS_WORD or (problem.kind == "bundled_value" and meant is None)
-
-
-def switches_then_value(
-    form: str,
-    word: str,
-    table: dict[str, Entry],
-    ) -> tuple[str, Entry | None] | None:
-    """
-    A bundle of short switches ending in a short value flag: what to write instead, each a word of its own, and the
-    flag that takes the next word (`None` when the value was in the word). `-qn` is `-q -n`, its value the next word;
+    A bundle of short switches ending in a short value flag (`bundled_value`): its fix each flag a word of its own, and
+    the flag that takes the next word, `None` when the value was in the word. `-qn` is `-q -n`, its value the next word;
     `-qn5` and `-qn=5` are `-q -n 5`, the value as typed (`-qn5=3` is `-q -n 5=3`; after `=` when it looks like a flag:
     `-q -n=-x`). `None` for anything else.
     """
-    if not form.startswith("-") or form.startswith("--") or len(form) < 3:
+    if word.startswith("--") or len(split_flag_word(word)[0]) < 3:
         return None
-    letters = word[1:].partition("=")[0] if "=" in word else word[1:]
+    letters = word[1:].partition("=")[0]
     for index, letter in enumerate(letters):
         entry = table.get(f"-{letter}")
         if entry is None:
@@ -143,13 +153,17 @@ def switches_then_value(
         if index == 0:
             return None                                 # -n5: a value glued to its flag, another rule
         switches = [f"-{switch}" for switch in letters[:index]]
-        rest = word[index + 2:]                         # after the value flag's letter, as typed (`5`, `=5`, `5=3`)
-        if not rest:
-            return " ".join([*switches, f"-{letter}"]), entry
-        value = rest[1:] if rest.startswith("=") else rest
-        written = [f"-{letter}={value}"] if looks_like_flag(value) or not value else [f"-{letter}", value]
-        return " ".join([*switches, *written]), None
+        glued = word[index + 2:]                        # after the value flag's letter, as typed (`5`, `=5`, `5=3`)
+        if not glued:
+            return FlagMistake("bundled_value", (*switches, f"-{letter}"), entry)
+        value = glued.removeprefix("=")
+        return FlagMistake("bundled_value", (*switches, *_with_glued_value(letter, value)), typed_value = value)
     return None
+
+
+def _with_glued_value(letter: str, value: str) -> tuple[str, ...]:
+    """A short flag and the value glued to it, as they are written: a word each, or with `=` (`-n=-x`, `-n=`)."""
+    return (f"-{letter}={value}",) if looks_like_flag(value) or not value else (f"-{letter}", value)
 
 
 def _is_number(text: str) -> bool:
@@ -159,78 +173,63 @@ def _is_number(text: str) -> bool:
     return re.fullmatch(r"[-+]?\d[\d_]*(\.\d+)?", text) is not None
 
 
-def _with_value(spelling: str, entry: Entry, word: str) -> str:
-    """A spelling with the value typed after `=` in `word` kept, unless the flag is a switch, which takes none."""
+def _with_value(form: str, entry: Entry, word: str) -> str:
+    """A form with the value typed after `=` in `word` kept, unless the flag is a switch, which takes none."""
     _, equals, value = word.partition("=")
-    return f"{spelling}={value}" if equals and not is_switch(entry) else spelling
+    return f"{form}={value}" if equals and not is_switch(entry) else form
 
 
-class _Misread(NamedTuple):
-    """A flag word that names no flag: its problem, and what it was read as (`None`: nobody's, so stop there)."""
-    problem: UsageProblem
-    meant: Entry | None
-
-
-def unknown_flag_problem(
+def read_unknown_flag(
     node: Node,
     word: str,
-    form: str,
-    table: dict[str, Entry],
+    table: FlagTable,
     *,
-    app_entries: AppEntries | None = None,
-    ) -> _Misread:
+    app_entries: "AppEntries | None" = None,
+    ) -> FlagMistake:
     """
-    The problem with a flag word that names no flag: the wrong number of dashes, bundled or glued short flags, a
+    What is wrong with a flag word that names no flag: the wrong number of dashes, bundled or glued short flags, a
     negated switch, a positional typed by place only typed as a flag, or a name that isn't there (the closest offered).
 
     Args:
         node (Node): The command (or the app, or a group, before the command).
         word (str): The word as typed.
-        form (str): Its name in flag form.
-        table (dict[str, Entry]): What can be typed by name, by form.
+        table (FlagTable): What can be typed by name there.
         app_entries (AppEntries | None): Every flag of a class app, for a name another branch has.
     """
-    dashes, name = ("--", form[2:]) if form.startswith("--") else ("-", form[1:])
-    glued = table.get(f"-{name[:1]}") if dashes == "--" and len(name) > 1 else None
-    if glued is not None and not is_switch(glued) and _is_number(word[3:].partition("=")[0]) and f"--{name}" not in table:
-        #* --n5: -n with its number glued, typed with two dashes; the number kept (`-n 5`), never left for a placeholder.
-        return _Misread(UsageProblem("glued_value", word, node, fix = f"-{name[0]} {word[3:]}"), None)
-    if dashes == "--" and len(name) == 1 and f"-{name}" in table:
-        #* --v for -v (a one-letter name, or a short one): the fix is -v, as typed with one dash.
-        entry = table[f"-{name}"]
-        if entry.form != f"-{name}":
-            return _Misread(UsageProblem("dash_count", word, node, fix = _with_value(f"-{name}", entry, word)), entry)
-        return _Misread(UsageProblem("dash_count", word, node, fix = _with_value(entry.form, entry, word)), entry)
-    if dashes == "-" and len(name) > 1:
-        if f"--{name}" in table:
-            entry = table[f"--{name}"]
-            return _Misread(UsageProblem("dash_count", word, node, fix = _with_value(entry.form, entry, word)), entry)
+    form = split_flag_word(word)[0]
+    two_dashes = form.startswith("--")
+    name = form[2:] if two_dashes else form[1:]
+    if two_dashes:
+        short = table.get(f"-{name[:1]}")
+        if len(name) > 1 and short is not None and not is_switch(short) and _is_number(word[3:].partition("=")[0]):
+            #* --n5: -n with its number glued, typed with two dashes; the number kept (`-n 5`), never left for a
+            #* placeholder.
+            return FlagMistake("glued_value", (f"-{name[0]}", word[3:]), typed_value = word[3:])
+        if len(name) == 1 and short is not None:
+            #* --v for -v (a one-letter name, or a short one): the fix is -v, as typed with one dash.
+            return FlagMistake("dash_count", (_with_value(f"-{name}", short, word),), short)
+        switch = table.get(f"--{name[3:]}") if name.startswith("no-") else None
+        if switch is not None and is_switch(switch):
+            #* --no-verbose for the switch --verbose: a switch is off unless typed, so the word is left out; never
+            #* "write --verbose", which turns on what was meant off.
+            return FlagMistake("negated_switch", (switch.form,))
+    elif len(name) > 1:
+        if (entry := table.get(f"--{name}")) is not None:
+            return FlagMistake("dash_count", (_with_value(entry.form, entry, word),), entry)
         first = table.get(f"-{name[0]}")
         if first is not None and not is_switch(first):
             #* The value as typed, not as the name was read (`_` kept): -nmy_file is -n my_file, never -n my-file.
-            glued = word[2:]
-            fixed = f"-{name[0]}={glued}" if looks_like_flag(glued) else f"-{name[0]} {glued}"
-            return _Misread(UsageProblem("glued_value", word, node, fix = fixed), None)
-    #* --no-verbose for the switch --verbose: a switch is off unless typed, so the word is left out; never
-    #* "write --verbose", which turns on what was meant off.
-    switch = table.get(f"--{name[3:]}") if dashes == "--" and name.startswith("no-") else None
-    if switch is not None and is_switch(switch):
-        return _Misread(UsageProblem("negated_switch", word, node, fix = switch.form), None)
-    if (ended := switches_then_value(form, word, table)) is not None:
-        fixed, last = ended
-        return _Misread(UsageProblem("bundled_value", word, node, fix = fixed), last)
+            return FlagMistake("glued_value", _with_glued_value(name[0], word[2:]), typed_value = word[2:])
+        if (bundle := read_bundle_with_value(word, table)) is not None:
+            return bundle
     #* Only one typed by place only can be here: one that can be typed by name is in the table.
     by_place = {flag_form(positional.name): positional for positional in node.positionals if not positional.form}
     positional = by_place.get(f"--{name}") or by_place.get(f"-{name}")
     if positional is not None:
-        return _Misread(UsageProblem("positional_as_flag", word, node), positional)
+        return FlagMistake("positional_as_flag", (), positional)
     closest = closest_name(form, displayed_only(table))
     #* Read past by what it names elsewhere in the app, else by the flag offered: either way its value goes with it.
-    meant = (app_entries.valued.get(form) if app_entries is not None else None) or (table[closest] if closest else None)
-    problem = UsageProblem(
-        kind = "unknown_flag",
-        word = word,
-        node = node,
-        fix = table[closest].form if closest else "",
-        )
-    return _Misread(problem, meant)
+    elsewhere = app_entries.valued.get(form) if app_entries is not None else None
+    if not closest:
+        return FlagMistake("unknown_flag", (), elsewhere)
+    return FlagMistake("unknown_flag", (table[closest].form,), elsewhere or table[closest])

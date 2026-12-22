@@ -84,7 +84,7 @@ def node_reached(context: RunContext, words: list[str], fallback: Node) -> Node 
     except UsageProblem as problem:
         #* A line with a placeholder is a step, not the end: once the command is chosen, its own arguments are still
         #* to come. It may still need what the user supplies (a command, a positional), never anything else.
-        still = {kind.kind for kind in (problem, *problem.also)}
+        still = {kind.kind for kind in (problem, *problem.later_problems)}
         to_fill = any(isinstance(word, Placeholder) for word in words) and still <= {"missing_command", "too_few"}
         return problem.node if to_fill else None
     return reached if isinstance(reached, (CommandSpec, GroupSpec, AppSpec)) else fallback
@@ -92,7 +92,7 @@ def node_reached(context: RunContext, words: list[str], fallback: Node) -> Node 
 
 def word_index(problem: UsageProblem, context: RunContext) -> int:
     """The place of a problem's word in argv: as the scanner found it, else looked for (a problem made by hand)."""
-    return problem.at if problem.at >= 0 else _index_of(context, problem.word, problem.start)
+    return problem.word_index if problem.word_index >= 0 else _index_of(context, problem.word, problem.command_start)
 
 
 def replace_word(problem: UsageProblem, context: RunContext, *words: str) -> Fix:
@@ -225,8 +225,9 @@ def split_list_is_read(node: Node, problem: UsageProblem) -> bool:
     word is still no list of ints, so it is no fix.
     """
     assert isinstance(node, CommandSpec), "a word is split after the command"
-    text = problem.fix[problem.fix.index("["):]             # after the form, when typed by name (`--counts=[1,2]`)
-    return brackets_are_read(node, problem.value, text)
+    fix = problem.fix[0]
+    text = fix[fix.index("["):]                             # after the form, when typed by name (`--counts=[1,2]`)
+    return brackets_are_read(node, problem.positional, text)
 
 
 def _places_typed_by_place(spec: CommandSpec, words: list[str]) -> list[int]:

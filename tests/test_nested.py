@@ -854,3 +854,11 @@ def test_a_generic_naming_a_parent_that_is_no_class_is_refused_below_a_group() -
         "Odd's generic names typing.Literal['deploy'] as its parent, which is no class: "
         "class Odd(CommandGroup[Shop, Above])"
         )
+
+
+def test_a_nested_group_s_flags_are_its_own_then_each_group_s_above_it_then_the_app_s() -> None:
+    from kremy._spec import GroupSpec
+
+    canary = build_app_spec(app_with(Shop, [Deploy]), depth = 4).node(("deploy", "canary"))
+    assert isinstance(canary, GroupSpec)
+    assert [flag.name for flag in canary.flags] == ["percent", "region", "user"]

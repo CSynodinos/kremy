@@ -98,6 +98,15 @@ def test_any_other_glued_value_is_refused_as_before_and_its_fix_writes_it_apart(
         ]
 
 
+def test_a_number_glued_to_a_flag_of_an_int_or_text_is_refused() -> None:
+    def either(*, depth: Annotated[int | str, flag(short = "d")] = 0) -> None: ...
+
+    assert _errors(Runner(Main(either), program = "app"), "-d5")[:2] == [
+        "error: -d5: a flag's value is a word of its own",
+        "write: app -d 5",
+        ]
+
+
 def test_a_bundle_ending_in_a_glued_number_is_written_apart() -> None:
     assert _errors(class_app, "show -bd5") == [
         "error: -bd5: -d takes a value, so it is a word of its own",

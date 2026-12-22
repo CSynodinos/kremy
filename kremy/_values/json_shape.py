@@ -3,7 +3,16 @@ What JSON a type takes (`JsonIn[T]`): the types no JSON is ever read as refused 
 made a float where one is asked for, what enforced finds wrong in a value, and that worded for the person who typed it.
 """
 from .text_transform import Words
-from .._spec import KremyDefinitionError, without_alias
+from .._spec import (
+    KremyDefinitionError,
+    is_secret,
+    is_transform,
+    is_type_model,
+    reads_from_text,
+    transform_input,
+    typemodel_base,
+    without_alias,
+    )
 from collections.abc import (
     Collection,
     Iterable,
@@ -30,8 +39,15 @@ from typing import (
     is_typeddict,
     )
 from types import NoneType, UnionType
+from enum import Enum
 import json
 import math
+import sys
+
+if sys.version_info >= (3, 13):
+    from typing import ReadOnly
+else:
+    from typing_extensions import ReadOnly
 
 if TYPE_CHECKING:
     from .bind import EnforcedProblem
@@ -47,6 +63,8 @@ __all__ = [
     ]
 
 
+#* What only marks a `TypedDict`'s key: its type is inside.
+_KEY_MARKS: Final[tuple[object, ...]] = (Required, NotRequired, ReadOnly)
 _SHOWN: Final = 5                                       # how many problems a message lists before "and N more"
 #* Drawn on a terminal: where in the JSON, and what is there that is wrong.
 _STYLE_PLACE: Final = "bold"
@@ -78,32 +96,106 @@ _NEVER_JSON: Final[frozenset[object]] = frozenset({tuple, set, frozenset, Abstra
 def refuse_never_json(out: object) -> None:
     """
     Refuse a type no JSON is read as, at any depth: a tuple or a set (JSON has lists only), an object whose keys aren't
-    text. A command line could never fill it.
+    text, and any class but what `json.loads` makes (a path, a date, an `Enum`, an `Email`), since nothing is converted.
+    A union is refused when no JSON is any of its members but `None`.
 
     Raises:
         KremyDefinitionError: Naming it, with the type to write instead.
     """
-    pending, seen = [out], set[object]()
-    while pending:
-        kind = _bare(pending.pop())
-        if kind in seen:
-            continue                                    # a type alias that holds itself
-        seen.add(kind)
-        origin, args = get_origin(kind) or kind, get_args(kind)
-        if origin is Literal:
-            continue                                    # its arguments are values, not types
-        if origin in _NEVER_JSON:
-            raise KremyDefinitionError(
-                f"JsonIn[{type_label(out)}]: JSON has no {'tuple' if origin is tuple else 'set'}, only lists, so nothing "
-                f"typed could be a {type_label(kind)}. Write a list there: list[...]"
-                )
-        if origin in _OBJECTS and args and not _takes_text(args[0]):
-            raise KremyDefinitionError(
-                f"JsonIn[{type_label(out)}]: a JSON object's keys are text, so nothing typed could be a {type_label(kind)}. "
-                f"Write its keys as text: {type_label(origin)}[str, {type_label(args[1])}]"
-                )
-        pending += _fields(kind).values() if is_typeddict(kind) else args
+    reason = _never_json(out, {})
+    if reason is not None:
+        from .._errors.at_import import shown_at_import         # only once something is refused
+
+        #* Before 3.14 a signature is evaluated as the app's module is imported, with no `run` there yet to show it.
+        raise shown_at_import(KremyDefinitionError(f"JsonIn[{type_label(out)}]: {reason}"))
     return
+
+
+def _never_json(out: object, known: dict[object, str | None]) -> str | None:
+    """Why no JSON is ever read as a type, with the fix, or `None`; `known` is what was found of the types met so far."""
+    kind = _bare(out)
+    if kind not in known:
+        known[kind] = None                              # a type alias that holds itself: not refused for that
+        known[kind] = _never_itself(kind) or _never_inside(kind, known)
+    return known[kind]
+
+
+def _never_itself(kind: object) -> str | None:
+    """`_never_json` for a type alone, whatever its items are."""
+    origin, args = get_origin(kind) or kind, get_args(kind)
+    if origin is Literal:
+        if any(value is None or type(value) in (str, int, bool) for value in args):
+            return None
+        return f"JSON has none of the values of {type_label(kind)}. Write values it has: Literal[\"...\"]"
+    if origin in _NEVER_JSON:
+        return (
+            f"JSON has no {'tuple' if origin is tuple else 'set'}, only lists, so nothing typed could be a "
+            f"{type_label(kind)}. Write a list there: list[...]"
+            )
+    if origin in _OBJECTS and args and not _takes_text(args[0]):
+        return (
+            f"a JSON object's keys are text, so nothing typed could be a {type_label(kind)}. Write its keys as text: "
+            f"{type_label(origin)}[str, {type_label(args[1])}]"
+            )
+    if is_typeddict(origin):
+        return None if origin is kind else (
+            f"{type_label(kind)} is a generic TypedDict, which no value can be checked against. Write a TypedDict with "
+            "its types in place"
+            )
+    #* A union's class is no class of its members' (it is one from 3.14): they are read one by one.
+    if not isinstance(origin, type) or origin in (Union, UnionType) or _is_json(origin):
+        return None
+    cls = cast("type[object]", origin)
+    return f"JSON has no {type_label(cls)}, and nothing in it is converted. {_instead_of(cls, args)}"
+
+
+def _never_inside(kind: object, known: dict[object, str | None]) -> str | None:
+    """`_never_json` for what a type holds: a union's members, a list's items, an object's values."""
+    origin, args = get_origin(kind) or kind, get_args(kind)
+    if origin in (Union, UnionType):
+        found = [_never_json(member, known) for member in args if member is not NoneType]
+        return None if None in found else next(iter(found), None)
+    held = _fields(kind).values() if is_typeddict(kind) else args if origin in _LISTS | _OBJECTS else ()
+    return next((reason for item in held if (reason := _never_json(item, known)) is not None), None)
+
+
+def _is_json(cls: type) -> bool:
+    """Whether something `json.loads` makes is one of a class (`Sequence`, `Number`, `object`; anything unknown)."""
+    made: tuple[object, ...] = ("", 0, 0.5, True, None, [], {})
+    try:
+        return any(isinstance(value, cls) for value in made)
+    except TypeError:
+        return True                                     # a Protocol not made to be checked: enforced says so
+
+
+def _instead_of(cls: type[object], args: tuple[object, ...]) -> str:
+    """The fix for a class JSON doesn't have: the type it does, and where the class is made from it."""
+    label = type_label(cls)
+    if is_secret(cls):
+        return f"Write str | {label} there: it is read as text, and still never shown"
+    if issubclass(cls, Mapping):
+        inside = ", ".join(("str", type_label(args[-1]) if args else "object"))
+        return f"Write dict[{inside}] there, and make the {label} from it in the command"
+    if hasattr(cls, "__dataclass_fields__") or hasattr(cls, "_fields"):
+        return f"Write a TypedDict of its fields there, and make the {label} from it in the command"
+    made_from = _made_from(cls)
+    if made_from is object or not isinstance(made_from, type) or not _is_json(made_from):
+        return f"Write what it is made from there (str, list[...], dict[str, ...]), and make the {label} in the command"
+    return f"Write {type_label(made_from)} there, and make the {label} from it in the command"
+
+
+def _made_from(cls: type[object]) -> object:
+    """What a class is made from (`str` for a path or an `Email`, an `Enum`'s values' type), or `object`: not known."""
+    if issubclass(cls, Enum):
+        kinds = {type(cast(object, member.value)) for member in cls}
+        return kinds.pop() if len(kinds) == 1 else object
+    if is_type_model(cls):
+        return typemodel_base(cls)
+    if is_transform(cls):
+        return transform_input(cls)
+    if issubclass(cls, (int, float)):
+        return int if issubclass(cls, int) else float
+    return str if reads_from_text(cls) else object
 
 
 def _takes_text(key: object) -> bool:
@@ -113,8 +205,8 @@ def _takes_text(key: object) -> bool:
     if origin in (Union, UnionType):
         return any(_takes_text(member) for member in args)
     if origin is Literal:
-        return any(isinstance(value, str) for value in args)
-    return not isinstance(key, type) or key is object or issubclass(key, str)
+        return any(type(value) is str for value in args)
+    return not isinstance(key, type) or issubclass(str, key)
 
 
 def type_label(out: object) -> str:
@@ -125,10 +217,10 @@ def type_label(out: object) -> str:
 
 
 def _bare(out: object) -> object:
-    """A type past what only names or marks it: a type alias, a `NewType`, `Annotated`, a `TypedDict` key's `NotRequired`."""
+    """A type past what only names or marks it: a type alias, a `NewType`, `Annotated`, a `TypedDict` key's marks."""
     while True:
         out = without_alias(out)
-        if get_origin(out) not in (Annotated, Required, NotRequired):
+        if get_origin(out) not in (Annotated, *_KEY_MARKS):
             return out
         out = get_args(out)[0]
 
@@ -317,7 +409,7 @@ def _words(kind: object) -> Words | None:
     """The help's wording an `Annotated` type carries (`kremy.models.PositiveInt`), if any, through a type alias."""
     while isinstance(kind, TypeAliasType):
         kind = kind.__value__
-    if get_origin(kind) in (Required, NotRequired):
+    if get_origin(kind) in _KEY_MARKS:
         return _words(get_args(kind)[0])
     return next((part for part in getattr(kind, "__metadata__", ()) if isinstance(part, Words)), None)
 

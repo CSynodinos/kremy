@@ -546,7 +546,8 @@ class Worded(Parsed):
 
 
 class Login(TypedDict):
-    password: SecretStr
+    password: str | SecretStr
+    pin: int
 
 
 def _taking(annotation: Any) -> Callable[..., None]:
@@ -559,7 +560,7 @@ def _taking(annotation: Any) -> Callable[..., None]:
 
 @pytest.mark.parametrize("annotation", [
     Token, Short, Password, Parsed, Worded, Token | None, list[Token], Several[SecretStr], tuple[Password, ...],
-    JsonIn[Login], JsonIn[dict[str, Token]],
+    JsonIn[Login], JsonIn[dict[str, str | Token]],
     ], ids = str)
 @pytest.mark.parametrize("argv", [
     ["--token", "hunter2", "--tims", "2"], ["--token=hunter2", "--tims", "2"], ["--tokn", "hunter2"],
@@ -599,7 +600,7 @@ def test_a_list_in_brackets_of_named_secrets_is_hidden() -> None:
     (Parsed, "hunter22", "the value typed is not secret text: the reason is left out, as it quotes what was typed"),
     (Parsed, "swordfish", "the value typed is not secret text: it needs an upper case letter"),
     (Worded, "swordfish", "the value typed is not an API token: it needs an upper case letter"),
-    (JsonIn[Login], '{"password": "hunter2"}',
+    (JsonIn[Login], '{"password": "", "pin": "hunter2"}',
      "the value typed is not a JSON text: the reason is left out, as it quotes what was typed"),
     ], ids = str)
 def test_a_reason_that_quotes_a_secret_is_left_out(annotation: Any, typed: str, problem: str) -> None:

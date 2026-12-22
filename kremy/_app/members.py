@@ -39,6 +39,11 @@ def check_class_can_be_made(cls: type) -> None:
     label = cls.__name__
     abstract = sorted(getattr(cls, "__abstractmethods__", ()))
     if abstract:
+        if abstract[0] in getattr(cls, "__dataclass_fields__", {}):
+            raise KremyDefinitionError(
+                f"{label}.{abstract[0]} is abstract in one of its bases, and a flag stands for it only with a default: "
+                f"{abstract[0]}: ... = <default>"
+                )
         names = " and ".join(abstract) if len(abstract) < 3 else f"{', '.join(abstract[:-1])} and {abstract[-1]}"
         raise KremyDefinitionError(
             f"{label} leaves {names} abstract, so no {label} can be made. Write def {abstract[0]}(self, ...) in {label}"
@@ -202,16 +207,21 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[Method], froze
 def _refuse_flags_as_methods(cls: type) -> None:
     """
     Refuse a name that is a flag in one of the classes `cls` is made of and a method (or a property) in another: one of
-    the two would be dropped in silence. A `Protocol`'s is what it needs, not a member.
+    the two would be dropped in silence. A `Protocol`'s is what it needs, not a member; and a property (an abstract one
+    most of all) that a flag's default overrides is read as the flag, as the class says.
     """
     flags = {field.name for field in fields(cls)}
+    overridden: set[str] = set()                        # what a class before this one has: Python finds that one
     for klass in _own_classes(cls):
         for name, value in vars(klass).items():
             if name in flags and isinstance(value, (FunctionType, staticmethod, classmethod, property)) and (
                 not _is_protocol(klass)
                 ):
+                if isinstance(value, property) and name in overridden:
+                    continue
                 what = "property" if isinstance(value, property) else "method"
                 raise KremyDefinitionError(f"{cls.__name__}.{name} is both a flag and a {what}. Rename one of them")
+        overridden.update(vars(klass))
     return
 
 
@@ -253,7 +263,10 @@ def _check_mixin_annotations(cls: type, members: dict[str, object], kind: ClassK
                     default = default,
                     )
             else:
-                unless = "" if isinstance(value, Field) else f" (or name it _{name}, if it is no flag)"
+                #* The mixin may be another package's: what is written in the app's own class is the way out then.
+                unless = "" if isinstance(value, Field) else (
+                    f". If it is no flag, name it _{name}, or write {name}: ClassVar[...] in {cls.__name__}"
+                    )
                 refusal = KremyDefinitionError(
                     f"{cls.__name__}.{name} is a flag of {klass.__name__}, a mixin that isn't a dataclass, so "
                     f"{cls.__name__} can't take its flags. Write @flags above class {klass.__name__}{unless}"

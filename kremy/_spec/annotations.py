@@ -3,7 +3,20 @@ An annotation read past what it is wrapped in: a type alias (`type Tags = list[s
 `NewType`, `Annotated` and `| None`. Every question about an annotation (`kinds`, the help, completion, what a command
 returns) asks here first, so that none of them forgets a wrapper.
 """
-from typing import Annotated, Any, Final, Literal, NewType, TypeAliasType, Union, cast, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    NewType,
+    TypeAliasType,
+    TypeVarTuple,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+    get_type_hints,
+    )
 from types import UnionType, get_original_bases
 from collections.abc import Iterable, Iterator, Mapping
 from enforced import Transform, TypeModel
@@ -81,15 +94,30 @@ def _alias_value(alias: TypeAliasType, args: tuple[object, ...]) -> object:
     value: Any = alias.__value__
     if not args:
         return value
-    given = dict(zip(alias.__type_params__, args))
+    given = _arguments_given(alias.__type_params__, args)
     if value in given:
         return given[value]
     #* By name, never by place: `type Pairs[K, V] = dict[V, K]` holds its parameters in another order.
     parameters: tuple[Any, ...] = getattr(value, "__parameters__", ())
+    if not parameters:
+        return value
+    filled: list[object] = []
+    for parameter in parameters:
+        #* Those of a `*Ts` are given one by one, as Python takes them.
+        filled += given[parameter] if isinstance(parameter, TypeVarTuple) else (given.get(parameter, parameter),)
     try:
-        return value[tuple(given.get(parameter, parameter) for parameter in parameters)] if parameters else value
+        return value[tuple(filled)]
     except TypeError:
-        return value                                    # a parameter no plain type stands for (`*Ts`, `**P`)
+        return value                                    # a parameter no plain type stands for (`**P`)
+
+
+def _arguments_given(parameters: tuple[Any, ...], args: tuple[Any, ...]) -> dict[Any, Any]:
+    """Each parameter of an alias with its argument, a `*Ts` with all those between its neighbours', in a tuple."""
+    many = next((index for index, parameter in enumerate(parameters) if isinstance(parameter, TypeVarTuple)), None)
+    if many is None:
+        return dict(zip(parameters, args))
+    end = len(args) - (len(parameters) - many - 1)
+    return dict(zip(parameters, (*args[:many], args[many:end], *args[end:])))
 
 
 def union_members(annotation: object) -> tuple[object, ...]:
@@ -134,7 +162,7 @@ def _parts(annotation: object) -> tuple[object, ...]:
         return (annotation.__supertype__,)
     if origin is Annotated:
         return get_args(annotation)[:1]
-    if origin is None or origin is Literal:
+    if origin is None or origin is Literal or origin is annotation:     # a bare Generic is its own origin
         return ()
     return get_args(annotation) if origin in (Union, UnionType) else (origin, *get_args(annotation))
 

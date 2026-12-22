@@ -4,6 +4,7 @@ alias, a `NewType`, an abstract collection. What can never be typed, however it 
 and what the refusal says to write is itself accepted.
 """
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableSet, Reversible, Sequence, Set as AbstractSet
+from datetime import date
 from enum import Enum, IntEnum
 from pathlib import Path
 from typing import Annotated, Any, Literal, NewType
@@ -187,7 +188,20 @@ _NESTED = "and an item typed on a command line is one value, never a collection.
      "x's values are Counts, and KEY=VALUE has one value per key. Use dict[str, int]", "dict[str, int]"),
     (Mapping[str, int], "*, x: A",
      "x is a collections.abc.Mapping[str, int], and only a dict is typed on a command line, as KEY=VALUE pairs. Write "
-     "x: dict[str, str], after *", "dict[str, str]"),
+     "x: dict[str, int], after *", "dict[str, int]"),
+    (Mapping[str, list[date]], "*, x: A",
+     "x is a collections.abc.Mapping[str, list[datetime.date]], and only a dict is typed on a command line, as "
+     "KEY=VALUE pairs. Write x: dict[str, date], after *", "dict[str, date]"),
+    (Mapping[str, Color.__class__], "*, x: A",
+     "x is a collections.abc.Mapping[str, enum.EnumType], and only a dict is typed on a command line, as KEY=VALUE "
+     "pairs. Write x: dict[str, str], after *", "dict[str, str]"),
+    (dict[str, int], "x: A",
+     "x is a dict, and only a flag is typed as KEY=VALUE pairs: a positional is one word each. Make it a flag: *, x: "
+     "dict[str, int]", "dict[str, int]"),
+    (dict[int, list[int]], "*, x: A",
+     "x's keys are text, as typed on a command line. Write dict[str, int]", "dict[str, int]"),
+    (dict[str, list[list[int]]], "*, x: A",
+     "x's values are list[list[int]], and KEY=VALUE has one value per key. Use dict[str, int]", "dict[str, int]"),
     ], ids = str)
 def test_what_can_never_be_typed_is_refused(annotation: Any, signature: str, message: str, fix: str | None) -> None:
     with pytest.raises(KremyDefinitionError) as caught:

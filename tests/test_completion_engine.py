@@ -208,6 +208,17 @@ def test_an_underscore_is_typed_as_a_dash() -> None:
     assert complete(spec, ["dry_run"], "-", version = False) == [_HELP, _SHORT_HELP]
 
 
+def test_a_choice_read_as_a_flag_is_offered_only_where_it_is_a_value() -> None:
+    def tune(mode: Literal["-fast", "slow", -1], /, *, level: Literal["-x", "y"] = "y") -> str:
+        return f"{mode} {level}"
+
+    spec = get_function_spec(tune)
+    slow, minus_one = Candidate("plain", "slow"), Candidate("plain", "-1")
+    assert complete(spec, [], "", version = False) == [slow, minus_one]
+    assert complete(spec, ["--level"], "", version = False) == [Candidate("plain", "y")]
+    assert complete(spec, ["--"], "", version = False) == [Candidate("plain", "-fast"), slow, minus_one]
+
+
 # ── flags ────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_lone_dash_offers_every_form_then_the_short_ones() -> None:

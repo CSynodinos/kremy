@@ -274,7 +274,8 @@ def _values(entry: Flag | Positional, current: str, walk: _Walk) -> list[Candida
     """
     A flag's or a positional's values (`values_of`): a choice's words that start with what is typed, then the shell's
     own listing; nothing for a `dict` flag, a positional typed in brackets (`[a,b]`: no word of a choice or the
-    shell's is one), nor a word the shell can't take as one (a tab or a line break in it).
+    shell's is one), nor a word the shell can't take as one (a tab or a line break in it), or one read as a flag there
+    (the choice `-fast`, typed only after `--` or `=`).
     """
     if not _offered(entry, walk, value = True) or (isinstance(entry, Flag) and entry.kind == "dict"):
         return []
@@ -284,6 +285,7 @@ def _values(entry: Flag | Positional, current: str, walk: _Walk) -> list[Candida
     offered = [
         Candidate("plain", word) for word in found.words
         if word and word.startswith(current) and not any(sign in word for sign in "\t\n\r")
+        and (walk.only_positionals or not looks_like_flag(word))
         ]
     if found.paths:
         offered.append(Candidate(found.paths, ""))

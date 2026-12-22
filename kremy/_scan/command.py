@@ -89,7 +89,7 @@ def read_command_words(
     #* Where a positional typed by name has its value: (the word's place, what comes before the value in it).
     named_at: dict[str, tuple[int, str]] = {}
     flags: dict[str, FlagText] = {}
-    named_positionals: dict[str, str] = {}
+    positionals_by_name: dict[str, str] = {}
     flag_forms: dict[str, list[str]] = {}
     table = flag_table(spec)
     problems: list[UsageProblem] = []
@@ -125,13 +125,13 @@ def read_command_words(
             words = words,
             index = index,
             flags = flags,
-            named_positionals = named_positionals,
+            positionals_by_name = positionals_by_name,
             flag_forms = flag_forms,
             problems = problems,
             )
         if after is not None:
             named = table.get(form)
-            if isinstance(named, Positional) and named.name in named_positionals:
+            if isinstance(named, Positional) and named.name in positionals_by_name:
                 named_at[named.name] = (at, f"{word.partition('=')[0]}=") if value is not None else (after - 1, "")
             index = after
             continue
@@ -162,7 +162,7 @@ def read_command_words(
         taken = value_word_count(meant, value, words, index)
         if isinstance(meant, Positional) and meant in spec.positionals:
             #* Counted as filled: its fix types it (by name, or in its place), so it is no "too few" as well.
-            named_positionals[meant.name] = words[index] if taken else (value or "")
+            positionals_by_name[meant.name] = words[index] if taken else (value or "")
         index += taken
 
     if not stopped:
@@ -171,21 +171,21 @@ def read_command_words(
             words = words,
             positionals = positionals,
             positional_at = positional_at,
-            named_positionals = named_positionals,
+            positionals_by_name = positionals_by_name,
             named_at = named_at,
             problems = problems,
             )
         try:
-            _check_positional_count(spec, positionals, positional_at, named_positionals)
+            _check_positional_count(spec, positionals, positional_at, positionals_by_name)
         except UsageProblem as problem:
             problems.append(problem)
     #* Which positional each word by place filled, recorded where they are filled.
-    open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in named_positionals]
+    open_slots = [p.name for p in spec.positionals if not p.variadic and p.name not in positionals_by_name]
     return ScannedCommand(
         path = spec.path,
         words_by_place = tuple(positionals),
         flags = flags,
-        positionals_by_name = named_positionals,
+        positionals_by_name = positionals_by_name,
         positionals_by_place = dict(zip(open_slots, positionals)),
         flag_forms = flag_forms,
         ), problems
@@ -198,7 +198,7 @@ def read_flag_word(
     words: list[str],
     index: int,
     flags: dict[str, FlagText],
-    named_positionals: dict[str, str],
+    positionals_by_name: dict[str, str],
     flag_forms: dict[str, list[str]],
     problems: list[UsageProblem],
     ) -> int | None:
@@ -214,7 +214,7 @@ def read_flag_word(
         words (list[str]): The words read.
         index (int): The place after the word.
         flags (dict[str, FlagText]): The flags read so far.
-        named_positionals (dict[str, str]): The positionals typed by name so far.
+        positionals_by_name (dict[str, str]): The positionals typed by name so far.
         flag_forms (dict[str, list[str]]): How each was typed so far.
         problems (list[UsageProblem]): The line's problems.
 
@@ -232,7 +232,7 @@ def read_flag_word(
             words = words,
             index = index,
             flags = flags,
-            named_positionals = named_positionals,
+            positionals_by_name = positionals_by_name,
             flag_forms = flag_forms,
             problems = problems,
             )
@@ -258,7 +258,7 @@ def read_flag_word(
             words = words,
             index = index,
             flags = flags,
-            named_positionals = named_positionals,
+            positionals_by_name = positionals_by_name,
             flag_forms = flag_forms,
             problems = problems,
             )
@@ -273,13 +273,13 @@ def _read_entry(
     words: list[str],
     index: int,
     flags: dict[str, FlagText],
-    named_positionals: dict[str, str],
+    positionals_by_name: dict[str, str],
     flag_forms: dict[str, list[str]],
     problems: list[UsageProblem],
     ) -> int:
     """
     A word that names a flag, or a positional typed by name: a switch alone, a value after `=` or in the next word, a
-    list gathered. What it gave is added to `flags` or `named_positionals`, a problem to `problems`.
+    list gathered. What it gave is added to `flags` or `positionals_by_name`, a problem to `problems`.
 
     Args:
         node (Node): What the line is read against (a problem's).
@@ -289,7 +289,7 @@ def _read_entry(
         words (list[str]): The words read.
         index (int): The place after the word.
         flags (dict[str, FlagText]): The flags read so far.
-        named_positionals (dict[str, str]): The positionals typed by name so far.
+        positionals_by_name (dict[str, str]): The positionals typed by name so far.
         flag_forms (dict[str, list[str]]): How each was typed so far; this word's form is added.
         problems (list[UsageProblem]): The line's problems.
 
@@ -328,9 +328,9 @@ def _read_entry(
         value = words[index]
         index += 1
     if isinstance(entry, Positional):
-        if entry.name in named_positionals and again:
+        if entry.name in positionals_by_name and again:
             problems.append(problem("given_twice", typed))
-        named_positionals[entry.name] = value
+        positionals_by_name[entry.name] = value
     elif entry.kind == "list":
         gathered = flags.setdefault(entry.name, [])
         assert isinstance(gathered, list)
@@ -397,7 +397,7 @@ def _read_bundle(
                 words = [],
                 index = index,
                 flags = flags,
-                named_positionals = {},
+                positionals_by_name = {},
                 flag_forms = flag_forms,
                 problems = problems,
                 )
@@ -422,7 +422,7 @@ def _join_split_lists(
     words: list[str],
     positionals: list[str],
     positional_at: list[int],
-    named_positionals: dict[str, str],
+    positionals_by_name: dict[str, str],
     named_at: dict[str, tuple[int, str]],
     problems: list[UsageProblem],
     ) -> None:
@@ -437,7 +437,7 @@ def _join_split_lists(
         words (list[str]): The words read.
         positionals (list[str]): The words typed by place: the pieces are joined in it.
         positional_at (list[int]): Where each of them is in `words`, kept in step.
-        named_positionals (dict[str, str]): The positionals typed by name: a split one's value is joined.
+        positionals_by_name (dict[str, str]): The positionals typed by name: a split one's value is joined.
         named_at (dict[str, tuple[int, str]]): Where each one's value is, and what comes before it in its word.
         problems (list[UsageProblem]): The line's problems: one added per split word.
     """
@@ -480,17 +480,17 @@ def _join_split_lists(
 
     by_name = {positional.name: positional for positional in spec.positionals}
     for name, (at, head) in named_at.items():
-        typed = named_positionals[name]
+        typed = positionals_by_name[name]
         following = closing(typed, at) if in_brackets(by_name[name]) else None
         if following is None:
             continue
         pieces = [typed, *(words[place] for place in following)]
-        named_positionals[name] = problem(name, at, head, pieces)
+        positionals_by_name[name] = problem(name, at, head, pieces)
         for place in following:
             removed = positional_at.index(place)
             del positionals[removed]
             del positional_at[removed]
-    open_slots = [p for p in spec.positionals if not p.variadic and p.name not in named_positionals]
+    open_slots = [p for p in spec.positionals if not p.variadic and p.name not in positionals_by_name]
     slot = 0
     while slot < min(len(open_slots), len(positionals)):
         at = positional_at[slot]
@@ -508,7 +508,7 @@ def _check_positional_count(
     spec: CommandSpec,
     positionals: list[str],
     positional_at: list[int],
-    named_positionals: dict[str, str],
+    positionals_by_name: dict[str, str],
     ) -> None:
     """
     Refuse too few or too many words typed by place. They fill the positionals not typed by name, in order (Python
@@ -520,7 +520,7 @@ def _check_positional_count(
     """
     fixed = [positional for positional in spec.positionals if not positional.variadic]
     variadic = len(fixed) < len(spec.positionals)
-    open_slots = [positional for positional in fixed if positional.name not in named_positionals]
+    open_slots = [positional for positional in fixed if positional.name not in positionals_by_name]
     required = sum(positional.default is REQUIRED for positional in open_slots)
     if len(positionals) < required:
         missing = " ".join(

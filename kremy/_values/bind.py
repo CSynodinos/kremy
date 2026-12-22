@@ -419,7 +419,7 @@ def _record_spec(
             word (an empty collection for one refused whole, which holds its place).
     """
     #* A list flag's texts are a list: enforced converts it to the list, set or tuple the flag is annotated as. Only
-    #* the command's own: a class's flags are checked for its object (`_validation_layer`).
+    #* the command's own: a class's flags are checked for its object (`_bind_layer`).
     own = {flag.name for flag in _own_flags(spec)}
     kwargs: dict[str, object] = {
         name: _copied(text) for name, text in scanned.flags.items() if name in own

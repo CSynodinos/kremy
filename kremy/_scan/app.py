@@ -175,7 +175,7 @@ def _read_flags_before_path(
             words = words,
             index = index + 1,
             flags = before,
-            named_positionals = {},
+            positionals_by_name = {},
             flag_forms = before_flag_forms,
             problems = problems,
             )

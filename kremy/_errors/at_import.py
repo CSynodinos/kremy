@@ -45,6 +45,16 @@ def _running_line() -> tuple[str, int, str] | None:
     while frame is not None:
         module = str(frame.f_globals.get("__name__", "")).partition(".")[0]
         if module not in _NOT_THE_APP_S and not frame.f_code.co_filename.startswith("<enforced"):
-            return frame.f_code.co_filename, frame.f_lineno, frame.f_code.co_qualname.rsplit("<locals>.", 1)[-1]
+            return frame.f_code.co_filename, frame.f_lineno, _name_of(frame.f_code.co_qualname)
         frame = frame.f_back
     return None
+
+
+def _name_of(qualname: str) -> str:
+    """
+    What a line running is in, as the app's code names it. From 3.14 an annotation is evaluated in a function of Python's
+    own, `__annotate__`: the line is then in what holds that.
+    """
+    if qualname.rpartition(".")[2] == "__annotate__":
+        qualname = qualname.removesuffix("__annotate__").removesuffix(".").removesuffix(".<locals>") or "<module>"
+    return qualname.rsplit("<locals>.", 1)[-1]

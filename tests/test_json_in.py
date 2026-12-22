@@ -3,16 +3,29 @@
 pair of `JsonOut[T]`. Text that isn't JSON says where it breaks, a key written twice and `NaN` are refused, and JSON of
 another shape than `T` is refused with the place and what was found.
 """
-from collections.abc import Mapping
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from collections import OrderedDict
+from collections.abc import Callable, Container, Hashable, Mapping
+from dataclasses import dataclass
+from datetime import date, datetime
+from enum import IntEnum
+from numbers import Number
+from pathlib import Path
+from typing import Annotated, Any, Literal, NotRequired, SupportsInt, TypedDict
+import sys
 
 import pytest
 
 from enforced import Check
+from enforced.data_types import Email, Port, SecretStr
 
 from kremy import BaseApp, CommandGroup, JsonIn, JsonOut, KremyDefinitionError, Main
-from kremy.models import FileOrStdin, PositiveInt
+from kremy.models import DataSize, FileOrStdin, PositiveInt
 from kremy.testing import Runner
+
+if sys.version_info >= (3, 13):
+    from typing import ReadOnly
+else:
+    from typing_extensions import ReadOnly
 
 
 def labels(data: JsonIn) -> str:
@@ -261,6 +274,31 @@ def test_what_is_wrong_is_said_without_contradiction(kind: Any, text: str, reaso
     assert str(caught.value) == reason
 
 
+class _Size(IntEnum):
+    SMALL = 1
+
+
+@dataclass
+class _Point:
+    x: int
+
+
+class _Placed(TypedDict):
+    at: NotRequired[list[_Point]]
+
+
+class _Chain(TypedDict):
+    next: NotRequired["_Chain"]
+    at: Path
+
+
+class _Box[T](TypedDict):
+    held: T
+
+
+type _Nested = dict[str, _Nested] | list[_Nested] | Path | str
+
+
 @pytest.mark.parametrize(("kind", "message"), [
     (tuple[int, str], (
         "JsonIn[tuple[int, str]]: JSON has no tuple, only lists, so nothing typed could be a tuple[int, str]. Write a "
@@ -274,11 +312,98 @@ def test_what_is_wrong_is_said_without_contradiction(kind: Any, text: str, reaso
         "JsonIn[list[dict[int, str]]]: a JSON object's keys are text, so nothing typed could be a dict[int, str]. Write "
         "its keys as text: dict[str, str]"
         )),
+    (dict[Email, int], (
+        "JsonIn[dict[enforced.data_types.Email, int]]: a JSON object's keys are text, so nothing typed could be a "
+        "dict[enforced.data_types.Email, int]. Write its keys as text: dict[str, int]"
+        )),
+    (list[date], (
+        "JsonIn[list[datetime.date]]: JSON has no date, and nothing in it is converted. Write str there, and make the "
+        "date from it in the command"
+        )),
+    (datetime | None, (
+        "JsonIn[datetime.datetime | None]: JSON has no datetime, and nothing in it is converted. Write str there, and "
+        "make the datetime from it in the command"
+        )),
+    (Email, (
+        "JsonIn[Email]: JSON has no Email, and nothing in it is converted. Write str there, and make the Email from it "
+        "in the command"
+        )),
+    (Port, (
+        "JsonIn[Port]: JSON has no Port, and nothing in it is converted. Write int there, and make the Port from it in "
+        "the command"
+        )),
+    (DataSize, (
+        "JsonIn[DataSize]: JSON has no DataSize, and nothing in it is converted. Write str there, and make the DataSize "
+        "from it in the command"
+        )),
+    (SecretStr, (
+        "JsonIn[SecretStr]: JSON has no SecretStr, and nothing in it is converted. Write str | SecretStr there: it is "
+        "read as text, and still never shown"
+        )),
+    (_Size, (
+        "JsonIn[_Size]: JSON has no _Size, and nothing in it is converted. Write int there, and make the _Size from it "
+        "in the command"
+        )),
+    (_Point, (
+        "JsonIn[_Point]: JSON has no _Point, and nothing in it is converted. Write a TypedDict of its fields there, and "
+        "make the _Point from it in the command"
+        )),
+    (_Placed, (
+        "JsonIn[_Placed]: JSON has no _Point, and nothing in it is converted. Write a TypedDict of its fields there, and "
+        "make the _Point from it in the command"
+        )),
+    (OrderedDict[str, int], (
+        "JsonIn[collections.OrderedDict[str, int]]: JSON has no OrderedDict, and nothing in it is converted. Write "
+        "dict[str, int] there, and make the OrderedDict from it in the command"
+        )),
+    (Callable[[int], int], (
+        "JsonIn[collections.abc.Callable[[int], int]]: JSON has no Callable, and nothing in it is converted. Write what "
+        "it is made from there (str, list[...], dict[str, ...]), and make the Callable in the command"
+        )),
+    (Literal[b"x"], (
+        "JsonIn[Literal[b'x']]: JSON has none of the values of Literal[b'x']. Write values it has: Literal[\"...\"]"
+        )),
+    (_Box[int], (
+        f"JsonIn[{__name__}._Box[int]]: {__name__}._Box[int] is a generic TypedDict, which no value can be checked "
+        "against. Write a TypedDict with its types in place"
+        )),
+    (_Chain, (
+        "JsonIn[_Chain]: JSON has no Path, and nothing in it is converted. Write str there, and make the Path from it in "
+        "the command"
+        )),
     ])
 def test_a_type_no_json_is_read_as_is_refused(kind: Any, message: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:
         JsonIn[kind]
     assert str(caught.value) == message
+
+
+@pytest.mark.parametrize(("kind", "text", "value"), [
+    (Path | str, '"a"', "a"),                                   # one of a union's is enough
+    (list[int] | tuple[int, ...], "[1]", [1]),
+    (dict[str, SecretStr | str], '{"a": "b"}', {"a": "b"}),
+    (_Nested, '{"a": ["b"]}', {"a": ["b"]}),                    # an alias that holds itself, beside what is no JSON
+    (Hashable, "1", 1),
+    (Number, "2.5", 2.5),
+    (SupportsInt, "1", 1),
+    (Container[int], "[1]", [1]),
+    (Literal["a", b"x"], '"a"', "a"),
+    ], ids = str)
+def test_a_type_some_json_is_read_as_is_accepted(kind: Any, text: str, value: object) -> None:
+    assert JsonIn[kind](text).value == value
+
+
+class _Marked(TypedDict):
+    ratio: ReadOnly[float]
+    count: NotRequired[ReadOnly[int]]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 13), reason = "enforced doesn't look inside typing_extensions' ReadOnly")
+def test_a_read_only_key_is_read_as_its_type() -> None:
+    assert repr(JsonIn[_Marked]('{"ratio": 1}').value) == "{'ratio': 1.0}"
+    with pytest.raises(ValueError) as caught:
+        JsonIn[_Marked]('{"ratio": 1, "count": "2"}')
+    assert str(caught.value) == '$["count"]: expected a whole number, found text ("2"): write it without quotes: 2'
 
 
 # ── drawn: the place bold, what was found red ────────────────────────────────────────────────

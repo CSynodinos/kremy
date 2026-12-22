@@ -69,6 +69,7 @@ from .kinds import (
     is_one_of,
     readable_annotation,
     reads_as_int,
+    reads_from_text,
     transform_input,
     typemodel_base,
     )
@@ -143,6 +144,7 @@ __all__ = [
     "metadata_in",
     "readable_annotation",
     "reads_as_int",
+    "reads_from_text",
     "resolved_hints",
     "section_heading",
     "transform_input",

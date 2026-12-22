@@ -58,13 +58,17 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
   - `flag()` in the wrong place: in a class's annotation (`count: Annotated[int, flag(short = "c")] = 1`, whose short
     name didn't exist), deeper inside a signature's type, or as a signature's default (`n = flag(default = 3)`);
   - an `InitVar`, and a public `field(init = False)`;
-  - one name that is a flag in a class and a method or a property in its base, or the other way round;
-  - a public annotated attribute of a plain mixin (no dataclass), which was never a flag: write `@flags` above it;
+  - one name that is a flag in a class and a method in its base, or the other way round, or a property that takes a
+    flag's place (a flag with a default still stands for its base's property, an abstract one too);
+  - a public annotated attribute of a plain mixin (no dataclass), which was never a flag: write `@flags` above it, or
+    `name: ClassVar[...]` in the app's class when it is no flag;
   - a method left abstract, and `__slots__` on an app, a group or a plugin command.
 - **Breaking: a flag whose type is an alias or a `NewType` of `bool` is a switch** (`--loud`, not `--loud true`).
 - A class's own `words` name a type made of secret text in the help, in place of "secret text".
 - **Breaking: a `JsonIn[T]` no JSON is ever read as is refused** when it is written: a tuple or a set at any depth (JSON
-  has lists only), an object whose keys aren't text (`JsonIn[dict[int, str]]`). Such an app was built, and refused every
+  has lists only), an object whose keys aren't text (`JsonIn[dict[int, str]]`), and a class JSON doesn't have (a `Path`,
+  a `datetime`, an `Email`, an `Enum`, a dataclass: write `str`, a `TypedDict`; for a secret `str | SecretStr`), since
+  nothing is converted. A union is taken when JSON has one of its types. Such an app was built, and refused every
   value typed ("expected a list, found a list").
 - **`JsonIn` reads a whole number where a `float` is asked for** (`JsonIn[list[float]]` takes `[1, 2.5]`, and gives
   `1.0`): JSON has one kind of number. `true` and `false` are still no number, and nothing else is converted.

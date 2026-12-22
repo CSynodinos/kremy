@@ -70,7 +70,7 @@ def test_a_refusal_with_no_place_keeps_its_traceback(hooked: list[BaseException]
         ),
     (
         'def go(*, h: Annotated[bool, flag(short = "h")] = False): ...\nMain(go)',
-        None,                                           # before 3.14 as the def is read, from 3.14 as Main reads it
+        "app.py:5, in <module>",
         'flag(short = "h"): -h is kremy\'s, for the help. Choose another letter',
         ),
     (
@@ -103,12 +103,26 @@ def test_a_refusal_with_no_place_keeps_its_traceback(hooked: list[BaseException]
         None,                                           # the decorator's line or the def's, by Python's version
         "@flags goes above a class: @flags above class Retries",
         ),
-    ], ids = ["short", "short-h", "two-defaults", "keyword", "hide-property", "hide-names", "no-names", "flags-def"])
+    (
+        "def go(x: JsonIn[Path]): ...\nMain(go)",
+        "app.py:5, in <module>",
+        "JsonIn[Path]: JSON has no Path, and nothing in it is converted. Write str there, and make the Path from it in "
+        "the command",
+        ),
+    (
+        "class App(BaseApp):\n    def go(self, x: JsonIn[Path]): ...\nMain(App)",
+        "app.py:6, in App",
+        "JsonIn[Path]: JSON has no Path, and nothing in it is converted. Write str there, and make the Path from it in "
+        "the command",
+        ),
+    ], ids = ["short", "short-h", "two-defaults", "keyword", "hide-property", "hide-names", "no-names", "flags-def", "json-in",
+    "json-in-method"])
 def test_every_refusal_met_at_import_is_shown_alike(tmp_path: Path, source: str, place: str | None, message: str) -> None:
     (tmp_path / "app.py").write_text(
         "from typing import Annotated\n"
-        "from kremy import BaseApp, CommandGroup, Main, flag, flags, hide, hide_flags\n"
-        "\n\n"
+        "from pathlib import Path\n"
+        "from kremy import BaseApp, CommandGroup, JsonIn, Main, flag, flags, hide, hide_flags\n"
+        "\n"
         f"{source}\n",
         encoding = "utf-8",
         )

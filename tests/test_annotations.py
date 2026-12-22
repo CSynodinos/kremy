@@ -128,7 +128,7 @@ class ParsedKey(Keyed[tuple[str, Token]]):
 
 class Login(TypedDict):
     user: str
-    password: SecretStr
+    password: str | SecretStr
 
 
 @dataclass
@@ -150,7 +150,7 @@ class Plain(TypedDict):
     SecretStr, SecretStr | None, Optional[Annotated[SecretStr, "a note"]], list[SecretStr], tuple[str, SecretStr],
     dict[str, SecretStr], ApiKey, Token, Checked, Tokens, Many[SecretStr], Same[Token], Flipped[SecretStr, str], Password,
     list[Password] | None, dict[str, Token], Secrets, Sequence[Token], Parsed, ParsedKey, list[Parsed],
-    JsonIn[dict[str, SecretStr]], JsonIn[Tokens], JsonIn[Secrets], JsonIn[Login], JsonIn[list[Account]], JsonIn[Pair],
+    JsonIn[dict[str, str | SecretStr]], JsonIn[list[str | Token]], JsonIn[Secrets], JsonIn[Login], list[Account], Pair,
     ], ids = str)
 def test_a_secret_is_found_wherever_it_is(annotation: object) -> None:
     assert is_secret(annotation)

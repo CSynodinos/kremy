@@ -292,8 +292,10 @@ number is a `float` too (JSON has one kind of number: `JsonIn[list[float]]` read
 converted: a `7` where text is expected is an error, since `7` and `"7"` are different JSON (write
 `JsonIn[dict[str, str | int]]` to take both). A key written twice is refused (JSON allows it
 and Python keeps the last, silently), and so are `NaN` and `Infinity`, which JSON doesn't have. `JsonIn[T]` can be any
-type JSON can hold: `list[int]`, `dict[str, list[str]]`, a `TypedDict`, `object` for anything (a tuple, a set or an
-object whose keys aren't text is refused: JSON has none). Outside a command line, `JsonIn[T](text)`
+type JSON can hold: `list[int]`, `dict[str, list[str]]`, a `TypedDict`, `object` for anything. What JSON never gives is refused
+as the app is written, with what to write instead: a tuple, a set, an object whose keys aren't text, and a class made
+from text or numbers (a `Path`, a `datetime`, an `Email`, an `Enum`, a dataclass), since nothing is converted: write
+`str` and make it in the command. For a secret write `str | SecretStr`: it is read as text and never shown. Outside a command line, `JsonIn[T](text)`
 reads text the same way and raises `ValueError` with the reason. Quote the JSON in the shell; for a long document, read it
 from a file or the standard input with `FileOrStdin` and give the text to `JsonIn[T](...)`.
 

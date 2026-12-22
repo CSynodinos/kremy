@@ -36,7 +36,8 @@ def check_class_can_be_made(cls: type) -> None:
     Refuse a class kremy could never make an object of, which would fail only when one of its commands runs.
 
     Raises:
-        KremyDefinitionError: A method left abstract; no `__dict__` to keep `self.kremy` in.
+        KremyDefinitionError: A method left abstract; no `__dict__` to keep `self.kremy` in; a base that kept kremy from
+            reading it.
     """
     label = cls.__name__
     abstract: list[str] = sorted(getattr(cls, "__abstractmethods__", ()))
@@ -53,6 +54,14 @@ def check_class_can_be_made(cls: type) -> None:
     if cls.__dictoffset__ == 0:
         raise KremyDefinitionError(
             f"{label} has __slots__, which leave no room for what kremy keeps on it (self.kremy). Remove __slots__"
+            )
+    if "__dataclass_fields__" not in vars(cls):
+        #* Every app's class is made a dataclass by kremy's own __init_subclass__, which a base before it may never call.
+        bases = [klass.__name__ for klass in _own_classes(cls) if klass is not cls and "__init_subclass__" in vars(klass)
+                 and klass.__module__ != "typing"]
+        raise KremyDefinitionError(
+            f"{label} was never set up by kremy: the __init_subclass__ of {' or '.join(bases)} doesn't call "
+            "super().__init_subclass__(**keywords). Call it there"
             )
     return
 

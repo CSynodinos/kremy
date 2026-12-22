@@ -462,3 +462,29 @@ def test_a_plugin_s_factory_that_ends_the_program_disables_the_plugin() -> None:
         raise SystemExit("needs X")
 
     assert _plugin_reason(make).endswith("make() raised SystemExit: needs X")
+
+
+def test_a_base_that_keeps_kremy_from_reading_a_class_is_named() -> None:
+    #* Without this the class is no dataclass: a traceback, or its own flags taken for a mixin's.
+    class Quiet:
+        def __init_subclass__(cls, **keywords: object) -> None: ...
+
+    class Deploy(CommandGroup):
+        region: str = "eu"
+
+        def run(self) -> None: ...
+
+    class Canary(Quiet, Deploy):
+        share: int = 1
+
+    class Status(Quiet, CommandGroup):
+        def show(self) -> None: ...
+
+    class App(Quiet, BaseApp):
+        def ping(self) -> None: ...
+
+    for app, name in ((app_with(BaseApp, [Canary]), "Canary"), (app_with(BaseApp, [Status]), "Status"), (App, "App")):
+        assert refusal(lambda: Main(app)) == (
+            f"{name} was never set up by kremy: the __init_subclass__ of Quiet doesn't call "
+            "super().__init_subclass__(**keywords). Call it there"
+            )

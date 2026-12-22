@@ -17,6 +17,7 @@ from kremy._errors import Placeholder, RunContext, WordedProblem, usage_problem_
 from kremy._errors.fixes import _shell_join
 from kremy._scan import UsageProblem, scan_commandspec
 from kremy._spec import build_function_spec
+from kremy.testing import Runner
 from cases.errors_cases import PROGRAM, greet, USAGE_CASES, display_of
 
 
@@ -87,6 +88,27 @@ def test_every_fix_works(fn: Callable[..., object], argv: list[str], fix: str) -
     words = shlex.split(fix)[len(PROGRAM.split()):]
     scanned = scan_commandspec(build_function_spec(fn), [_SAMPLES.get(word, word) for word in words])
     assert not scanned.help
+
+
+def test_a_word_in_the_place_of_a_misspelled_flag_s_guess_is_not_one_too_many() -> None:
+    #* --nope is near --name, which may not be what was meant: Ana is then the name, and nothing is wrong with it.
+    def one(name: str) -> None: ...
+
+    def stderr(*argv: str) -> str:
+        return Runner(Main(one), program = "app").invoke(list(argv)).stderr
+
+    tail = "usage: app <name: text>\nsee: app --help\n"
+    unknown = "error: --nope is not a flag of app\n"
+    assert stderr("Ana", "--nope") == unknown + tail
+    assert stderr("Ana", "--nope=x") == unknown + tail
+    #* One word more than the names there are is one too many whatever was meant.
+    assert stderr("Ana", "Bo", "--nope") == (
+        'error: app takes at most 1 argument (<name>): "Bo" is one too many\n' + unknown + tail
+        )
+    #* Typed by its own name, it is no guess.
+    assert stderr("Ana", "--name", "Bo") == (
+        'error: app takes at most 1 argument (<name>): "Ana" is one too many\n' + tail
+        )
 
 
 def test_a_help_fix_gives_the_help() -> None:

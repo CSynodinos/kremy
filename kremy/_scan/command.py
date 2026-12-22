@@ -59,9 +59,11 @@ class CommandReader(LineReader):
         app_entries (AppEntries | None): For a class app, every flag the app declares anywhere: a flag of another
             branch is read past by its own kind, not given up on.
         words_by_place (dict[int, str]): The words typed by place, by where each is in the line, in order.
+        guessed (set[str]): The positionals only a misspelled flag may name.
     """
     app_entries: "AppEntries | None" = None
     words_by_place: dict[int, str] = field(default_factory = dict[int, str])
+    guessed: set[str] = field(default_factory = set[str])
 
     def read(self) -> None:
         """Read every word, up to a flag past which reading on would be a guess."""
@@ -112,6 +114,8 @@ class CommandReader(LineReader):
             #* Counted as filled: its fix types it (by name, or in its place), so it is no "too few" as well.
             value = self.words[self.index + 1] if count == 2 else split_flag_word(word)[1]
             self.positionals_by_name[unknown.meant.name] = value or ""
+            if unknown.kind == "unknown_flag":
+                self.guessed.add(unknown.meant.name)
         self.index += count
         return True
 
@@ -172,15 +176,17 @@ class CommandReader(LineReader):
         """
         Report too few or too many words typed by place. They fill the positionals not typed by name, in order (Python
         puts the required ones first); the rest go to `*args`, if there is one. `too_few` has the missing ones as the help
-        names them (`<name>`), `too_many` is at the first extra word.
+        names them (`<name>`), `too_many` is at the first extra word. A positional a misspelled flag may name isn't missing,
+        nor is a word typed in its place one too many (`Ana --nope`).
         """
         slots = self._open_positionals()
+        most = len(slots) + len(self.guessed - self.flag_forms.keys())
         required = sum(positional.default is REQUIRED for positional in slots)
         count = len(self.words_by_place)
         if count < required:
             missing = [f"<{without_trailing_underscore(positional.name)}>" for positional in slots[count:required]]
             self.report("too_few", "", -1, *missing)
-        elif count > len(slots) and not any(positional.variadic for positional in self.node.positionals):
-            index, word = list(self.words_by_place.items())[len(slots)]
+        elif count > most and not any(positional.variadic for positional in self.node.positionals):
+            index, word = list(self.words_by_place.items())[most]
             self.report("too_many", word, index)
         return

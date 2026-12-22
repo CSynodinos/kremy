@@ -399,14 +399,12 @@ def plain_key(key: SecretStr, *, times: int = 1) -> None:
 def test_a_secret_positional_s_name_misspelled_hides_its_word_typed_by_place() -> None:
     #* `--ky` is read as `--key` with no value: the word typed in its place is still the secret, and never shown.
     assert _stderr(plain_key, ["hunter2", "--ky"]) == (
-        'error: app takes at most 1 argument (<key>): "<secret>" is one too many\n'
         "error: --ky is not a flag of app\n"
         "usage: app <key: secret> [--times <int>]\n"
         "see: app --help\n"
         )
     #* With a value: which of the two was meant as the secret is the user's to say; both are hidden.
     assert _stderr(plain_key, ["hunter2", "--ky", "other"]) == (
-        'error: app takes at most 1 argument (<key>): "<secret>" is one too many\n'
         "error: --ky is not a flag of app\n"
         "usage: app <key: secret> [--times <int>]\n"
         "see: app --help\n"

@@ -132,6 +132,7 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 - A private `field(init = False)` set in `__post_init__` was refused for having no default.
 - An `Args:` entry whose type has parentheses of its own (`cb (Callable[[int], str], default f()): ...`) lost its doc.
 - A plugin that calls `sys.exit` as it is imported or made ended the app; it is disabled, as any that fails.
+- `app Ana --nope`, with only a `<name>` to give, also said that "Ana" is one too many: `--nope` was taken for `--name`.
 - **A `write:` line** cut a value that holds ` or `, and didn't quote a program whose path has a space; `--n1_000` for
   the flag `-n` had none (now `-n 1_000`), and a bundle's value with a dash first and a space in it (`-qt-5 degrees`)
   had none or was written without its quotes.

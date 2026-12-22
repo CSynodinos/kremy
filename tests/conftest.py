@@ -1,7 +1,7 @@
 """
 The budgets of the fuzz and soak tests. `pytest` runs both small (the `ci` profile, a few hundred soak rounds);
 `pytest --fuzz deep -m fuzz` and `pytest --soak 20000 -m soak` go hard. `-m "not fuzz and not soak"` leaves them out;
-`-m "not budget"` leaves out the start-up times (`test_startup_budget.py`).
+`-m "not budget"` leaves out the start-up times (`startup/test_startup_budget.py`).
 The fuzz tests need Hypothesis (the `dev` extra); without it they are skipped, and the rest runs.
 """
 from collections.abc import Iterator

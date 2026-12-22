@@ -1,5 +1,5 @@
 """
-What an editor reads of a class app: run by pyright (`tests/test_classes.py` does, where
+What an editor reads of a class app: run by pyright (`tests/app/test_building_blocks.py` does, where
 pyright is installed), never collected by pytest. Every `assert_type` must hold, and every line marked
 `# pyright: ignore` must be an error, or pyright reports the ignore as unnecessary.
 """

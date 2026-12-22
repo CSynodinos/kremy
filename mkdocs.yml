@@ -1,7 +1,7 @@
 # The project's site, published on GitHub Pages by .github/workflows/docs.yml:
 #   https://csynodinos.github.io/kremy/
 # Its home page is README.md (through docs/hooks.py), then a page per topic in docs/ and CHANGELOG.md; the examples of
-# all of them run in tests/test_readme.py.
+# all of them run in tests/whole/test_readme.py.
 #   pip install -e ".[docs]"
 #   mkdocs serve           # http://127.0.0.1:8000, rebuilt as you edit
 #   mkdocs build --strict  # what the workflow runs

@@ -39,7 +39,7 @@ Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 # What the tests need, and no more.
 test = ["pytest", "hypothesis"]
-# pip install -e ".[dev]": the tests' too, pyright (tests/test_classes.py runs it on tests/typing_check.py, and is
+# pip install -e ".[dev]": the tests' too, pyright (tests/app/test_building_blocks.py runs it on tests/typing_check.py, and is
 # skipped without it), the build and its twine check, and the coverage the CI reports. pyright is pinned: in strict
 # mode a new release may refuse what the last one took. Raise it by hand.
 dev = ["kremy-cli[test]", "pytest-cov", "pyright==1.1.414", "build", "twine"]
@@ -57,10 +57,12 @@ kremy = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Beside the test files, by name: cases/ and fuzzing/ (what several share).
+pythonpath = ["tests"]
 
 [tool.coverage.run]
 # python -m pytest --cov: what the suite runs of kremy, its branches too. The tests start fresh interpreters for what
-# a run imports (tests/test_imports.py); those are measured by their own assertions, not here.
+# a run imports (tests/startup/test_imports.py); those are measured by their own assertions, not here.
 source = ["kremy"]
 branch = true
 

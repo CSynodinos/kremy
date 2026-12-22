@@ -1,5 +1,5 @@
 """
-The examples of the README and of the site's pages, run: what `tests/test_readme.py` checks, and what makes the
+The examples of the README and of the site's pages, run: what `tests/whole/test_readme.py` checks, and what makes the
 coloured images (as enforced's `tools/readme_examples.py`). The pages (`PAGES`) run in order, one after another, in one
 folder: a page may run an app an earlier one wrote (`shop`, written by the class apps page, is run by the later ones).
 

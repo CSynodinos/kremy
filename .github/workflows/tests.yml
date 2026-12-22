@@ -57,7 +57,7 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install fish
 
-      # One step for every job, so none can run without the suite. pyright is installed: tests/test_classes.py checks
+      # One step for every job, so none can run without the suite. pyright is installed: tests/app/test_building_blocks.py checks
       # tests/typing_check.py with it rather than skipping. -rs names what is skipped.
       - name: Suite
         env:

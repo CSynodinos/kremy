@@ -5,6 +5,24 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 (before 1.0, a minor or patch release may still change the API; such changes are listed under **Changed** and marked
 **breaking**).
 
+## [0.8.1] - Unreleased
+
+The codebase put in order: names, modules and tests. An app behaves as with 0.8.0, but for these fixes.
+
+### Fixed
+
+- **A secret was shown in part in a `write:` line:** one with a dash first and a space in it, at the end of a bundle
+  (`"-lp-my s3cret"`), kept what follows the space.
+- A bundle's value with a dash first and a space in it (`-qt-5 degrees`) had no `write:` line.
+- The `write:` line for a positional typed by name with a word after `--` (`app --b 2 -- -a`, for `<a> <b>`) put its
+  value first, in the place of the other: it is now `app -- -a 2`.
+- `app Ana --nope`, with only a `<name>` to give, also said that "Ana" is one too many: `--nope` was taken for `--name`.
+- An app that was copied or pickled (for a pool of processes) forgot what is required: a missing argument ended in an
+  `IndexError`.
+- With `KREMY_DEBUG`, a version that can't be read (`from_distribution`) had no traceback.
+- A long choice (more than six values) was shown garbled when a value holds one of the private characters kremy marks
+  such a choice with (U+E001 to U+E003).
+
 ## [0.8.0] - Unreleased
 
 ### Added
@@ -100,8 +118,6 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
     was glued to its flag (`--token:s3cret`, `--tokens3cret`): it is now `<secret>`;
   - in a `write:` line that read a secret flag misspelled as another flag (`vault run --toen s3cret`, where `run` has
     `--times`): there is none now;
-  - in the `write:` line for a bundle typed before the command that ends in a secret with a dash first and a space in it
-    (`"-lp-my s3cret"`): what follows the space was kept;
   - in a `TableOut` cell, now masked as when it is printed.
 - **`Executable("./ls")` ran the system's `ls`:** pathlib drops the `./`, and a name with no folder is looked for on
   `PATH`. A program of the current folder is now held as its whole path. A folder of a program's name (`git/`) no longer
@@ -132,10 +148,8 @@ All notable changes to kremy (`kremy-cli` on PyPI). The format follows
 - A private `field(init = False)` set in `__post_init__` was refused for having no default.
 - An `Args:` entry whose type has parentheses of its own (`cb (Callable[[int], str], default f()): ...`) lost its doc.
 - A plugin that calls `sys.exit` as it is imported or made ended the app; it is disabled, as any that fails.
-- `app Ana --nope`, with only a `<name>` to give, also said that "Ana" is one too many: `--nope` was taken for `--name`.
 - **A `write:` line** cut a value that holds ` or `, and didn't quote a program whose path has a space; `--n1_000` for
-  the flag `-n` had none (now `-n 1_000`), and a bundle's value with a dash first and a space in it (`-qt-5 degrees`)
-  had none or was written without its quotes.
+  the flag `-n` had none (now `-n 1_000`).
 - A value that isn't one of a type's choices is told their values alone (`is not one of red | blue`), whatever wraps the
   type, and `a UUID` (was `an UUID`).
 - The usage line under an error lists `--verbose` and `--log` whatever the error was.

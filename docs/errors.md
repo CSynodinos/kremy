@@ -72,9 +72,6 @@ KremyDefinitionError: wait: the default of seconds doesn't fit its annotation: e
 **An exception your code raises** is shown with its traceback from your code down, without kremy's frames, and
 exits 1. Set `KREMY_DEBUG=1` to see everything, kremy's frames included.
 
-**Colours and boxes** are for a terminal only; a pipe or a log gets plain text. The user's environment has the last word:
-`NO_COLOR=1` turns the colours off on a terminal, `FORCE_COLOR=1` keeps them in a pipe, and `COLUMNS` sets the width.
-
 <!-- file: fetch.py -->
 ```python
 from kremy import run
@@ -133,3 +130,8 @@ see: python3 report.py --help
 $ python3 report.py --since 2019-01-01 --until 2019-02-01
 error: no records before 2020
 ```
+
+## Colours and boxes
+
+They are for a terminal only; a pipe or a log gets plain text. The user's environment has the last word: `NO_COLOR=1`
+turns the colours off on a terminal, `FORCE_COLOR=1` keeps them in a pipe, and `COLUMNS` sets the width.

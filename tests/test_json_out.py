@@ -136,8 +136,10 @@ _CONVERT = "Convert it first: text, a number, a bool, None, a list, a dict, or a
     (timedelta(minutes = 5), f"JsonOut can't write the value: a timedelta has no JSON form. {_CONVERT}"),
     ({"raw": b"ab"}, f"JsonOut can't write raw: a bytes has no JSON form. {_CONVERT}"),
     ([Order(1, 2), Order(2, timedelta(1))], f"JsonOut can't write [1].total: a timedelta has no JSON form. {_CONVERT}"),
-    #* a key with a space: the place runs to the first ": "
     ({"my key": [b"x"]}, f"JsonOut can't write my key[0]: a bytes has no JSON form. {_CONVERT}"),
+    #* a key with ": " in it, and a value whose repr has one: the place is the value's own
+    ({"a: b": [b"x: y"]}, f"JsonOut can't write a: b[0]: a bytes has no JSON form. {_CONVERT}"),
+    ({"a": Order(1, {"b: c": b"d: e"})}, f"JsonOut can't write a.total.b: c: a bytes has no JSON form. {_CONVERT}"),
     ({"n": float("nan")}, "JsonOut can't write the value: Out of range float values are not JSON compliant: nan (NaN "
                           "and the infinities are no JSON). Write None or text in its place"),
     ])
@@ -150,6 +152,8 @@ def test_what_json_can_t_hold_is_refused_where_it_is_made(value: object, message
 @pytest.mark.parametrize(("value", "where"), [
     ({(1, 2): "x"}, "the value"),
     ({"counts": {(1, 2): 3}}, "counts"),
+    ({"a: b": {(1, 2): 3}}, "a: b"),
+    ({"a: b": {("c: d", 2): 3}}, "a: b"),
     ])
 def test_a_key_that_isn_t_text_is_refused(value: object, where: str) -> None:
     with pytest.raises(KremyDefinitionError) as caught:

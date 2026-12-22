@@ -7,6 +7,7 @@ from .wording import fit_choices, fit_words
 from typing import TYPE_CHECKING, Any, Final
 from dataclasses import dataclass, field
 import re
+import sys
 
 if TYPE_CHECKING:
     from io import StringIO
@@ -41,8 +42,8 @@ class HelpRow:
         default (str): Its default as it would be typed (`1`, `5m`); empty when there is nothing to show.
         required (bool): It must be typed.
         doc (str): Its doc, or empty.
-        plugin (str): For a command or group that is a plugin, its distribution (such a row is in `Plugins`); empty
-            otherwise.
+        plugin (str): Not empty for a command or group that is a plugin, such as its distribution (the row is in
+            `Plugins`).
         broken (str): For a plugin that is disabled, why (its row says `disabled:`, in red on a terminal); empty
             otherwise.
         hidden (bool): The row is of something hidden, listed because the help was asked for with `--help-all`: it is
@@ -160,57 +161,122 @@ class HelpDisplay:
         if self.note and console.color_system is None:
             console.print()
             console.print(Text(self.note, style = _STYLE_NOTE))
-        return drawn_text(buffer)
+        return _that_can_be_written(drawn_text(buffer), sys.stdout)
+
+
+def _that_can_be_written(text: str, stream: object) -> str:
+    """
+    Text with each character the stream's encoding hasn't escaped (`\\xfc` under `PYTHONIOENCODING=ascii`, or in a pipe on
+    Windows), as Python writes to stderr: the help is never an encoding error.
+    """
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str):
+        return text
+    return text.encode(encoding, "backslashreplace").decode(encoding)
 
 
 def _rows_table(entries: tuple[HelpRow, ...], *, commands: bool, coloured: bool, width: int) -> "Table":
     """
     A table of rows: the name, the wording, then the doc with the default or `(required)` after it. A hidden row is
     dim and italic when colour is on, and marked `(hidden)` when it is off, where styling can't say it. A long choice
-    in a wording takes what the width leaves beside the names and some room for the docs.
+    in a wording takes what the width leaves beside the names and some room for the docs. Where the names and the
+    wordings leave the docs too little, each row's doc is under it instead (`_stacked_rows`): nothing is ever cropped.
     """
     from rich.cells import cell_len
     from rich.table import Table
-    from rich.text import Text
 
-    abouts = [_about(row, coloured = coloured) for row in entries]
+    abouts = [_about(row, coloured = coloured, width = width) for row in entries]
     names = max(cell_len(row.name) for row in entries)
     docs = min(_DOC_ROOM, max(cell_len(about.plain) for about in abouts))
     room = width - names - 2 * _PADDING - docs
     wordings = [fit_choices(row.wording, room) for row in entries]
-    #* A cut choice wider than its room (the fewest values, on a narrow terminal) wraps in it, rather than be cropped:
-    #* nothing of it is lost, and a line ends after a `|`, never before one.
+    #* A cut choice wider than its room (the fewest values, on a narrow terminal) wraps in it, a line ending after a
+    #* `|`, never before one.
     wraps = any(
         fitted != row.wording and cell_len(fitted) > room for row, fitted in zip(entries, wordings, strict = True)
         )
+    taken = max(cell_len(fitted) for fitted in wordings)
+    if wraps:
+        wordings = [fitted.replace(" | ", f"{KEPT_SPACE}| ") for fitted in wordings]
+        taken = max(room, *(cell_len(word) for fitted in wordings for word in fitted.split()))
+    left = width - names - taken - 2 * _PADDING
+    if left < min(_DOC_LEAST, max(cell_len(about.plain) for about in abouts)):
+        return _stacked_rows(entries, abouts, commands = commands, width = width)
+    #* A default is kept on one line with its `(default:` where it fits; a word wider than the column is folded.
+    abouts = [_about(row, coloured = coloured, width = left) for row in entries]
     table = Table.grid(padding = (0, _PADDING))
     table.add_column(no_wrap = True)
     if wraps:
-        wordings = [fitted.replace(" | ", f"{KEPT_SPACE}| ") for fitted in wordings]
-        widest = max(cell_len(word) for fitted in wordings for word in fitted.split())
-        table.add_column(width = max(room, widest))
+        table.add_column(width = taken)
     else:
         table.add_column(no_wrap = True)
-    table.add_column(ratio = 1)
+    table.add_column(ratio = 1, overflow = "fold")
     for row, fitted, about in zip(entries, wordings, abouts, strict = True):
-        #* A command's name bold; a flag's or an argument's as typed.
-        command_style = _STYLE_BROKEN if row.broken else _STYLE_GROUP if row.group else _STYLE_COMMAND
-        name = Text(row.name, style = command_style) if commands else style_line(row.name)
-        if row.hidden:
-            name = Text(row.name, style = _STYLE_HIDDEN)          # dim and slanted: one look for everything hidden
-        table.add_row(name, Text(fitted, style = _STYLE_HIDDEN if row.hidden else _STYLE_WORDING), about)
+        table.add_row(_row_name(row, commands = commands), _row_wording(row, fitted), about)
     return table
 
 
-def _about(row: HelpRow, *, coloured: bool) -> "Text":
-    """A row's last column: its doc (or why a plugin is broken), then `(required)` or its default, and `(hidden)`."""
+def _stacked_rows(entries: "tuple[HelpRow, ...]", abouts: "list[Text]", *, commands: bool, width: int) -> "Table":
+    """
+    Rows for a narrow terminal: a row's name and its wording on one line (the wording on the next when it doesn't fit),
+    its doc under them, further in.
+    """
+    from rich.cells import cell_len
+    from rich.padding import Padding
+    from rich.table import Table
+    from rich.text import Text
+
+    indent = _UNDER_A_ROW if width > 2 * _UNDER_A_ROW else 0
+    table = Table.grid()
+    table.add_column(ratio = 1, overflow = "fold")
+    for row, about in zip(entries, abouts, strict = True):
+        name = _row_name(row, commands = commands)
+        beside = width - cell_len(row.name) - _PADDING
+        fitted = fit_choices(row.wording, beside)
+        if fitted and cell_len(fitted) <= beside:
+            table.add_row(Text.assemble(name, " " * _PADDING, _row_wording(row, fitted)))
+        else:
+            table.add_row(name)
+            if fitted:
+                fitted = fit_choices(row.wording, width - indent).replace(" | ", f"{KEPT_SPACE}| ")
+                table.add_row(Padding(_row_wording(row, fitted), (0, 0, 0, indent)))
+        if about.plain:
+            table.add_row(Padding(about, (0, 0, 0, indent)))
+    return table
+
+
+def _row_name(row: HelpRow, *, commands: bool) -> "Text":
+    """A row's name: a command's bold, a flag's or an argument's as typed, one look for everything hidden."""
+    from rich.text import Text
+
+    if row.hidden:
+        return Text(row.name, style = _STYLE_HIDDEN)              # dim and slanted
+    if not commands:
+        return style_line(row.name)
+    return Text(row.name, style = _STYLE_BROKEN if row.broken else _STYLE_GROUP if row.group else _STYLE_COMMAND)
+
+
+def _row_wording(row: HelpRow, fitted: str) -> "Text":
+    """A row's wording, its long choice already cut to its room."""
+    from rich.text import Text
+
+    return Text(fitted, style = _STYLE_HIDDEN if row.hidden else _STYLE_WORDING)
+
+
+def _about(row: HelpRow, *, coloured: bool, width: int) -> "Text":
+    """
+    A row's last column: its doc (or why a plugin is broken), then `(required)` or its default, and `(hidden)`. A
+    default stays on the line of its `(default:` when the two fit the width.
+    """
+    from rich.cells import cell_len
     from rich.text import Text
 
     about = Text(f"disabled: {row.broken}" if row.broken else row.doc, style = _STYLE_BROKEN if row.broken else "")
     if row.required:
         about.append((" " if row.doc else "") + "(required)", style = _STYLE_NOTE)
     elif row.default:
-        about.append((" " if row.doc else "") + f"(default:{KEPT_SPACE}{row.default})", style = _STYLE_NOTE)
+        space = KEPT_SPACE if cell_len(f"(default: {row.default})") <= width else " "
+        about.append((" " if row.doc else "") + f"(default:{space}{row.default})", style = _STYLE_NOTE)
     if row.hidden and not coloured:
         about.append((" " if about.plain else "") + "(hidden)", style = _STYLE_HIDDEN)
     return about
@@ -222,6 +288,9 @@ _PADDING: Final = 2
 _IN_A_BOX: Final = 4
 _UNDER_A_HEADING: Final = 2
 _DOC_ROOM: Final = 24
+#* The fewest columns the docs are laid out in beside their rows; with less left they go under them, this far in.
+_DOC_LEAST: Final = 14
+_UNDER_A_ROW: Final = 4
 
 
 def _framed(heading: str, table: "Table", *, terminal: bool) -> "RenderableType":
@@ -339,7 +408,7 @@ def fitted_usage(usage: str, usage_short: str, *, width: int, terminal: bool) ->
 
     room = width - cell_len(f"{ONION if terminal else ''}usage: ")
     whole = fit_words(usage, room)
-    return whole if len(f"usage: {whole}") <= width else fit_words(usage_short, room)
+    return whole if cell_len(whole) <= room else fit_words(usage_short, room)
 
 
 def usage_grid(usage: str, *, terminal: bool) -> "Table":

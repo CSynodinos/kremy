@@ -29,11 +29,8 @@ __all__ = [
 @dispatch
 def value_wording_maker(value: object) -> str:
     """
-    Makes a string that represents the value as a user would type it. Used in the help display.
-
-    `value` making strategy is selected according to value type.
-
-    To add more types, register a new function with `@value_wording_maker.register` and implement how the value should be represented as a string.
+    A value as a user would type it: a default in the help, a choice's values, a printed result, a table's cell. One
+    version per type (`enforced.dispatch`); any other value by its own `__str__`, empty when it has none.
     """
     if type(value).__str__ is object.__str__ or value is REQUIRED or value is None or value == "":
         return ""

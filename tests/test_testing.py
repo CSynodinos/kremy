@@ -210,8 +210,7 @@ def test_on_a_terminal_the_box_the_colours_and_the_onion(runner: Runner) -> None
 
 def test_the_help_on_a_narrow_terminal(runner: Runner) -> None:
     assert plain_text(runner.invoke("--help", terminal = True, width = 50).stdout) == (
-        "\N{ONION} usage: greet <name: text> [--times <int>]\n"
-        "          [--loud]\n"
+        "\N{ONION} usage: greet <name: text> [flags]\n"
         "\n"
         "Say hello.\n"
         "\n"

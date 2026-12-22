@@ -161,7 +161,7 @@ def test_every_problem_at_once_across_the_layers(capsys: pytest.CaptureFixture[s
     assert (code, out) == (2, "")
     assert err == (
         'error: --steps: "two" is not an int\n'
-        "error: --token is required\n"
+        'error: "app.py deploy rollback" needs --token <text>\n'
         'error: --retries: "x" is not an int\n'
         "usage: python3 app.py deploy rollback --token <text> [flags]\n"
         "see: python3 app.py deploy rollback --help\n"
@@ -316,14 +316,16 @@ def worded(argv: list[str]) -> ErrorLine:
     (["deploy", "run", "v1", "--fast"], '--fast is a flag of "app.py make", not of "app.py deploy run"', ""),
     (["deploy", "run", "v1", "--regoin", "eu"], '--regoin is not a flag of "app.py deploy run"',
      "python3 app.py deploy run v1 --region eu"),
-    (["make", "--_version", "x"], '--_version is not a flag of "app.py make"', "python3 app.py make --verbose x"),
-    (["deploy", "run", "--tag", "v1"], "tag is typed by place, never by name", "python3 app.py deploy run v1"),
-    (["deploy", "run"], '"app.py deploy run" needs <tag>', "python3 app.py deploy run <tag>"),
-    (["--verbose", "make", "--verbose"], "--verbose is given twice: type it once", ""),
+    (["make", "--_version", "x"], '--_version is not a flag of "app.py make"', "python3 app.py make --version x"[:0] or
+     "python3 app.py make --verbose x"),
+    (["deploy", "run", "--tag", "v1"], "<tag> is typed by place, never by name", "python3 app.py deploy run v1"),
+    (["deploy", "run"], '"app.py deploy run" needs <tag> and --token <text>',
+     "python3 app.py deploy run <tag> --token <text>"),
+    (["--verbose", "make", "--verbose"], "--verbose is typed twice: type it once", ""),
     (["--retries", "1", "make", "a", "b"],
-     '"app.py make" takes at most 1 positional argument (<target>): b is one too many', ""),
+     '"app.py make" takes at most 1 argument (<target>): "b" is one too many', ""),
     (["deploy", "run", "v1", "--region"], "--region needs a value", "python3 app.py deploy run v1 --region <text>"),
-    (["make", "--retries", "1", "--retries", "2"], "--retries is given twice: type it once", ""),
+    (["make", "--retries", "1", "--retries", "2"], "--retries is typed twice: type it once", ""),
     ])
 def test_the_path_problems_worded(argv: list[str], text: str, fix: str) -> None:
     assert worded(argv) == ErrorLine(text, fix)
@@ -740,11 +742,11 @@ class _Levels(BaseApp):
 
 
 @pytest.mark.parametrize(("line", "said"), [
-    (["--level", "a", "go", "--level", "b", "--num", "1", "--num", "2"], ["--level is given twice", "--num is given twice"]),
-    (["--level", "a", "go", "--num", "1", "--num", "2", "--level", "b"], ["--num is given twice", "--level is given twice"]),
+    (["--level", "a", "go", "--level", "b", "--num", "1", "--num", "2"], ["--level is typed twice", "--num is typed twice"]),
+    (["--level", "a", "go", "--num", "1", "--num", "2", "--level", "b"], ["--num is typed twice", "--level is typed twice"]),
     #* typed three times it is one mistake
-    (["--level", "a", "go", "--level", "b", "--level", "c"], ["--level is given twice"]),
-    (["--env", "A=1", "go", "--env", "A=2", "--env", "A=3"], ["--env gives A twice"]),
+    (["--level", "a", "go", "--level", "b", "--level", "c"], ["--level is typed twice"]),
+    (["--env", "A=1", "go", "--env", "A=2", "--env", "A=3"], ['"A" is typed twice for --env']),
     ])
 def test_a_flag_on_both_sides_is_told_with_the_rest_in_the_order_typed(line: list[str], said: list[str]) -> None:
     code, _, err = _outcome(_Levels, line)

@@ -139,8 +139,7 @@ class UsageProblem(Exception):
 def first_with_rest(problems: list[UsageProblem]) -> UsageProblem:
     """
     A line's first problem, carrying every one after it (`also`): the one to raise. They are put in the order typed
-    here, whatever the order they were found in; the count of the words typed by place (`too_few`,
-    `too_many`), known once the whole line is read, comes last.
+    here, whatever the order they were found in; what the line lacks (`too_few`) has no place in it and comes last.
     """
     first, *rest = sorted(problems, key = lambda problem: (problem.at < 0, problem.at))
     first.also = tuple(rest)

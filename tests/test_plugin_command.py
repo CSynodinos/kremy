@@ -327,7 +327,15 @@ def test_a_disabled_hidden_plugin_is_listed_only_by_help_all(monkeypatch: pytest
 
     cli = _shop(monkeypatch, Secret)
     assert "secret" not in cli.invoke("--help").stdout
-    assert "secret (shop_p0)" in cli.invoke("--help-all").stdout
+    assert cli.invoke("--help-all").stdout.partition("Plugins\n")[2] == (
+        "  secret (shop_p0)    disabled: Secret has no __call__, and a PluginCommand is\n"
+        "                      run by it: def __call__(self, ...) (hidden)\n"
+        "\n"
+        "Global flags\n"
+        "  --verbose    Print every step.\n"
+        "\n"
+        "(hidden) marks what the help leaves out without --help-all.\n"
+        )
 
 
 def test_a_plugin_disabled_for_a_taken_name_is_listed_by_its_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:

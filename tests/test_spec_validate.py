@@ -44,13 +44,13 @@ def switch_zero(*, verbose: bool = 0) -> None: ...  # type: ignore[assignment]
     [
         (
             kwargs_,
-            "kwargs_: **options can't be given on the command line: no command line could name what it takes. Name "
+            "kwargs_: **options can't be typed on the command line: no command line could name what it takes. Name "
             "each flag as a keyword-only parameter instead (after *)",
             ),
         (
             bool_positional_default,
             "bool_positional_default: force is a bool with a default before /, which can only be a switch, and a "
-            "switch is given by name. Move it after the /, or make it keyword-only: *, force: bool = False",
+            "switch is typed by name. Move it after the /, or make it keyword-only: *, force: bool = False",
             ),
         (
             bool_plain_default,
@@ -189,7 +189,7 @@ def kwargs_private(**_options: str) -> None: ...
         #* **kwargs is refused before its name is read as private.
         (
             kwargs_private,
-            "kwargs_private: **_options can't be given on the command line: no command line could name what it "
+            "kwargs_private: **_options can't be typed on the command line: no command line could name what it "
             "takes. Name each flag as a keyword-only parameter instead (after *)",
             ),
         ],
@@ -365,20 +365,20 @@ def plain_double(dry__run: bool = False) -> None: ...
         (
             plain_before_args,
             "plain_before_args: loud would be a switch, but it comes before *rest, which Python fills only once every "
-            "parameter before it is given by place. Move it after *rest, where it is keyword-only: def "
+            "parameter before it is typed by place. Move it after *rest, where it is keyword-only: def "
             "plain_before_args(..., *rest, loud: bool = False)",
             ),
         (
             plain_switch_only_before_args,
             "plain_switch_only_before_args: loud would be a switch, but it comes before *rest, which Python fills "
-            "only once every parameter before it is given by place. Move it after *rest, where it is keyword-only: "
+            "only once every parameter before it is typed by place. Move it after *rest, where it is keyword-only: "
             "def plain_switch_only_before_args(..., *rest, loud: bool = False)",
             ),
         #* the first plain switch is named
         (
             two_plain_before_args,
             "two_plain_before_args: loud would be a switch, but it comes before *rest, which Python fills only once "
-            "every parameter before it is given by place. Move it after *rest, where it is keyword-only: def "
+            "every parameter before it is typed by place. Move it after *rest, where it is keyword-only: def "
             "two_plain_before_args(..., *rest, loud: bool = False)",
             ),
         (

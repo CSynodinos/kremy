@@ -251,7 +251,7 @@ def test_a_fixed_tuple_not_in_brackets_is_counted_as_if_it_were() -> None:
         2,
         "",
         'error: <point>: "3" is not a list: write it in brackets, items split by commas\n'
-        'error: <point>: "3" has 1 item, and it takes 2 items: write it as [int,text]\n'
+        'error: <point>: "3" has 1 item, not 2: write it as [int,text]\n'
         f"{usage}",
         )
     assert _run(point, ["x,a"]) == (
@@ -367,17 +367,17 @@ def test_a_fixed_length_tuple_s_items_are_counted() -> None:
     assert _run(point, ["[1]"]) == (
         2,
         "",
-        f'error: <point>: "[1]" has 1 item, and it takes 2 items: write it as [int,text]\n{usage}',
+        f'error: <point>: "[1]" has 1 item, not 2: write it as [int,text]\n{usage}',
         )
     assert _run(point, ["[1,a,b]"]) == (
         2,
         "",
-        f'error: <point>: "[1,a,b]" has 3 items, and it takes 2 items: write it as [int,text]\n{usage}',
+        f'error: <point>: "[1,a,b]" has 3 items, not 2: write it as [int,text]\n{usage}',
         )
     assert _run(point, ["[]"]) == (
         2,
         "",
-        f'error: <point>: "[]" has no item, and it takes 2 items: write it as [int,text]\n{usage}',
+        f'error: <point>: "[]" has no item, not 2: write it as [int,text]\n{usage}',
         )
     assert _run(point, ["[x,1]"]) == (2, "", f'error: <point> (the first): "x" is not an int\n{usage}')
 
@@ -451,7 +451,8 @@ def test_a_list_the_shell_split_is_read_whole(argv: list[str], shown: str, fix: 
     assert _run(numbers, argv) == (
         2,
         "",
-        f"error: the shell split {shown} {_SPLIT}\nwrite: show {fix}\nusage: show <counts: [int,...]>\nsee: show --help\n",
+        f'error: the shell split "{shown}" {_SPLIT}\n'
+        f"write: show {fix}\nusage: show <counts: [int,...]>\nsee: show --help\n",
         )
 
 
@@ -459,7 +460,8 @@ def test_a_space_inside_an_item_is_kept() -> None:
     assert _run(texts, ["[New", "York,Paris]"]) == (
         2,
         "",
-        f"error: the shell split [New York,Paris] {_SPLIT}\nwrite: show '[New York,Paris]'\n{_USAGE_TEXTS}",
+        f'error: the shell split "[New York,Paris]" {_SPLIT}\n'
+        f"write: show '[New York,Paris]'\n{_USAGE_TEXTS}",
         )
 
 
@@ -467,8 +469,8 @@ def test_several_split_lists_and_another_positional() -> None:
     assert _run(three, ["[1,", "2]", "[a,", "b]", "[1,x]"]) == (
         2,
         "",
-        f"error: the shell split [1, 2] {_SPLIT}\n"
-        f"error: the shell split [a, b] {_SPLIT}\n"
+        f'error: the shell split "[1, 2]" {_SPLIT}\n'
+        f'error: the shell split "[a, b]" {_SPLIT}\n'
         "write: show '[1,2]' '[a,b]' '[1,x]'\n"
         "usage: show <counts: [int,...]> <names: [text,...]> <point: [int,text]>\n"
         "see: show --help\n",
@@ -476,7 +478,7 @@ def test_several_split_lists_and_another_positional() -> None:
     assert _run(before_another, ["[1,", "2]", "Ana"]) == (
         2,
         "",
-        f"error: the shell split [1, 2] {_SPLIT}\n"
+        f'error: the shell split "[1, 2]" {_SPLIT}\n'
         "write: show '[1,2]' Ana\n"
         "usage: show <counts: [int,...]> <name: text>\n"
         "see: show --help\n",
@@ -489,7 +491,7 @@ def test_a_split_list_that_would_still_be_refused_has_no_fix_line(argv: list[str
     assert _run(numbers, argv) == (
         2,
         "",
-        f"error: the shell split {shown} {_SPLIT}\nusage: show <counts: [int,...]>\nsee: show --help\n",
+        f'error: the shell split "{shown}" {_SPLIT}\nusage: show <counts: [int,...]>\nsee: show --help\n',
         )
 
 
@@ -497,7 +499,7 @@ def test_a_word_closed_twice_was_not_split_by_the_shell() -> None:
     assert _run(texts, ["[a,", "b]]"]) == (
         2,
         "",
-        "error: show takes at most 1 positional argument (<load>): b]] is one too many\n" + _USAGE_TEXTS,
+        "error: show takes at most 1 argument (<load>): \"b]]\" is one too many\n" + _USAGE_TEXTS,
         )
 
 
@@ -507,7 +509,7 @@ def test_a_split_list_is_told_before_a_mistake_typed_after_it() -> None:
     assert _run(tell, ["[1,", "2]", "--loud=3"]) == (
         2,
         "",
-        f"error: the shell split [1, 2] {_SPLIT}\n"
+        f'error: the shell split "[1, 2]" {_SPLIT}\n'
         "error: --loud is a switch: typing it sets it, so it takes no value\n"
         "write: show '[1,2]' --loud\n"
         "usage: show <counts: [int,...]> [--loud]\n"
@@ -540,7 +542,7 @@ def test_a_split_list_in_a_group_s_command() -> None:
     result = Runner(Main(App), program = "app").invoke(["--verbose", "deploy", "run", "[a,", "b]"], width = 200)
     assert (result.exit_code, result.stderr) == (
         2,
-        f"error: the shell split [a, b] {_SPLIT}\n"
+        f'error: the shell split "[a, b]" {_SPLIT}\n'
         "write: app --verbose deploy run '[a,b]'\n"
         "usage: app deploy run <tags: [text,...]> [--verbose]\n"
         "see: app deploy run --help\n",

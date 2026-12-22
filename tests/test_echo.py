@@ -186,3 +186,11 @@ def test_without_the_log_s_module_loaded_nothing_is_logged(
     echo("dropped", log_only = True)
     assert capsys.readouterr() == ("printed only\n", "")
     assert "kremy._main_flags.log" not in sys.modules
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_a_program_with_no_console_says_nothing(stream: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    #* `pythonw` starts a program with no streams: print does nothing there, and so does echo.
+    monkeypatch.setattr(sys, stream, None)
+    echo("hello", err = stream == "stderr")
+    echo("[bold]hello[/]", err = stream == "stderr", markup = True)

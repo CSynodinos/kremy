@@ -5,15 +5,23 @@ long choice closest to what was typed; a positional typed in brackets (`[a,b]`) 
 item, or too few or too many.
 """
 from .displays import ErrorLine, RunContext
+from .hidden_secrets import value_typed_shown
+from .usage import command_name, missing_flags_words
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
-from .._spec import Positional, bracketed, dict_types, listed, without_trailing_underscore
-from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, named_aliases, type_wording
+from .._spec import CommandSpec, Flag, Positional, bracketed, dict_types, listed, without_trailing_underscore
+from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, cut_choices, named_aliases, type_wording
 from .._scan import closest_values
-from typing import Annotated, Any, Final, get_args, get_origin
+from dataclasses import replace
+from enum import EnumType
+from types import UnionType
+from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, get_args, get_origin
+import re
 
 
 __all__ = [
+    "missing_flags",
+    "missing_flags_line",
     "value_problem_line",
     ]
 
@@ -21,17 +29,23 @@ __all__ = [
 def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
     """
     A value problem worded, by enforced's `type`, the type in the help's words: `--times: "two" is not an int`, an
-    invalid value with enforced's reason, `--token is required`, an item by its place (`--tag (the second)`), any
+    invalid value with enforced's reason, `mycli needs --token <text>`, an item by its place (`--tag (the second)`), any
     other kind enforced's message; a positional typed in brackets: a word not in them (`"a" is not a list`), an empty
     item, a fixed-length tuple's items too few or too many. A secret's text is never shown. No fix line: the value is
-    the user's to choose (a word not in brackets has one, made for every such word at once: `bracketed_fix`).
+    the user's to choose (a word not in brackets has one, made for every such word at once, and so has a missing flag: `values_fix`).
     """
     spec = ctx.spec
     assert spec is not None, "a value problem comes from a command that was built"
     parameter = next(p for p in (*spec.positionals, *spec.flags) if p.name == problem.name)
+    #* A word typed for a secret flag may have filled this positional: hidden, its reason and what is close to it left out.
+    hidden = value_typed_shown(ctx, spec, problem.name, problem.item) if isinstance(parameter, Positional) else None
+    if hidden is not None:
+        problem = replace(problem, kind = "type" if problem.kind == "invalid" else problem.kind, text = None)
     head = problem.typed_as if problem.item is None else f"{problem.typed_as} ({_ordinal(problem.item)})"
     #* A secret's text is never shown (ValueProblem.text is None for one): "the value typed" stands for it.
     typed = "the value typed" if problem.text is None else f'"{problem.text}"'
+    if hidden is not None:
+        typed = f'"{hidden}"'
     marks: tuple[tuple[int, int, str], ...] = ()
     annotation = parameter.annotation
     if problem.key is not None:
@@ -43,23 +57,23 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
         #* An item is worded by its own type: a fixed-length tuple's by its place (`[int,text]`'s second is text).
         annotation = shape.items[min(problem.item, len(shape.items) - 1) if shape.fixed else 0]
     aliases = named_aliases(spec)
-    wording = type_wording(annotation, aliases = aliases)
+    expected = _expected(annotation, type_wording(annotation, aliases = aliases))
     match problem.kind:
         case "type":
-            sentence = f"{head}: {typed} is not {_as_a(wording)}"
+            sentence = f"{head}: {typed} is not {expected}"
             if (reason := _refusal_of(annotation, problem.text)) is not None:
                 sentence = f"{sentence}: {reason}"          # a checked path's own reason (`it is a folder`)
             elif meant := _meant_values(annotation, problem.text):
                 sentence = f"{sentence}: did you mean {meant}?"
         case "invalid" if problem.reason.startswith("failed check ") and _has_words(annotation):
             #* A check's own source (`failed check x > 0`) is no reason for a user: the type's wording says it.
-            sentence = f"{head}: {typed} is not {_as_a(wording)}"
+            sentence = f"{head}: {typed} is not {expected}"
         case "invalid":
-            beginning = f"{head}: {typed} is not {_as_a(wording)}: "
+            beginning = f"{head}: {typed} is not {expected}: "
             sentence = f"{beginning}{_reason_after_verdict(problem.reason)}"
             marks = _marks_of(annotation, problem.text, len(beginning))
         case "missing":
-            sentence = f"{head} is required"
+            return missing_flags_line([problem], ctx)
         case "brackets":
             sentence = f"{head}: {typed} is not a list: write it in brackets, items split by commas"
         case "empty":
@@ -69,13 +83,26 @@ def value_problem_line(problem: ValueProblem, ctx: RunContext) -> ErrorLine:
             wanted = len(shape.items) if shape is not None else 0
             shown = bracketed_wording(annotation, aliases = aliases)
             sentence = (
-                f"{head}: {typed} has {_items(typed_items)}, and it takes {_items(wanted)}: write it as {shown}"
+                f"{head}: {typed} has {_items(typed_items)}, not {wanted}: write it as {shown}"
                 )
         case _:
             #* Any other kind enforced gives: its own words, so that nothing is lost.
             sentence = f"{head}: {problem.reason}"
     hint = _filled_hint(problem, ctx)
     return ErrorLine(f"{sentence} {hint}" if hint else sentence, marks = marks)
+
+
+def missing_flags_line(problems: list[ValueProblem], ctx: RunContext) -> ErrorLine:
+    """The required flags not typed, in one sentence, as positionals are (`mycli needs --token <text>`)."""
+    assert ctx.spec is not None, "a value problem comes from a command that was built"
+    words = missing_flags_words(ctx.spec, missing_flags(problems, ctx.spec))
+    return ErrorLine(f"{command_name(ctx, ctx.spec)} needs {listed([' '.join(pair) for pair in words])}")
+
+
+def missing_flags(problems: list[ValueProblem], spec: CommandSpec) -> list[Flag]:
+    """The flags whose problem is that nothing was typed for them."""
+    names = {problem.name for problem in problems if problem.kind == "missing"}
+    return [flag for flag in spec.flags if flag.name in names]
 
 
 def _meant_values(annotation: object, text: str | None) -> str:
@@ -150,6 +177,33 @@ def _reason_after_verdict(reason: str) -> str:
     return reason
 
 
+def _expected(annotation: object, wording: str) -> str:
+    """
+    What a value should have been, as the end of `... is not ...`: a choice's values alone, whatever name it has
+    (`one of red | blue`, `auto` when there is one), a type worded by itself, or any other as `_as_a` says it.
+    """
+    if _has_words(annotation) or not _is_a_choice(annotation):
+        return _as_a(wording)
+    values = choice_values(annotation)
+    return values[0] if len(values) == 1 else f"one of {cut_choices(values, join = ' | ')}"
+
+
+def _is_a_choice(annotation: object) -> bool:
+    """Whether every value an annotation takes is one of a choice's (`Literal["auto"] | int` isn't)."""
+    if isinstance(annotation, TypeAliasType):
+        return _is_a_choice(annotation.__value__)
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is Annotated or origin in (list, set, frozenset, tuple):
+        return _is_a_choice(arguments[0])
+    if origin in (Union, UnionType):
+        return all(_is_a_choice(member) for member in arguments if member is not type(None))
+    return origin is Literal or isinstance(annotation, EnumType)
+
+
+#* Said "a" though it starts with a vowel: U as "you" (`UUID`, `URL`, `User`), one, eu.
+_SAID_WITH_A: Final = re.compile(r"U[A-Z]|[Uu](?:ser|se|uid|rl|ri|ni(?!n)|til)|[Oo]ne|[Ee]u")
+
+
 def _as_a(wording: str) -> str:
     """
     A type's wording as the end of `... is not ...`: `one of casual | formal` for a choice, as it is where it has its
@@ -159,7 +213,8 @@ def _as_a(wording: str) -> str:
         return f"one of {wording}"
     if wording.startswith(("a ", "an ", "text ", "text,")) or wording in ("text", "secret text"):
         return wording
-    return f"{'an' if wording[:1].lower() in 'aeiou' else 'a'} {wording}"
+    an = wording[:1].lower() in "aeiou" and _SAID_WITH_A.match(wording) is None
+    return f"{'an' if an else 'a'} {wording}"
 
 
 def _items(count: int) -> str:
@@ -187,8 +242,8 @@ _ORDINALS: Final = (
 
 def _filled_hint(problem: ValueProblem, context: RunContext) -> str:
     """
-    How a word typed by place came to fill a positional, when a positional before it was typed by name: `(Ana was
-    typed by place, and filled <times> because --name was given by name)`. Made from the scanner's record alone,
+    How a word typed by place came to fill a positional, when a positional before it was typed by name: `("Ana" was
+    typed by place, and filled <times> because --name was typed by name)`. Made from the scanner's record alone,
     never worked out again. Empty when no positional before it was named, or it was itself named.
     """
     spec, scanned = context.spec, context.scanned
@@ -201,8 +256,8 @@ def _filled_hint(problem: ValueProblem, context: RunContext) -> str:
     if not named:
         return ""
     word = scanned.placed_positionals[problem.name]
-    typed = "it" if problem.text is None else word
+    typed = "it" if problem.text is None else f'"{word}"'
     names = listed(named)
     verb = "was" if len(named) == 1 else "were"
     shown = without_trailing_underscore(problem.name)
-    return f"({typed} was typed by place, and filled <{shown}> because {names} {verb} given by name)"
+    return f"({typed} was typed by place, and filled <{shown}> because {names} {verb} typed by name)"

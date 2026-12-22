@@ -1,6 +1,6 @@
 """
 One word of a command line: whether it is a flag, its name and its value after `=`, a bundle of short switches,
-what can be typed by name, how a flag is spelled in a fix, and how many words a flag takes.
+what can be typed by name, and how many words a flag takes.
 """
 from .._spec import Flag, Node, Positional, forms_of, reads_as_int, without_trailing_underscore
 from typing import Final, NamedTuple
@@ -10,7 +10,6 @@ import re
 __all__ = [
     "AppEntries",
     "find_glued_int_flag",
-    "flag_spellings",
     "flag_table",
     "HELP",
     "HELP_ALL",
@@ -190,11 +189,3 @@ def typed_at(entry: Flag, spec: Node, words: list[str], start: int, end: int) ->
 def is_switch(entry: Flag | Positional) -> bool:
     """Whether what a name was typed for takes no value. A positional typed by name always takes one."""
     return isinstance(entry, Flag) and entry.kind in ("switch", "count")
-
-
-def flag_spellings(entry: Flag | Positional) -> str:
-    """How a flag can be typed, for a fix: `--dry-run or --dry_run`, `--from or --from_`, `--verbose`, `-n`."""
-    as_written = f"--{entry.name}"
-    if len(entry.form) > 2 and as_written != entry.form:
-        return f"{entry.form} or {as_written}"
-    return entry.form

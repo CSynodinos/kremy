@@ -158,6 +158,15 @@ def test_a_cell_with_no_one_text_is_refused_as_a_result_is(cell: object, what: s
         )
 
 
+def test_a_table_in_a_cell_is_refused() -> None:
+    with pytest.raises(KremyDefinitionError) as caught:
+        TableOut([[TableOut([["x"]], columns = ["t"])]], columns = ["a"])
+    assert str(caught.value) == (
+        'TableOut row 1, column "a" holds an object of type TableOut, which has no one text: write it as text first (a '
+        "str, or a join of its items)"
+        )
+
+
 def test_a_list_of_tables_is_refused_where_the_app_is_built() -> None:
     def tables() -> list[TableOut]: ...
 
@@ -237,6 +246,20 @@ def test_a_loop_left_early_stops_the_bar_and_later_prints_stay_on_the_standard_o
     result = Runner(Main(work), program = "app").invoke([], terminal = True)
     assert (result.exit_code, plain_text(result.stdout)) == (0, "after the break\n")
     assert "after the break" not in plain_text(result.stderr)
+
+
+@pytest.mark.parametrize("label", ["Copying [web] to [prod]", "Copying logs[/old]", "[bold]", "ends in \\"])
+def test_brackets_in_a_label_are_shown_as_they_are(label: str) -> None:
+    def work() -> None:
+        list(progress(["a"], label = label))
+        with status(label):
+            pass
+
+    result = Runner(Main(work), program = "app").invoke([], terminal = True)
+    bar, spinner = plain_text(result.stderr).splitlines()[-1], plain_text(result.stderr)
+    assert result.exit_code == 0, result.stderr
+    assert label in bar or label in spinner
+    assert spinner.count(label) >= 2                            # the bar's and the spinner's
 
 
 def test_a_status_inside_a_progress_loop_keeps_the_bar_and_the_output() -> None:

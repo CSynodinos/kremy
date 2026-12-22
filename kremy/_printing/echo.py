@@ -101,14 +101,15 @@ def echo(
             from .._main_flags.log import log_echo
             log_echo(_markup_without_tags(str(message)) if markup else str(message), to_stderr, verbose > 0, False)
         return
-    stream = sys.stderr if to_stderr else sys.stdout
-    keeps_colour = color is True or (color is None and _is_terminal(stream))
+    stream: TextIO | None = sys.stderr if to_stderr else sys.stdout
+    keeps_colour = color is True or (color is None and stream is not None and _is_terminal(stream))
     text = str(message)
     if markup:
         text = _markup_as_terminal_codes(text) if keeps_colour else _markup_without_tags(text)
     if not keeps_colour:
         text = _ANSI.sub("", text)
-    stream.write(text + "\n" if nl else text)
+    if stream is not None:                              # a program started with no console has none (`pythonw`)
+        stream.write(text + "\n" if nl else text)
     if logging:
         from .._main_flags.log import log_echo
         log_echo(text, to_stderr, verbose > 0, True)

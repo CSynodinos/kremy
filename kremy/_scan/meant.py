@@ -4,7 +4,7 @@ negated switch, a positional typed by place only, or a name that isn't there (th
 reading on past it would be a guess.
 """
 from .problems import UsageProblem
-from .words import AppEntries, flag_spellings, is_switch, looks_like_flag
+from .words import AppEntries, is_switch, looks_like_flag
 from .._spec import Flag, Node, Positional, flag_form, get_displayed_entries
 from collections.abc import Iterable
 from typing import Final, NamedTuple
@@ -165,18 +165,6 @@ def _with_value(spelling: str, entry: Flag | Positional, word: str) -> str:
     return f"{spelling}={value}" if equals and not is_switch(entry) else spelling
 
 
-def _dash_count_fix(entry: Flag | Positional, word: str) -> str:
-    """
-    The word to write for a flag typed with the wrong number of dashes, a value after `=` kept (`-region=eu` gives
-    `--region=eu`), except for a switch, which takes none.
-    """
-    spellings = flag_spellings(entry)
-    _, equals, value = word.partition("=")
-    if not equals or is_switch(entry):
-        return spellings
-    return " or ".join(f"{spelling}={value}" for spelling in spellings.split(" or "))
-
-
 class _Misread(NamedTuple):
     """A flag word that names no flag: its problem, and what it was read as (`None`: nobody's, so stop there)."""
     problem: UsageProblem
@@ -212,11 +200,11 @@ def unknown_flag_problem(
         entry = table[f"-{name}"]
         if entry.form != f"-{name}":
             return _Misread(UsageProblem("dash_count", word, spec, fix = _with_value(f"-{name}", entry, word)), entry)
-        return _Misread(UsageProblem("dash_count", word, spec, fix = _dash_count_fix(entry, word)), entry)
+        return _Misread(UsageProblem("dash_count", word, spec, fix = _with_value(entry.form, entry, word)), entry)
     if dashes == "-" and len(name) > 1:
         if f"--{name}" in table:
             entry = table[f"--{name}"]
-            return _Misread(UsageProblem("dash_count", word, spec, fix = _dash_count_fix(entry, word)), entry)
+            return _Misread(UsageProblem("dash_count", word, spec, fix = _with_value(entry.form, entry, word)), entry)
         first = table.get(f"-{name[0]}")
         if first is not None and not is_switch(first):
             #* The value as typed, not as the name was read (`_` kept): -nmy_file is -n my_file, never -n my-file.
@@ -243,6 +231,6 @@ def unknown_flag_problem(
         kind = "unknown_flag",
         word = word,
         spec = spec,
-        fix = flag_spellings(table[closest]) if closest else "",
+        fix = table[closest].form if closest else "",
         )
     return _Misread(problem, meant)

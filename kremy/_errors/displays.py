@@ -4,7 +4,7 @@ What a display of something gone wrong holds, already worded, and how it is draw
 1), the app's `Fail` (`FailDisplay`, 1); and what a display needs to know of the run (`RunContext`). rich is imported
 only in `render()`.
 """
-from .._spec import CommandSpec, Flag
+from .._spec import CommandSpec, Flag, Positional
 from .._help import KEPT_SPACE, ONION, drawing_console, drawn_text, fitted_usage, style_line, usage_grid
 from .._scan import ScannedCommand
 from collections.abc import Callable, Mapping
@@ -49,11 +49,13 @@ class ErrorLine:
         typed (str): The line as typed, quoted as `fix` is: what `fix` changes in it is drawn bold.
         marks (tuple[tuple[int, int, str], ...]): Parts of `text` drawn in a style (`(start, end, "bold")`), where a type
             words its own reason and knows which parts matter (a place, the value found there); never in the text itself.
+        from_the_app (bool): The app's own message (`UsageError`): its line breaks and tabs are kept.
     """
     text: str
     fix: str = ""
     typed: str = field(default = "", compare = False)
     marks: tuple[tuple[int, int, str], ...] = field(default = (), compare = False)
+    from_the_app: bool = False
 
 
 @dataclass(frozen = True, slots = True)
@@ -92,6 +94,7 @@ class ErrorDisplay:
             str: The error, ending in a newline, ready for `print(..., end = "", file = sys.stderr)`.
         """
         from rich.box import ROUNDED
+        from rich.cells import cell_len
         from rich.console import Group
         from rich.panel import Panel
         from rich.text import Text
@@ -113,7 +116,8 @@ class ErrorDisplay:
             #* The sentence, with the parts its type marked in their style (same length: `sentence` swaps characters).
             #* A control character the user typed is shown escaped (`\n`, `\x1b`): the sentence stays one line, and
             #* sends the terminal no code of its own; `at` keeps the marks on the characters they were on.
-            shown = [_visible(char) for char in problem.text]
+            kept = "\n\t" if problem.from_the_app else ""
+            shown = [char if char in kept else _visible(char) for char in problem.text]
             at = [0]
             for part in shown:
                 at.append(at[-1] + len(part))
@@ -125,7 +129,7 @@ class ErrorDisplay:
         if terminal:
             #* A fix line wider than the box goes under it, whole (the terminal wraps it, a copy keeps it one line):
             #* all of them, in order, so none is read as another problem's.
-            inside = all(len(f"write: {problem.fix}") <= console.width - 4 for problem in self.problems)
+            inside = all(cell_len(f"write: {problem.fix}") <= console.width - 4 for problem in self.problems)
             lines: list[Text] = []
             for problem in self.problems:
                 lines.append(said(problem))
@@ -155,6 +159,11 @@ class ErrorDisplay:
         see = Text.assemble(ONION if terminal else "", ("see:", _STYLE_SEE), " ", style_line(f"{self.program} --help"))
         console.print(see)
         return drawn_text(buffer)
+
+
+def _app_text(message: str) -> str:
+    """A message of the app's as shown: its line breaks and tabs kept, any other control character escaped."""
+    return "".join(char if char in "\n\t" else _visible(char) for char in message.replace("\r\n", "\n"))
 
 
 def _visible(char: str) -> str:
@@ -256,7 +265,7 @@ class FailDisplay:
         if terminal:
             console.print(
                 Panel(
-                    renderable = Text(self.message),
+                    renderable = Text(_app_text(self.message)),
                     title = Text("Error", style = _STYLE_ERROR),
                     title_align = "left",
                     box = ROUNDED,
@@ -265,10 +274,10 @@ class FailDisplay:
                     )
                 )
         else:
-            console.print(Text.assemble(("error:", _STYLE_ERROR), " ", self.message))
+            console.print(Text.assemble(("error:", _STYLE_ERROR), " ", _app_text(self.message)))
         if self.traceback:
             console.print()
-            console.print(Text(self.traceback.rstrip("\n")), soft_wrap = True)
+            console.print(Text(_app_text(self.traceback.rstrip("\n"))), soft_wrap = True)
         return drawn_text(buffer)
 
 
@@ -290,8 +299,8 @@ class RunContext:
         debug (bool): `KREMY_DEBUG` is on: nothing hidden.
         rescan (Callable[[list[str]], object] | None): Reads a command line as the run read its own, raising
             `UsageProblem` if it can't: a `write:` line is shown only if it reads clean. `None`: not checked.
-        secret_flags (Mapping[str, Flag]): Every flag the app takes a secret by, at any layer, by form (`--token`, a
-            group's `--signing-key`): its value is hidden wherever it is typed, also where the line reaches another
+        secret_flags (Mapping[str, Flag | Positional]): Everything the app takes a secret by, at any layer, by form
+            (`--token`, a group's `--signing-key`, a positional typed by name): its value is hidden wherever it is typed, also where the line reaches another
             command than the one that has it.
     """
     argv: tuple[str, ...]
@@ -301,7 +310,7 @@ class RunContext:
     scanned: ScannedCommand | None = None
     debug: bool = False
     rescan: Callable[[list[str]], object] | None = None
-    secret_flags: Mapping[str, Flag] = field(default_factory = dict[str, Flag])
+    secret_flags: Mapping[str, Flag | Positional] = field(default_factory = dict[str, Flag | Positional])
 
 
 def changed_words(typed: str, fix: str) -> list[tuple[int, int]]:

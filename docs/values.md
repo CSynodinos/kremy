@@ -170,7 +170,7 @@ write: pairs --env REGION=VALUE
 usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
 see: pairs --help
 $ pairs --env A=1 --env A=2
-error: --env gives A twice: type it once
+error: "A" is typed twice for --env: type it once
 usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
 see: pairs --help
 $ pairs --limit cpu=many
@@ -237,7 +237,8 @@ write: sizes '[1,2]'
 usage: sizes <sizes: [int,...]> [<unit: text>]
 see: sizes --help
 $ sizes [1, 2]
-error: the shell split [1, 2] at its spaces: write it without them, or in quotes
+error: the shell split "[1, 2]" at its spaces: write it without them, or in
+quotes
 write: sizes '[1,2]'
 usage: sizes <sizes: [int,...]> [<unit: text>]
 see: sizes --help

@@ -7,7 +7,6 @@ from .words import (
     HELP,
     HELP_ALL,
     AppEntries,
-    flag_spellings,
     flag_table,
     find_glued_int_flag,
     help_asked,
@@ -177,7 +176,7 @@ def read_command_words(
             problems = problems,
             )
         try:
-            _check_positional_count(spec, positionals, named_positionals)
+            _check_positional_count(spec, positionals, positional_at, named_positionals)
         except UsageProblem as problem:
             problems.append(problem)
     #* Which positional each word by place filled, recorded where they are filled.
@@ -300,7 +299,6 @@ def _read_named(
     at = index - 1
     #* A fix keeps the form typed: -v stays -v, never --verbose.
     typed = split_flag_word(word)[0]
-    spellings = typed if typed != entry.form else flag_spellings(entry)
     flag_forms.setdefault(entry.name, []).append(typed)
 
     def problem(kind: ProblemKind, fix: str, typed_value: str = "") -> UsageProblem:
@@ -317,9 +315,9 @@ def _read_named(
     again = len(flag_forms[entry.name]) == 2
     if is_switch(entry):
         if value is not None:
-            problems.append(problem("switch_value", spellings))
+            problems.append(problem("switch_value", typed))
         elif entry.name in flags and again:
-            problems.append(problem("given_twice", spellings))
+            problems.append(problem("given_twice", typed))
         flags[entry.name] = 1 if isinstance(entry, Flag) and entry.kind == "count" else True
         return index
     if value is None:
@@ -331,7 +329,7 @@ def _read_named(
         index += 1
     if isinstance(entry, Positional):
         if entry.name in named_positionals and again:
-            problems.append(problem("given_twice", spellings))
+            problems.append(problem("given_twice", typed))
         named_positionals[entry.name] = value
     elif entry.kind == "list":
         gathered = flags.setdefault(entry.name, [])
@@ -352,7 +350,7 @@ def _read_named(
             pairs[key] = text
     elif entry.name in flags:
         if again:
-            problems.append(problem("given_twice", spellings))
+            problems.append(problem("given_twice", typed))
     else:
         flags[entry.name] = value
     return index
@@ -509,6 +507,7 @@ def _join_split_lists(
 def _check_positional_count(
     spec: CommandSpec,
     positionals: list[str],
+    positional_at: list[int],
     named_positionals: dict[str, str],
     ) -> None:
     """
@@ -529,5 +528,6 @@ def _check_positional_count(
             )
         raise UsageProblem("too_few", "", spec, fix = missing)
     if not variadic and len(positionals) > len(open_slots):
-        raise UsageProblem("too_many", positionals[len(open_slots)], spec)
+        extra = len(open_slots)
+        raise UsageProblem("too_many", positionals[extra], spec, at = positional_at[extra])
     return

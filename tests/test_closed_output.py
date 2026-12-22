@@ -103,7 +103,7 @@ def test_the_app_s_own_exit_code_is_kept(folder: Path) -> None:
 
 def test_a_wrong_line_and_a_fault_are_still_said_on_stderr(folder: Path) -> None:
     assert _shell(f"(sleep 0.2; exec $app small extra) | true; {_CODE}", folder) == ("2\n", (
-        "error: \"app.py small\" takes no positional arguments: extra is one too many\n"
+        "error: \"app.py small\" takes no arguments: \"extra\" is one too many\n"
         "usage: python3 app.py small [--log <file>]\n"
         "see: python3 app.py small --help\n"
         ))

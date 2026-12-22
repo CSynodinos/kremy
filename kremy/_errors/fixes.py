@@ -3,42 +3,29 @@ A fix line: the edits a problem's fix makes to the words typed, made at once for
 to be shown only if it reads clean, and quoted for the shell (a placeholder, `<name>`, left as the help writes it).
 """
 from .displays import RunContext
+from .hidden_secrets import Placeholder, words_with_secrets_hidden
 from .._help import KEPT_SPACE
 from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, bracketed_parts, forms_of
 from .._values.bind import ValueProblems, bind_parameters, brackets_are_read
-from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
+from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass, replace
-from typing import NamedTuple
 import shlex
 import sys
 
 
 __all__ = [
     "apply_edits",
-    "bracketed_fix",
     "Edit",
     "Fix",
     "node_reached",
-    "Placeholder",
     "positional_in_place",
-    "reads_clean",
     "replace_value",
     "replace_word",
-    "SECRET_PLACEHOLDER",
-    "sentence_with_secrets_hidden",
     "shell_line",
     "split_list_is_read",
-    "words_with_secrets_hidden",
+    "values_fix",
+    "word_index",
     ]
-
-
-class Placeholder(str):
-    """
-    A word of a fix line kremy wrote for the user to replace (`<name>`, `<eu|us>`), as the help writes one: never
-    quoted for the shell, read as its first choice when the line is read again. Marked by its type, never its shape:
-    a value the user typed as `<html>` is theirs, and quoted.
-    """
-    __slots__ = ()
 
 
 @dataclass(frozen = True, slots = True)
@@ -84,32 +71,35 @@ def apply_edits(argv: tuple[str, ...], edits: list[Edit]) -> list[str] | None:
     return words
 
 
-def reads_clean(ctx: RunContext, words: list[str]) -> bool:
+def node_reached(ctx: RunContext, words: list[str], fallback: Node) -> Node | None:
     """
-    Whether a fix line reads clean, as the run read its own line; a placeholder stands for a value the user chooses
-    (`<eu|us>` read as `eu`). True when the run gave no way to read it.
+    What a fix line reaches when it is read again as the run read its own, a placeholder as a value the user chooses
+    (`<eu|us>` read as `eu`): the command whose flags say which of its values are secret, which may be another than the
+    problem's once the fix names the command. `None` when the line doesn't read clean, so it is no fix; `fallback` when
+    the run gave no way to read it.
     """
     if ctx.rescan is None:
-        return True
+        return fallback
     filled = [word[1:-1].split("|")[0] if isinstance(word, Placeholder) else word for word in words]
     try:
-        ctx.rescan(filled)
+        reached = ctx.rescan(filled)
     except UsageProblem as problem:
         #* A line with a placeholder is a step, not the end: once the command is chosen, its own arguments are still
         #* to come. It may still need what the user supplies (a command, a positional), never anything else.
         still = {kind.kind for kind in (problem, *problem.also)}
-        return any(isinstance(word, Placeholder) for word in words) and still <= {"missing_command", "too_few"}
-    return True
+        to_fill = any(isinstance(word, Placeholder) for word in words) and still <= {"missing_command", "too_few"}
+        return problem.spec if to_fill else None
+    return reached if isinstance(reached, (CommandSpec, GroupSpec, AppSpec)) else fallback
 
 
-def _word_index(problem: UsageProblem, ctx: RunContext) -> int:
+def word_index(problem: UsageProblem, ctx: RunContext) -> int:
     """The place of a problem's word in argv: as the scanner found it, else looked for (a problem made by hand)."""
     return problem.at if problem.at >= 0 else _index_of(ctx, problem.word, problem.start)
 
 
 def replace_word(problem: UsageProblem, ctx: RunContext, *words: str) -> Fix:
     """The fix that replaces a problem's word with `words` (none: the word left out)."""
-    return Fix((Edit(_word_index(problem, ctx), 1, words),))
+    return Fix((Edit(word_index(problem, ctx), 1, words),))
 
 
 def replace_value(problem: UsageProblem, ctx: RunContext, value: str) -> Fix:
@@ -121,7 +111,7 @@ def replace_value(problem: UsageProblem, ctx: RunContext, value: str) -> Fix:
         return replace_word(problem, ctx, head, value) if isinstance(value, Placeholder) else replace_word(
             problem, ctx, f"{head}={value}",
             )
-    return Fix((Edit(_word_index(problem, ctx) + 1, 1, (value,)),))
+    return Fix((Edit(word_index(problem, ctx) + 1, 1, (value,)),))
 
 
 def _index_of(ctx: RunContext, word: str, start: int = 0) -> int:
@@ -140,210 +130,6 @@ def shell_line(ctx: RunContext, words: list[str]) -> str:
     """The program, then the words quoted for the shell (`_shell_join`)."""
     joined = _shell_join(words)
     return f"{ctx.program} {joined}".rstrip() if joined else ctx.program
-
-
-#* A secret's value is never shown: where it was typed, a fix line has the placeholder the help writes for it.
-SECRET_PLACEHOLDER = "<secret>"
-
-
-def node_reached(ctx: RunContext, words: list[str], fallback: Node) -> Node:
-    """
-    What a fix line reaches when read again (a placeholder as its first choice): the command whose flags say which
-    of its values are secret, which may be another than the problem's once the fix names the command. `fallback`
-    when the run gave no way to read it.
-    """
-    if ctx.rescan is None:
-        return fallback
-    filled = [word[1:-1].split("|")[0] if isinstance(word, Placeholder) else word for word in words]
-    try:
-        reached = ctx.rescan(filled)
-    except UsageProblem as problem:
-        return problem.spec
-    return reached if isinstance(reached, (CommandSpec, GroupSpec, AppSpec)) else fallback
-
-
-def words_with_secrets_hidden(
-    ctx: RunContext,
-    node: Node,
-    words: list[str],
-    read_positionals: bool = True,
-    ) -> list[str]:
-    """
-    The words of a line with each secret value it holds replaced by `<secret>`, found by its place (never by its text,
-    which may also be a command's or another value's): a word that is one, or the value after a flag word's `=`, glued
-    to its short form, or after a pair's key (`--password=<secret>`, `-p<secret>`, `db=<secret>`).
-
-    Args:
-        ctx (RunContext): The run: the app's secret flags at every layer (`RunContext.secret_flags`).
-        node (Node): What the line reaches (`node_reached`).
-        words (list[str]): The line's words.
-        read_positionals (bool): Whether a secret positional's place is read too: not in the line typed when there is a
-            fix line (an unknown flag there may have taken the next word, so a place is a guess).
-    """
-    shown = list(words)
-    for secret in _secrets_in_line(ctx, node, words, read_positionals):
-        shown[secret.at] = _hidden(words[secret.at], secret.value)
-    return shown
-
-
-def sentence_with_secrets_hidden(text: str, problem: UsageProblem, ctx: RunContext) -> str:
-    """
-    A problem's sentence with the secret its own word holds hidden, that word written as a fix line writes it
-    (`-qp<secret>: -p takes a value`), a secret value it quotes after its flag (`"<secret>" has no =`), and the whole
-    word when it follows a secret flag left without a value (`--key -s3cret`: it was meant as the secret). Only those
-    words, by their place in the line: never another part of the sentence that happens to be the same text.
-    """
-    at = _word_index(problem, ctx)
-    typed = list(ctx.argv)
-    if problem.kind == "unknown_flag" and not problem.fix and 0 < at < len(typed):
-        if _takes_a_secret_next(ctx, problem.spec, typed[at - 1]):
-            #* `--key -s3cret`: read as a flag, so the secret flag has no value; but it is no flag of the app, nor near
-            #* one, so it is what the user typed for the secret. A flag (or one a letter off) is told as itself.
-            return _word_hidden(text, typed[at], SECRET_PLACEHOLDER)
-    for secret in _secrets_in_line(ctx, problem.spec, typed, True):
-        if secret.at not in (at, at + 1):
-            continue
-        word = typed[secret.at]
-        if f'"{word}"' in text or secret.at == at:
-            text = _word_hidden(text, word, _hidden(word, secret.value))
-    return text
-
-
-def _word_hidden(text: str, word: str, shown: str) -> str:
-    """A sentence with a word that stands alone in it (quoted or not), written as `shown`: the first place only."""
-    import re
-
-    alone = rf"(?<![^\s\"']){re.escape(word)}(?![^\s\"',:;.!?])"
-    return re.sub(alone, lambda _: shown, text, count = 1)
-
-
-def _takes_a_secret_next(ctx: RunContext, node: Node, word: str) -> bool:
-    """Whether a word is a secret flag that takes the next word as its value (`--key`, `-key`, `-qk`; not `--key=x`)."""
-    from .._values.bind import is_secret
-
-    named = _flags_named_by_word(word, {**ctx.secret_flags, **flag_table(node)})
-    return bool(named) and named[-1][2] and is_secret(named[-1][0].annotation)
-
-
-def _hidden(word: str, secret: str) -> Placeholder:
-    """A word holding a secret, written with `<secret>` for it: the word itself, or its end (`--password=<secret>`)."""
-    return Placeholder(word[:-len(secret)] + SECRET_PLACEHOLDER if word != secret else SECRET_PLACEHOLDER)
-
-
-def _pair_value(entry: Flag | Positional, value: str) -> str:
-    """
-    A dict flag's secret: the value after the pair's key (`db=x` is `x`; `db=` holds none), the whole word when it has
-    no `=` (the user's mistake: it may be the value).
-    """
-    if isinstance(entry, Flag) and entry.kind == "dict" and "=" in value:
-        return value.partition("=")[2]
-    return value
-
-
-class _SecretTyped(NamedTuple):
-    """A secret value in a line: the word that holds it (as the word, or at its end: `--password=x`, `-px`)."""
-    at: int
-    value: str
-
-
-def _secrets_in_line(ctx: RunContext, node: Node, words: list[str], read_positionals: bool) -> list[_SecretTyped]:
-    """
-    The secret values of a line, read as the scanner reads it: after a secret flag's form (`--password x`,
-    `--password=x`, `-p x`, `-px`, a bundle's last letter), and with `read_positionals`, in a secret positional's place.
-    Never a placeholder: that is kremy's own word (`<password>`), where the user is still to type.
-    """
-    from .._values.bind import is_secret
-
-    #* The app's secret flags at every layer, then the node's own: a flag the node hasn't is still a secret's.
-    named_entries: dict[str, Flag | Positional] = {**ctx.secret_flags, **flag_table(node)}
-    found: list[_SecretTyped] = []
-    by_place: list[int] = []
-    typed_by_name: set[str] = set()
-    position, after_dashes = 0, False
-    while position < len(words):
-        at, word = position, words[position]
-        position += 1
-        if word == "--" and not after_dashes:
-            after_dashes = True                         # what follows is typed by place, a `--` among it too
-            continue
-        if after_dashes or not looks_like_flag(word):
-            by_place.append(at)
-            continue
-        for entry, value, takes_next in _flags_named_by_word(word, named_entries):
-            value_at = at
-            if takes_next:
-                #* As the scanner reads it: a word that looks like a flag (`--`, `-x`) is no value, and is read itself.
-                if position >= len(words) or looks_like_flag(words[position]):
-                    continue
-                value, value_at = words[position], position
-                position += 1
-            #* Typed by name only by its own form, with its value: a form misspelled (`--pasword x`) or without one
-            #* (`--password` last) leaves a secret positional's word typed by place its secret, hidden rather than risked.
-            if not (word.startswith("--") and split_flag_word(word)[0] not in named_entries):
-                typed_by_name.add(entry.name)
-            if value and is_secret(entry.annotation) and (secret := _pair_value(entry, value)):
-                found.append(_SecretTyped(value_at, secret))
-    if read_positionals:
-        #* The words typed by place: past the command's own words, a positional's each, in order (`*args` the rest).
-        by_place = by_place[len(node.command_sequence):]
-        positionals_left = [positional for positional in node.positionals if positional.name not in typed_by_name]
-        for index, at in enumerate(by_place):
-            positional = positionals_left[min(index, len(positionals_left) - 1)] if positionals_left else None
-            if positional is None or (index >= len(positionals_left) and not positional.variadic):
-                break
-            if is_secret(positional.annotation) and words[at]:
-                found.append(_SecretTyped(at, words[at]))
-    return [secret for secret in found if not isinstance(words[secret.at], Placeholder)]
-
-
-def _flags_named_by_word(
-    word: str,
-    table: dict[str, Flag | Positional],
-    ) -> list[tuple[Flag | Positional, str | None, bool]]:
-    """
-    What a flag word names, each with its value: typed after `=` or glued to a short form (`-px`), or `None` and
-    `True` when it is the next word's. A bundle of short forms (`-qp`) names each letter, past one it doesn't know (so a
-    secret glued after it is still found: a value is hidden rather than risked); a long form it doesn't know: none.
-    """
-    form, value = split_flag_word(word)
-    #* As the scanner reads it: a word with one dash too few for a long name is that flag (`-key` is `--key`).
-    entry = table.get(form) or (table.get(f"-{form}") if not form.startswith("--") and len(form) > 2 else None)
-    if entry is not None:
-        return [(entry, value, value is None and not is_switch(entry))]
-    if word.startswith("--"):
-        #* A long form it doesn't know (`--tokn`, `---token`): the flag the scanner would offer for it, if a secret's.
-        near = _secret_flag_offered(form, table)
-        return [(near, value, value is None)] if near is not None else []
-    flags_named: list[tuple[Flag | Positional, str | None, bool]] = []
-    unknown_letter = False
-    for index, letter in enumerate(word[1:], start = 1):
-        entry = table.get(f"-{letter}")
-        if entry is None:
-            unknown_letter = True                       # -xpVALUE: what follows may still hold a value
-            continue
-        if not is_switch(entry):
-            #* Its value follows its letter, after `=` or glued (`-qp=x`, `-qpx`), as the scanner reads it; the next
-            #* word only in a word the scanner reads as a bundle (past an unknown letter, `-quick` is no bundle).
-            rest = word[index + 1:]
-            glued = rest[1:] if rest.startswith("=") else rest
-            if glued or not unknown_letter:
-                flags_named.append((entry, glued or None, not rest))
-            return flags_named
-        flags_named.append((entry, None, False))
-    return flags_named
-
-
-def _secret_flag_offered(form: str, table: dict[str, Flag | Positional]) -> Flag | Positional | None:
-    """
-    The flag a long form no flag has is closest to, its dashes made two (`---token` is `--token`), when it is a secret
-    flag: what the user meant to type a secret after. `None` when it is another flag, or none.
-    """
-    from .._values.bind import is_secret
-
-    bare = "--" + form.lstrip("-")
-    offered = bare if bare in table else closest_name(bare, [typed for typed in table if typed.startswith("--")])
-    entry = table.get(offered) if offered else None
-    return entry if entry is not None and is_secret(entry.annotation) else None
 
 
 def positional_in_place(
@@ -397,9 +183,10 @@ def positional_in_place(
     return [*head, *rest[:at], value, *rest[at:]]
 
 
-def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple[str, str]:
+def values_fix(ctx: RunContext, spec: CommandSpec, names: list[str], missing: list[str]) -> tuple[str, str]:
     """
-    The fix line for positionals typed without brackets or with an empty item: each one's word written in brackets,
+    The fix line for the required flags not typed (`--token <text>`, after the words typed), and for positionals typed
+    without brackets or with an empty item: each one's word written in brackets,
     its empty items left out (`a,b` as `[a,b]`, `[a` as `[a]`, `[a,,b]` as `[a,b]`), all at once, and the line as
     typed, both quoted for the shell (`'[a]'`: a shell reads brackets as a pattern). Shown only if the line reads clean
     and those positionals' values are then read without a problem: a `write:` line is never one that would fail again.
@@ -409,6 +196,7 @@ def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple
         ctx (RunContext): The run, its scanner's record (`ctx.scanned`) included.
         spec (CommandSpec): The command.
         names (list[str]): The positionals' names, each typed once by place or by name.
+        missing (list[str]): What to type for the flags not typed: each one's form and its value's placeholder.
 
     Returns:
         tuple[str, str]: The fix line and the line typed, or two empty texts.
@@ -430,7 +218,9 @@ def bracketed_fix(ctx: RunContext, spec: CommandSpec, names: list[str]) -> tuple
             named[name] = written
         else:
             by_place[name] = written
-    if not reads_clean(ctx, words):
+    end = words.index("--") if "--" in words else len(words)
+    words[end:end] = missing
+    if node_reached(ctx, words, spec) is None:
         return "", ""
     try:
         bind_parameters(spec, replace(scanned, named_positionals = named, placed_positionals = by_place))

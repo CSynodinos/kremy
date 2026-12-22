@@ -616,7 +616,7 @@ def test_one_before_slash_by_place_and_one_after_by_name() -> None:
 
 
 def test_one_named_before_args_is_given_by_place() -> None:
-    #* Python fills *args only once every parameter before it is given by place: kremy builds the call that way.
+    #* Python fills *args only once every parameter before it is typed by place: kremy builds the call that way.
     def copy(src: str, *rest: str) -> tuple[str, tuple[str, ...]]:
         return (src, rest)
 

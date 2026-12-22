@@ -153,7 +153,7 @@ def _build_command_spec(
             #* Python fills *args only once every plain parameter before it is given by place, the switch's too.
             raise KremyDefinitionError(
                 f"{label}: {promoted} would be a switch, but it comes before *{name}, which Python fills only once "
-                f"every parameter before it is given by place. Move it after *{name}, where it is keyword-only: "
+                f"every parameter before it is typed by place. Move it after *{name}, where it is keyword-only: "
                 f"def {original.__name__}(..., *{name}, {promoted}: bool = False)"
                 )
         #* Typed by name: a flag, or a plain positional; before / and *args by place only.

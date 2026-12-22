@@ -81,7 +81,7 @@ def test_the_help_shows_both() -> None:
     (["Ana", "--l"], "error: --l has one letter, so it takes one dash\nwrite: app Ana -l"),
     (["Ana", "--t=3"], "error: --t has one letter, so it takes one dash\nwrite: app Ana -t=3"),
     (["Ana", "-t5k"], "error: -t5k: a flag's value is a word of its own\nwrite: app Ana -t 5k"),
-    (["Ana", "-l", "--loud"], "error: --loud is given twice: type it once"),
+    (["Ana", "-l", "--loud"], "error: --loud is typed twice: type it once"),
     ])
 def test_a_mistake_s_fix_keeps_the_form_typed(argv: list[str], expected: str) -> None:
     code, _, err = run(Main(greet), argv)
@@ -105,7 +105,7 @@ def test_a_class_app_s_short_names() -> None:
     assert run(cli, ["-v", "deploy", "run", "v1", "-r", "us", "-d"]) == (0, "v1 us verbose=True dry=True\n", "")
     assert run(cli, ["deploy", "run", "v1", "-v"]) == (0, "v1 eu verbose=True dry=False\n", "")
     code, _, err = run(cli, ["-v", "deploy", "run", "v1", "--verbose"])
-    assert (code, err.splitlines()[0]) == (2, "error: --verbose is given twice: type it once")
+    assert (code, err.splitlines()[0]) == (2, "error: --verbose is typed twice: type it once")
     rows = get_help_display(cli._app.node(("deploy", "run")), program = "app")            # pyright: ignore[reportPrivateUsage, reportOptionalMemberAccess]
     assert [row.name for row in rows.flags] == ["-d, --dry-run"]
     assert [[row.name for row in group] for _, group in rows.flag_groups] == [["-r, --region"], ["-v, --verbose"]]
@@ -176,7 +176,7 @@ class Stock(CommandGroup[Shop]):
         'error: -s (the first): "x" is not an int',
         'error: --sizes (the second): "y" is not an int',
         ]),
-    (["stock", "add", "-c", "x"], ['error: -c: "x" is not an int', "error: --token is required"]),   # nothing typed: long
+    (["stock", "add", "-c", "x"], ['error: -c: "x" is not an int', 'error: "app stock add" needs --token <text>']),   # nothing typed: long
     ])
 def test_a_value_problem_names_the_form_typed(
     argv: list[str],

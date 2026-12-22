@@ -38,6 +38,7 @@ from .._spec import (
     Flag,
     KremyDefinitionError,
     Node,
+    Positional,
     every_command,
     function_label,
     get_function_spec,
@@ -456,8 +457,8 @@ class Main:
         except ValueError as refusal:
             raise _log_path_problem(text, str(refusal), scanned, node) from None
 
-    def _secret_flags(self) -> dict[str, Flag]:
-        """Every flag the app takes a secret by, at any layer, by form: what a fix line hides wherever it is typed."""
+    def _secret_flags(self) -> dict[str, Flag | Positional]:
+        """What the app takes a secret by, at any layer, by form: what an error hides wherever it is typed."""
         from .._scan import flag_table
         from .._values.bind import is_secret
 
@@ -466,7 +467,7 @@ class Main:
             form: entry
             for command in commands
             for form, entry in flag_table(command).items()
-            if isinstance(entry, Flag) and is_secret(entry.annotation)
+            if is_secret(entry.annotation)
             }
 
     def _rescan(self) -> Callable[[list[str]], object]:

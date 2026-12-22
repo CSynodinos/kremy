@@ -9,7 +9,7 @@ What the user sees when the line is wrong, the command fails, or the app is refu
 <!-- render: mistakes -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-dark.svg">
-  <img alt="backup /data --every soon --port 99999 --level 3 reports four errors at once: --password is required, soon is not a duration, 99999 is not a port, 3 is not one of 1 | 9" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-light.svg">
+  <img alt="backup /data --every soon --port 99999 --level 3 reports four errors at once: backup needs --password &lt;secret&gt;, soon is not a duration, 99999 is not a port, 3 is not one of 1 | 9" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-light.svg">
 </picture>
 
 <details>
@@ -17,7 +17,7 @@ What the user sees when the line is wrong, the command fails, or the app is refu
 
 ```console
 $ backup /data --every soon --port 99999 --level 3
-error: --password is required
+error: backup needs --password <secret>
 error: --every: "soon" is not a duration (30s, 5m, 1h30m): write it as "30s",
 "1h30m", "PT30S" or "0:00:30"
 error: --port: "99999" is not a port (1-65535): must be between 1 and 65535

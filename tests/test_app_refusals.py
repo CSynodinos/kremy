@@ -260,7 +260,7 @@ class TakesQuiet(Quiet, Base):
 
 
 class NotAFlag(Bare, Base):
-    retries: ClassVar[int]
+    retries: ClassVar[int]  # pyright: ignore[reportIncompatibleVariableOverride]
 
     def __post_init__(self) -> None:
         type(self).retries = 5

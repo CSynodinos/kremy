@@ -169,5 +169,5 @@ def test_what_literals_and_annotated_hold_is_found_through_the_wrappers() -> Non
     assert metadata_in(Annotated[Noted[list[Annotated[int, "in"]]], "out"]) == ("out", "a note", "in")
 
 
-def test_a_bare_generic_is_one_class() -> None:
-    assert list(classes_in(Generic)) == [Generic]
+def test_a_bare_generic_which_is_its_own_origin_is_read_once() -> None:
+    assert list(classes_in(Generic)) == [] and not is_secret(Generic)

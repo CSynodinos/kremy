@@ -18,13 +18,12 @@ from .unknown_flag import closest_name
 from .._spec import (
     AppSpec,
     CommandSpec,
-    Flag,
+    Entry,
     GroupSpec,
     Node,
-    Positional,
     command_key,
-    forms_of,
     displayed_only,
+    forms_of,
     is_displayed,
     )
 
@@ -80,8 +79,8 @@ def app_entries(app: AppSpec) -> AppEntries:
     Everything the app lets be typed by name anywhere: the app's, every group's and every command's. Among several
     of one form and kind, one the app may name (not hidden).
     """
-    valued: dict[str, Flag | Positional] = {}
-    switches: dict[str, Flag | Positional] = {}
+    valued: dict[str, Entry] = {}
+    switches: dict[str, Entry] = {}
     for node in _every_node(app):
         for form, entry in flag_table(node).items():
             if (known := valued.get(form)) is None:
@@ -94,7 +93,7 @@ def app_entries(app: AppSpec) -> AppEntries:
     return AppEntries(valued, switches)
 
 
-def entries_at(entries: AppEntries, node: Node, words: list[str], index: int) -> dict[str, Flag | Positional]:
+def entries_at(entries: AppEntries, node: Node, words: list[str], index: int) -> dict[str, Entry]:
     """
     What a flag word before the command is read by: when the next word names a command (or a group) where the line
     is, that word is the path, so a form that may be a switch is one; else it is the value of a form that may take one.
@@ -130,7 +129,7 @@ def _every_node(app: AppSpec, *, displayed: bool = False) -> list[Node]:
     return nodes
 
 
-def find_glued_int_flag_in_app(app: AppSpec, word: str) -> Flag | Positional | None:
+def find_glued_int_flag_in_app(app: AppSpec, word: str) -> Entry | None:
     """
     What a word glued to its number (`-d5`) names anywhere in the app, or `None`. Every place is asked, never one
     table of the app's names: one letter may be an int flag in one command and a text flag in another.
@@ -160,7 +159,7 @@ def find_commands_with_flag(app: AppSpec, command: CommandSpec, word: str) -> tu
     return tuple(dict.fromkeys(owners))
 
 
-def _own_entries(node: CommandSpec | GroupSpec) -> list[Flag | Positional]:
+def _own_entries(node: CommandSpec | GroupSpec) -> list[Entry]:
     """
     What a group or a command declares itself, typed by name: a group's attributes; a command's keyword-only
     parameters and its positionals typed by name.

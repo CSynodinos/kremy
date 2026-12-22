@@ -3,7 +3,7 @@ What is hidden: kept out of everything kremy shows or offers (the help, the usag
 typed. `hide` marks a group or a command, `hide_flags` the flags of what it decorates; the marks are read here when the
 app is built, and `is_displayed` is the one predicate every display and suggestion asks.
 """
-from .model import REQUIRED, CommandSpec, Flag, GroupSpec, KremyDefinitionError, Positional
+from .model import REQUIRED, CommandSpec, Entry, Flag, GroupSpec, KremyDefinitionError, Positional
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Final, TypeVar
@@ -29,7 +29,7 @@ HIDE_FLAGS_MARK: Final = "__kremy_hide_flags__"
 T = TypeVar("T")
 
 
-def is_displayed(entry: Flag | Positional | CommandSpec | GroupSpec) -> bool:
+def is_displayed(entry: Entry | CommandSpec | GroupSpec) -> bool:
     """
     Whether kremy shows or suggests an entry: every flag, positional, command and group but a hidden one (a
     positional never is). Anything kremy lists, words or suggests asks this, never `hidden` itself.

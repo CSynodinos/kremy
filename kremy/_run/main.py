@@ -31,17 +31,16 @@ from .._main_flags.verbosity import (
 from .._spec import (
     DEEPEST,
     AppSpec,
-    DisabledPlugin,
-    GroupSpec,
-    LayerSpec,
     CommandSpec,
-    Flag,
+    DisabledPlugin,
+    Entry,
+    GroupSpec,
     KremyDefinitionError,
+    LayerSpec,
     Node,
-    Positional,
+    build_function_spec,
     every_command,
     function_label,
-    build_function_spec,
     )
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
@@ -457,7 +456,7 @@ class Main:
         except ValueError as refusal:
             raise _log_path_problem(text, str(refusal), scanned, node) from None
 
-    def _secret_flags(self) -> dict[str, Flag | Positional]:
+    def _secret_flags(self) -> dict[str, Entry]:
         """What the app takes a secret by, at any layer, by form: what an error hides wherever it is typed."""
         from .._scan import flag_table
         from .._values.bind import is_secret

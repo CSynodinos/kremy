@@ -17,7 +17,7 @@ from .words import (
     value_word_count,
     )
 from .unknown_flag import is_whole_in_its_word, unknown_flag_problem, next_word_is_ambiguous
-from .._spec import REQUIRED, CommandSpec, Flag, Node, Positional, bracket_shape, without_trailing_underscore
+from .._spec import REQUIRED, CommandSpec, Entry, Flag, Node, Positional, bracket_shape, without_trailing_underscore
 from itertools import groupby
 from typing import Final
 
@@ -193,7 +193,7 @@ def read_command_words(
 
 def read_flag_word(
     node: Node,
-    table: dict[str, Flag | Positional],
+    table: dict[str, Entry],
     word: str,
     words: list[str],
     index: int,
@@ -209,7 +209,7 @@ def read_flag_word(
 
     Args:
         node (Node): What the line is read against (a problem's).
-        table (dict[str, Flag | Positional]): What can be typed by name there, by form (`flag_table`).
+        table (dict[str, Entry]): What can be typed by name there, by form (`flag_table`).
         word (str): The word as typed.
         words (list[str]): The words read.
         index (int): The place after the word.
@@ -267,7 +267,7 @@ def read_flag_word(
 
 def _read_entry(
     node: Node,
-    entry: Flag | Positional,
+    entry: Entry,
     word: str,
     value: str | None,
     words: list[str],
@@ -283,7 +283,7 @@ def _read_entry(
 
     Args:
         node (Node): What the line is read against (a problem's).
-        entry (Flag | Positional): What the word named.
+        entry (Entry): What the word named.
         word (str): The word as typed.
         value (str | None): What followed `=`, if anything.
         words (list[str]): The words read.
@@ -362,7 +362,7 @@ _MOST_COUNTED: Final = 3
 
 def _read_bundle(
     node: Node,
-    bundle: list[tuple[str, Flag | Positional]],
+    bundle: list[tuple[str, Entry]],
     word: str,
     index: int,
     flags: dict[str, FlagText],
@@ -376,7 +376,7 @@ def _read_bundle(
 
     Args:
         node (Node): What the line is read against (a problem's).
-        bundle (list[tuple[str, Flag | Positional]]): Each letter of the word, with its switch.
+        bundle (list[tuple[str, Entry]]): Each letter of the word, with its switch.
         word (str): The word as typed.
         index (int): The place after the word.
         flags (dict[str, FlagText]): The flags read so far.

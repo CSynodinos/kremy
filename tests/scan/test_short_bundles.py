@@ -13,7 +13,7 @@ from kremy._errors import WordedProblem, RunContext, usage_problem_line
 from kremy._scan import UsageProblem, scan_app, scan_commandspec
 from kremy._scan.unknown_flag import switches_then_value
 from kremy._app import build_app_spec
-from kremy._spec import AppSpec, CommandSpec, Flag, GroupSpec, Positional, build_function_spec
+from kremy._spec import AppSpec, CommandSpec, Entry, Flag, GroupSpec, build_function_spec
 from kremy.testing import Runner
 from cases.app_cases import app_with
 
@@ -198,7 +198,7 @@ def test_a_hidden_group_s_flag_before_another_command_never_names_its_group(argv
 
 def test_a_bundle_starting_with_a_value_flag_is_left_to_the_glued_value_rule() -> None:
     #* -nq is -n with the value q: never split as a bundle of switches.
-    table: dict[str, Flag | Positional] = {"-n": number_flag, "-q": quiet_flag}
+    table: dict[str, Entry] = {"-n": number_flag, "-q": quiet_flag}
     assert switches_then_value("-nq", "-nq", table) is None
     assert switches_then_value("-qn5", "-qn5", table) == ("-q -n 5", None)
 

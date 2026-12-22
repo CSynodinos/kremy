@@ -3,7 +3,7 @@ Names as they are typed and as messages say them: a flag's form (`--dry-run`, `-
 a flag (no two typed alike), an annotation, a function or an object as a refusal names it, a list of names.
 """
 from .annotations import is_secret
-from .model import Flag, KremyDefinitionError, Positional
+from .model import Entry, KremyDefinitionError
 from typing import cast, get_origin
 from collections.abc import Callable, Iterable
 
@@ -30,7 +30,7 @@ def without_trailing_underscore(name: str) -> str:
     return name[:-1] if name.endswith("_") and len(name) > 1 else name
 
 
-def forms_of(entry: "Flag | Positional") -> tuple[str, ...]:
+def forms_of(entry: Entry) -> tuple[str, ...]:
     """Every way a flag, or a positional typed by name, is typed: its form, then its short one (`--verbose`, `-v`)."""
     if not entry.form:
         return ()
@@ -43,13 +43,13 @@ def joined_with_and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def check_typed_once(label: str, entries: "Iterable[Flag | Positional]") -> None:
+def check_typed_once(label: str, entries: Iterable[Entry]) -> None:
     """
     Refuse names that would be typed the same: every form (`--type`, `-n`) shared by two or more, all of them at once.
 
     Args:
         label (str): What the message starts with (a function's or a class's name).
-        entries (Iterable[Flag | Positional]): What is typed by name.
+        entries (Iterable[Entry]): What is typed by name.
 
     Raises:
         KremyDefinitionError: Every clash, each with all the names that share its form, and the fix.

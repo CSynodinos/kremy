@@ -2,7 +2,7 @@
 One word of a command line: whether it is a flag, its name and its value after `=`, a bundle of short switches,
 what can be typed by name, and how many words a flag takes.
 """
-from .._spec import Flag, Node, Positional, forms_of, reads_as_int, without_trailing_underscore
+from .._spec import Entry, Flag, Node, forms_of, reads_as_int, without_trailing_underscore
 from typing import Final, NamedTuple
 import re
 
@@ -24,7 +24,7 @@ __all__ = [
     ]
 
 
-def value_word_count(entry: Flag | Positional, value: str | None, words: list[str], index: int) -> int:
+def value_word_count(entry: Entry, value: str | None, words: list[str], index: int) -> int:
     """
     How many words after a flag word are its value: none for a switch or a value after `=`, else the next word
     unless there is none or it looks like a flag.
@@ -45,12 +45,12 @@ VERSION: Final = "--version"
 _NUMBER_LIKE: Final = re.compile(r"-\.?\d.*", re.DOTALL)
 
 
-def flag_table(node: Node) -> dict[str, Flag | Positional]:
+def flag_table(node: Node) -> dict[str, Entry]:
     """
     Everything that can be typed by name, by its form (`--dry-run`, `--name`): every flag, and every positional that
     can be typed by name.
     """
-    named: list[Flag | Positional] = [positional for positional in node.positionals if positional.form]
+    named: list[Entry] = [positional for positional in node.positionals if positional.form]
     return {typed: entry for entry in (*named, *node.flags) for typed in forms_of(entry)}
 
 
@@ -61,11 +61,11 @@ class AppEntries(NamedTuple):
     the order its commands are declared in.
 
     Args:
-        valued (dict[str, Flag | Positional]): Each form as the entry that takes a value, where one does.
-        switches (dict[str, Flag | Positional]): Each form as the switch, where one is.
+        valued (dict[str, Entry]): Each form as the entry that takes a value, where one does.
+        switches (dict[str, Entry]): Each form as the switch, where one is.
     """
-    valued: dict[str, Flag | Positional]
-    switches: dict[str, Flag | Positional]
+    valued: dict[str, Entry]
+    switches: dict[str, Entry]
 
 
 def split_flag_word(word: str) -> tuple[str, str | None]:
@@ -95,7 +95,7 @@ def looks_like_flag(word: str) -> bool:
     return word.startswith("-") and word != "-" and _NUMBER_LIKE.fullmatch(word) is None
 
 
-def switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple[str, Flag | Positional]] | None:
+def switch_bundle(form: str, table: dict[str, Entry]) -> list[tuple[str, Entry]] | None:
     """
     The switches a bundled word names (`-lv` is `-l` and `-v`), each with its letter, in the order typed; `None` when
     the word is no bundle of short switches: a letter that is no short switch of this command, a value after `=`, or
@@ -103,7 +103,7 @@ def switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple[
     """
     if not form.startswith("-") or form.startswith("--") or len(form) < 3:
         return None
-    bundle: list[tuple[str, Flag | Positional]] = []
+    bundle: list[tuple[str, Entry]] = []
     for letter in form[1:]:
         entry = table.get(f"-{letter}")
         if entry is None or not is_switch(entry):
@@ -112,7 +112,7 @@ def switch_bundle(form: str, table: dict[str, Flag | Positional]) -> list[tuple[
     return bundle
 
 
-def find_glued_int_flag(word: str, table: dict[str, Flag | Positional]) -> tuple[Flag | Positional, str] | None:
+def find_glued_int_flag(word: str, table: dict[str, Entry]) -> tuple[Entry, str] | None:
     """
     The flag and the number a word glues together (`-d5` is `-d` and `5`), or `None` when it is no such word: one
     letter that names a flag taking one value read as an integer (or a positional typed by name), then only digits.
@@ -121,10 +121,10 @@ def find_glued_int_flag(word: str, table: dict[str, Flag | Positional]) -> tuple
 
     Args:
         word (str): The word as typed (never its form: `-d5_` would read as `-d5`).
-        table (dict[str, Flag | Positional]): What can be typed by name, by form.
+        table (dict[str, Entry]): What can be typed by name, by form.
 
     Returns:
-        tuple[Flag | Positional, str] | None: The flag and its digits.
+        tuple[Entry, str] | None: The flag and its digits.
 
     Examples:
         With `depth: int` as `-d`:
@@ -186,6 +186,6 @@ def index_of_flag_word(entry: Flag, node: Node, words: list[str], start: int, en
     raise ValueError(f"no word types {entry.name}")
 
 
-def is_switch(entry: Flag | Positional) -> bool:
+def is_switch(entry: Entry) -> bool:
     """Whether what a name was typed for takes no value. A positional typed by name always takes one."""
     return isinstance(entry, Flag) and entry.kind in ("switch", "count")

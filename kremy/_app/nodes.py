@@ -268,7 +268,7 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
     doc = own_doc(cls)
     docs = arg_docs_from_docstring(doc)
     parameters = list(inspect.signature(call).parameters)[1:]
-    unknown = [entry for entry in docs if entry not in parameters]
+    unknown = [arg_name for arg_name in docs if arg_name not in parameters]
     if unknown:
         raise KremyDefinitionError(
             f"{name}: its docstring's Args: names {unknown[0]}, and __call__ has no such parameter. Fix the name, or "

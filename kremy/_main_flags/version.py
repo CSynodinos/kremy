@@ -5,7 +5,7 @@ before `--`; no flag of the app may be typed so.
 """
 from .._scan import UsageProblem
 from .._scan.words import help_asked
-from .._spec import AppSpec, CommandSpec, Flag, KremyDefinitionError, Positional, describe_object, function_label
+from .._spec import AppSpec, CommandSpec, Entry, Flag, KremyDefinitionError, describe_object, function_label
 from dataclasses import dataclass
 from typing import Final
 from enforced import validate
@@ -193,7 +193,7 @@ def check_version_free(spec: CommandSpec) -> None:
 
 
 def ensure_no_version_entries(
-    entries: tuple[Flag | Positional, ...],
+    entries: tuple[Entry, ...],
     label: str,
     kept_for: str = "the app's version (Main(..., version = ...))",
     ) -> None:

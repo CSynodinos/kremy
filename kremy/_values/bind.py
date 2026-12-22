@@ -11,11 +11,11 @@ refuses is the developer's mistake: a `KremyDefinitionError`. A positional of a 
 from .._scan import FlagText, ScannedCommand
 from .._spec import (
     UNANNOTATED,
-    LayerSpec,
     CommandSpec,
-    KremyDefinitionError,
+    Entry,
     Flag,
-    Positional,
+    KremyDefinitionError,
+    LayerSpec,
     bracket_shape,
     bracketed_parts,
     function_label,
@@ -396,7 +396,7 @@ def _record(spec: CommandSpec) -> dict[str, object]:
     return record
 
 
-def _checked_against(entry: Positional | Flag) -> object:
+def _checked_against(entry: Entry) -> object:
     """The annotation enforced reads a value by: as its items are read (`Iterable[int]`), `Any` where there is none."""
     return Any if entry.annotation is UNANNOTATED else readable_annotation(entry.annotation)
 
@@ -459,13 +459,13 @@ def _record_spec(
         }
 
 
-def _form_typed(parameter: Positional | Flag, scanned: ScannedCommand, item: int | None) -> str:
+def _form_typed(parameter: Entry, scanned: ScannedCommand, item: int | None) -> str:
     """
     The form a flag, or a positional typed by name, was typed in (`-t` or `--times`), for a message to name it so; its
     own when it wasn't typed.
 
     Args:
-        parameter (Positional | Flag): The flag, or the positional.
+        parameter (Entry): The flag, or the positional.
         scanned (ScannedCommand): What was typed.
         item (int | None): Which of the times it was typed is meant (a list's item, a dict's pair); `None` for the first.
     """
@@ -487,7 +487,7 @@ def _read_enforced_problem(problem: EnforcedProblem, spec: CommandSpec, scanned:
     if not loc or not isinstance(loc[0], str):
         return None
     name: str = loc[0]
-    parameter: Positional | Flag | None = next(
+    parameter: Entry | None = next(
         (candidate for candidate in (*spec.positionals, *spec.flags) if candidate.name == name),
         None,
         )

@@ -5,7 +5,7 @@ to be shown only if it reads clean, and quoted for the shell (a placeholder, `<n
 from .error_displays import RunContext
 from .hidden_secrets import Placeholder, words_with_secrets_hidden
 from .._help import KEPT_SPACE
-from .._spec import AppSpec, CommandSpec, Flag, GroupSpec, Node, Positional, bracketed_parts, forms_of
+from .._spec import AppSpec, CommandSpec, Entry, GroupSpec, Node, Positional, bracketed_parts, forms_of
 from .._values.bind import ValueProblems, bind_parameters, brackets_are_read
 from .._scan import UsageProblem, flag_table, is_switch, looks_like_flag, split_flag_word
 from dataclasses import dataclass, replace
@@ -160,7 +160,7 @@ def positional_in_place(
         value = argv[index + 1] if takes_next else ""
     rest: list[str] = [*argv[:index], *argv[index + (2 if takes_next else 1):]]
     #* The words typed by place, found as the scanner finds them: what isn't a flag or a flag's value.
-    table: dict[str, Flag | Positional] = flag_table(spec)
+    table: dict[str, Entry] = flag_table(spec)
     placed: list[int] = []
     position, after_dashes = 0, False
     while position < len(rest):
@@ -249,7 +249,7 @@ def _placed_words(context: RunContext, spec: CommandSpec) -> list[int]:
     Where the words typed by place are in argv, found as the scanner finds them (what isn't a flag or a flag's value,
     and what follows `--`), past the command's own words (its path).
     """
-    table: dict[str, Flag | Positional] = flag_table(spec)
+    table: dict[str, Entry] = flag_table(spec)
     placed: list[int] = []
     position, after_dashes = 0, False
     while position < len(context.argv):

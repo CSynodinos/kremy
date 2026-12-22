@@ -4,7 +4,7 @@ for it, in a sentence and in a fix line. A line is read here as leniently as it 
 (the word after a secret flag left empty, `--token:s3cret`, a passphrase not in quotes) is hidden rather than risked.
 """
 from .error_displays import RunContext
-from .._spec import AppSpec, Flag, GroupSpec, Node, Positional, command_key, flag_form
+from .._spec import AppSpec, Entry, Flag, GroupSpec, Node, Positional, command_key, flag_form
 from .._values.bind import is_secret
 from .._scan import UsageProblem, closest_name, flag_table, is_switch, looks_like_flag, split_flag_word
 from .._scan.unknown_flag import unknown_flag_problem
@@ -253,7 +253,7 @@ def _read_for_secrets(context: RunContext, node: Node, words: list[str]) -> _Sec
     and the word after a secret's name typed another way (`--password= x`, `password=x`, `password x`).
     """
     #* What the app takes a secret by at every layer, then the node's own: a flag the node hasn't is still a secret's.
-    entries: dict[str, Flag | Positional] = {**context.secret_flags, **flag_table(node)}
+    entries: dict[str, Entry] = {**context.secret_flags, **flag_table(node)}
     names = _long_names(entries, node.positionals)
     path = len(node.path)
     line = _SecretsRead(
@@ -329,7 +329,7 @@ def _read_for_secrets(context: RunContext, node: Node, words: list[str]) -> _Sec
     return line
 
 
-def _is_read_as_a_flag(word: str, table: dict[str, Flag | Positional]) -> bool:
+def _is_read_as_a_flag(word: str, table: dict[str, Entry]) -> bool:
     """Whether a flag word is read as it is typed: a flag's form, the help, a bundle of switches, `-n5`."""
     form, value = split_flag_word(word)
     if form in table or form in (*HELP, VERSION) or find_glued_int_flag(word, table) is not None:
@@ -343,9 +343,9 @@ def _is_a_command(node: Node, word: str) -> bool:
 
 
 def _long_names(
-    entries: dict[str, Flag | Positional],
+    entries: dict[str, Entry],
     positionals: Iterable[Positional],
-    ) -> dict[str, Flag | Positional]:
+    ) -> dict[str, Entry]:
     """What a word may start with the name of, by its form without the dashes (`token-file`), one typed by place too."""
     by_place = {flag_form(positional.name): positional for positional in positionals}
     return {_as_name(form[2:]): entry for form, entry in {**by_place, **entries}.items() if form.startswith("--")}
@@ -355,7 +355,7 @@ def _long_names(
 _OTHER_DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212/"
 
 
-def _find_secret_after_bare_name(word: str, names: dict[str, Flag | Positional]) -> str | None:
+def _find_secret_after_bare_name(word: str, names: dict[str, Entry]) -> str | None:
     """
     The secret a word typed by place holds after the name of what takes it (`token=x`, `Token:x`, `—token=x`): empty for
     the name alone (`token`), whose value is the next word's, `None` for any other word.
@@ -375,8 +375,8 @@ def _as_name(text: str) -> str:
 
 def _find_secret_after_flag_name(
     word: str,
-    names: dict[str, Flag | Positional],
-    ) -> tuple[Flag | Positional, str] | None:
+    names: dict[str, Entry],
+    ) -> tuple[Entry, str] | None:
     """
     The secret at the end of a flag word that names no flag, and what takes it: after a separator (`--token:x`, the name
     a letter off or not), or glued to the name (`--tokenx`). `None` when the word is another flag's name, or may be
@@ -406,9 +406,9 @@ def _find_secret_after_flag_name(
 
 def _flags_named_by_word(
     word: str,
-    table: dict[str, Flag | Positional],
-    names: dict[str, Flag | Positional],
-    ) -> list[tuple[Flag | Positional, str | None, bool]]:
+    table: dict[str, Entry],
+    names: dict[str, Entry],
+    ) -> list[tuple[Entry, str | None, bool]]:
     """
     What a flag word names, each with its value: typed after `=` or glued to a short form (`-px`), or `None` and
     `True` when it is the next word's. A bundle of short forms (`-qp`) names each letter, past one it doesn't know (so a
@@ -432,7 +432,7 @@ def _flags_named_by_word(
         if short is not None and is_secret(short.annotation) and not is_a_name:
             return [(short, word[3:].removeprefix("="), False)]
         return []
-    flags_named: list[tuple[Flag | Positional, str | None, bool]] = []
+    flags_named: list[tuple[Entry, str | None, bool]] = []
     unknown_letter = False
     for index, letter in enumerate(word[1:], start = 1):
         entry = table.get(f"-{letter}")
@@ -451,7 +451,7 @@ def _flags_named_by_word(
     return flags_named
 
 
-def _find_secret_flag_meant(form: str, table: dict[str, Flag | Positional]) -> Flag | Positional | None:
+def _find_secret_flag_meant(form: str, table: dict[str, Entry]) -> Entry | None:
     """
     The flag a long form no flag has is closest to, its dashes made two (`---token` is `--token`), when it is a secret
     flag: what the user meant to type a secret after. `None` when it is another flag, or none.

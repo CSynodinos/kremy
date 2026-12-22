@@ -13,6 +13,7 @@ __all__ = [
     "DisabledPlugin",
     "CommandSpec",
     "DEEPEST",
+    "Entry",
     "every_command",
     "Flag",
     "FLAG_DOC",
@@ -131,6 +132,10 @@ class Flag:
     layer_class: type | None = None
     short: str = ""
     hidden: bool = False
+
+
+#* What is typed after a command, by name or by place.
+type Entry = Flag | Positional
 
 
 @dataclass(frozen = True, slots = True)
@@ -288,6 +293,6 @@ def every_command(commands: dict[str, CommandSpec | GroupSpec]) -> list[CommandS
     its place.
     """
     found: list[CommandSpec] = []
-    for entry in commands.values():
-        found.extend(every_command(entry.children) if isinstance(entry, GroupSpec) else (entry,))
+    for node in commands.values():
+        found.extend(every_command(node.children) if isinstance(node, GroupSpec) else (node,))
     return found

@@ -141,18 +141,18 @@ def _command_rows(node: Node, *, show_hidden: bool) -> tuple[HelpRow, ...]:
         return ()
     plugins = node.plugins if isinstance(node, AppSpec) else {}
     found: list[HelpRow] = []
-    for name, entry in node.children.items():
-        if not show_hidden and not is_displayed(entry):
+    for name, child in node.children.items():
+        if not show_hidden and not is_displayed(child):
             continue
         found.append(HelpRow(
             name = name,
             wording = "",
             default = "",
             required = False,
-            doc = docstring_parts(entry.doc)[0],
+            doc = docstring_parts(child.doc)[0],
             from_plugin = name in plugins,
-            hidden = not is_displayed(entry),
-            group = isinstance(entry, GroupSpec),
+            hidden = not is_displayed(child),
+            group = isinstance(child, GroupSpec),
             ))
     if isinstance(node, AppSpec):
         #* A disabled plugin is listed too, with why: the user installed it and expects to see it.

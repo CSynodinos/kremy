@@ -5,7 +5,7 @@ reading on past it would be a guess.
 """
 from .problems import UsageProblem
 from .words import AppEntries, is_switch, looks_like_flag
-from .._spec import Flag, Node, Positional, flag_form, displayed_only
+from .._spec import Entry, Node, displayed_only, flag_form
 from collections.abc import Iterable
 from typing import Final, NamedTuple
 
@@ -23,7 +23,7 @@ __all__ = [
 
 def next_word_is_ambiguous(
     problem: UsageProblem,
-    meant: Flag | Positional,
+    meant: Entry,
     form: str,
     value: str | None,
     words: list[str],
@@ -38,7 +38,7 @@ def next_word_is_ambiguous(
 
     Args:
         problem (UsageProblem): The word's problem.
-        meant (Flag | Positional): What the scanner would read it as.
+        meant (Entry): What the scanner would read it as.
         form (str): The word's name in flag form.
         value (str | None): What followed `=`, if anything.
         words (list[str]): The words read.
@@ -112,7 +112,7 @@ _CLOSE: Final = 0.6
 WHOLE_IN_ITS_WORD: Final = frozenset({"glued_value", "negated_switch"})
 
 
-def is_whole_in_its_word(problem: UsageProblem, meant: Flag | Positional | None) -> bool:
+def is_whole_in_its_word(problem: UsageProblem, meant: Entry | None) -> bool:
     """
     Whether a flag word's problem is the word alone, its value (if any) in it: a glued value, a negated switch, or a
     bundle whose value flag has its value in the word (`-qn5`, `-qn=5`), so the next word is read as itself.
@@ -123,8 +123,8 @@ def is_whole_in_its_word(problem: UsageProblem, meant: Flag | Positional | None)
 def switches_then_value(
     form: str,
     word: str,
-    table: dict[str, Flag | Positional],
-    ) -> tuple[str, Flag | Positional | None] | None:
+    table: dict[str, Entry],
+    ) -> tuple[str, Entry | None] | None:
     """
     A bundle of short switches ending in a short value flag: what to write instead, each a word of its own, and the
     flag that takes the next word (`None` when the value was in the word). `-qn` is `-q -n`, its value the next word;
@@ -159,7 +159,7 @@ def _is_number(text: str) -> bool:
     return re.fullmatch(r"[-+]?\d[\d_]*(\.\d+)?", text) is not None
 
 
-def _with_value(spelling: str, entry: Flag | Positional, word: str) -> str:
+def _with_value(spelling: str, entry: Entry, word: str) -> str:
     """A spelling with the value typed after `=` in `word` kept, unless the flag is a switch, which takes none."""
     _, equals, value = word.partition("=")
     return f"{spelling}={value}" if equals and not is_switch(entry) else spelling
@@ -168,14 +168,14 @@ def _with_value(spelling: str, entry: Flag | Positional, word: str) -> str:
 class _Misread(NamedTuple):
     """A flag word that names no flag: its problem, and what it was read as (`None`: nobody's, so stop there)."""
     problem: UsageProblem
-    meant: Flag | Positional | None
+    meant: Entry | None
 
 
 def unknown_flag_problem(
     node: Node,
     word: str,
     form: str,
-    table: dict[str, Flag | Positional],
+    table: dict[str, Entry],
     *,
     app_entries: AppEntries | None = None,
     ) -> _Misread:
@@ -187,7 +187,7 @@ def unknown_flag_problem(
         node (Node): The command (or the app, or a group, before the command).
         word (str): The word as typed.
         form (str): Its name in flag form.
-        table (dict[str, Flag | Positional]): What can be typed by name, by form.
+        table (dict[str, Entry]): What can be typed by name, by form.
         app_entries (AppEntries | None): Every flag of a class app, for a name another branch has.
     """
     dashes, name = ("--", form[2:]) if form.startswith("--") else ("-", form[1:])

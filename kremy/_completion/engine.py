@@ -22,6 +22,7 @@ from .._scan.words import (
 from .._spec import (
     AppSpec,
     CommandSpec,
+    Entry,
     Flag,
     GroupSpec,
     Positional,
@@ -94,7 +95,7 @@ class _LineRead:
     path: list[str] = field(default_factory = list[str])
     typed: dict[str, int] = field(default_factory = dict[str, int])
     placed: int = 0
-    waiting: Flag | Positional | None = None
+    waiting: Entry | None = None
     only_positionals: bool = False
 
 
@@ -164,13 +165,13 @@ def _count(line: _LineRead, form: str) -> None:
     return
 
 
-def _offered(entry: Flag | Positional, line: _LineRead, *, value: bool = False) -> bool:
+def _offered(entry: Entry, line: _LineRead, *, value: bool = False) -> bool:
     """
     Whether a flag, or a positional typed by name, is offered. Never what is hidden; not when already typed, but a list
     or a dict flag (repeated) and a counted one (up to `-vvv`); a positional not when it is filled by place.
 
     Args:
-        entry (Flag | Positional): What may be offered.
+        entry (Entry): What may be offered.
         line (_LineRead): The line read so far.
         value (bool): Whether its value is what is offered (a flag waiting for one, the positional next by place):
             then only whether it is hidden counts.
@@ -209,7 +210,7 @@ def _flags(line: _LineRead, current: str, *, has_version: bool) -> list[Candidat
     forms first; a short one (`-v`) only for a lone `-`, after them.
     """
     node = line.node
-    entries: list[Flag | Positional] = []
+    entries: list[Entry] = []
     if isinstance(node, CommandSpec):
         entries.extend(positional for positional in node.positionals if positional.form)
     if not isinstance(node, GroupSpec):
@@ -252,9 +253,9 @@ def _commands(line: _LineRead, current: str) -> list[Candidate]:
         return []
     prefix = current.replace("_", "-")
     return [
-        Candidate("plain", name, _summary(entry.doc))
-        for name, entry in node.children.items()
-        if name.startswith(prefix) and is_displayed(entry)
+        Candidate("plain", name, _summary(child.doc))
+        for name, child in node.children.items()
+        if name.startswith(prefix) and is_displayed(child)
         ]
 
 
@@ -270,7 +271,7 @@ def _positional_values(line: _LineRead, current: str) -> list[Candidate]:
     return _values(variadic, current, line) if variadic is not None else []
 
 
-def _values(entry: Flag | Positional, current: str, line: _LineRead) -> list[Candidate]:
+def _values(entry: Entry, current: str, line: _LineRead) -> list[Candidate]:
     """
     A flag's or a positional's values (`values_of`): a choice's words that start with what is typed, then the shell's
     own listing; nothing for a `dict` flag, a positional typed in brackets (`[a,b]`: no word of a choice or the

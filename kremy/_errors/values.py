@@ -7,10 +7,18 @@ item, or too few or too many.
 from .displays import ErrorLine, RunContext
 from .._values.bind import ValueProblem
 from .._values.text_transform import Words
-from .._spec import Positional, bracketed, dict_types, listed, without_trailing_underscore
+from .._spec import (
+    Positional,
+    bracketed,
+    classes_in,
+    dict_types,
+    listed,
+    metadata_in,
+    without_trailing_underscore,
+    )
 from .._help import CHOICES_SHOWN, bracketed_wording, choice_values, named_aliases, type_wording
 from .._scan import closest_values
-from typing import Annotated, Any, Final, get_args, get_origin
+from typing import Any, Final
 
 
 __all__ = [
@@ -124,19 +132,13 @@ def _marks_of(annotation: object, text: str | None, offset: int) -> tuple[tuple[
 
 
 def _has_words(annotation: object) -> bool:
-    """Whether an annotation is worded by a `Words` in its metadata (`kremy.models.PositiveInt`), through a union."""
-    if get_origin(annotation) is Annotated:
-        return any(isinstance(item, Words) for item in get_args(annotation)[1:])
-    return any(_has_words(member) for member in get_args(annotation))
+    """Whether an annotation is worded by a `Words` in its metadata (`kremy.models.PositiveInt`), through its wrappers."""
+    return any(isinstance(item, Words) for item in metadata_in(annotation))
 
 
 def _refusing_types(annotation: object, hook: str = "__kremy_refusal__") -> list[Any]:
-    """The classes with a hook (`__kremy_refusal__`) in an annotation: through `Annotated`, a union and a collection's items."""
-    if isinstance(annotation, type):
-        return [annotation] if hasattr(annotation, hook) else []
-    if get_origin(annotation) is Annotated:
-        return _refusing_types(get_args(annotation)[0], hook)
-    return [found for member in get_args(annotation) for found in _refusing_types(member, hook)]
+    """The classes with a hook (`__kremy_refusal__`) in an annotation: through its wrappers, a union, a collection."""
+    return [cls for cls in classes_in(annotation) if hasattr(cls, hook)]
 
 
 def _reason_after_verdict(reason: str) -> str:

@@ -4,7 +4,8 @@ list, tuple, set or generator one item per line (a generator's as it yields), an
 value whose text would be its repr is refused: when `Main` builds where the return annotation says so, else when it
 is returned (exit 1, as a refusal of the app).
 """
-from collections.abc import Callable, Generator, Iterator
+from collections import deque
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -25,6 +26,22 @@ from app_cases import app_with
 def _program(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["app.py"])
     monkeypatch.delenv("KREMY_DEBUG", raising = False)
+
+
+class Pages:
+    """What gives its items one by one, with no text of its own."""
+    def __iter__(self) -> Iterator[str]:
+        return iter(("one", "two"))
+
+
+class Book(Pages):
+    """The same, with its own text."""
+    def __str__(self) -> str:
+        return "a book"
+
+
+type NamedLines = Iterator[str]
+type Rows = list[list[int]]
 
 
 def printed(make: Callable[[], object], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
@@ -68,6 +85,13 @@ class Named:
     ({"b", "a"}, "a\nb\n"),                             # a set sorted, the same at every run
     ([], ""),
     ((line for line in ("x", "y")), "x\ny\n"),
+    (map(str, [1, 2]), "1\n2\n"),                       # an iterator of any kind, as a generator is
+    (iter(["a", "b"]), "a\nb\n"),
+    (range(2), "0\n1\n"),                               # what gives its items and has no text of its own
+    (deque(["a", "b"]), "a\nb\n"),
+    ({"b": 1, "a": 2}.keys(), "b\na\n"),                # in its own order: no set
+    (Pages(), "one\ntwo\n"),
+    (Book(), "a book\n"),                               # its own __str__ is its text, whatever it holds
     ])
 def test_what_is_printed(value: object, out: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert printed(lambda: value, capsys) == (0, out)
@@ -101,6 +125,13 @@ _REPR = (
               "and an item that is itself a collection is no line. Format each item as a str, or return "
               "JsonOut(item) for each to print it as JSON"),
     (["a", None], f"command returned a list holding None, {_REPR}"),
+    (map(list, ["ab"]), "command returned a map holding an object of type list: each item is printed on a line of its "
+                        "own, and an item that is itself a collection is no line. Format each item as a str, or return "
+                        "JsonOut(item) for each to print it as JSON"),
+    ([range(2)], "command returned a list holding an object of type range: each item is printed on a line of its own, "
+                 "and an item that is itself a collection is no line. Format each item as a str, or return "
+                 "JsonOut(item) for each to print it as JSON"),
+    (memoryview(b"ab"), f"command returned an object of type memoryview, {_REPR}"),
     ])
 def test_a_result_that_can_t_be_printed_is_refused_when_returned(
     value: object, message: str, capsys: pytest.CaptureFixture[str],
@@ -143,6 +174,25 @@ def test_a_return_annotation_that_can_t_be_printed_is_refused_when_main_builds()
         "rows returns collections.abc.Iterator[dict[str, int]], which can't be printed: its text would be its repr. "
         "Return a str (or something with a __str__ of its own), format it, or return JsonOut(value) to print it as JSON"
         )
+
+
+@pytest.mark.parametrize("annotation", [tuple[str, list[int]], Sequence[deque[int]], Rows, Iterable[Rows] | dict[str, int]])
+def test_a_collection_of_collections_is_refused_however_it_is_named(annotation: object) -> None:
+    def rows(): ...
+
+    rows.__annotations__["return"] = annotation
+    assert "an item that is itself a collection is no line" in refused(rows)
+
+
+@pytest.mark.parametrize("annotation", [
+    dict[str, int] | str, str | dict[str, int],         # a union is refused only when nothing in it can be printed
+    Iterable[int], Sequence[str], NamedLines, NamedLines | None, range, deque[int], Pages, Book,
+    ], ids = str)
+def test_a_return_annotation_that_may_be_printed_builds(annotation: object) -> None:
+    def rows(): ...
+
+    rows.__annotations__["return"] = annotation
+    Main(rows)
 
 
 def test_a_return_annotation_that_can_be_printed_builds() -> None:

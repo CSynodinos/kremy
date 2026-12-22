@@ -3,7 +3,7 @@
 generator's items as they are printed), and a value that doesn't fit fails the test with enforced's error. Without
 `strict`, and outside the runner, nothing is checked.
 """
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Annotated
 import threading
 
@@ -113,6 +113,28 @@ def test_an_annotated_iterator_is_read_through_its_metadata() -> None:
         "    -> For return value of <Function annotated_items>: expected type: 'int', got type 'str' (Value: 'two')",
         ])
     assert Runner(Main(annotated_items), strict = True).invoke("2").stdout == "0\n1\n"
+
+
+type Rows = Iterator[int]
+type MaybeRows = Annotated[Rows, "a note"] | None
+
+
+def named_items(count: int) -> Rows:
+    for index in range(count):
+        yield index if index < 2 else "two"             # type: ignore[misc]
+
+
+def maybe_items(count: int) -> MaybeRows:
+    return named_items(count)
+
+
+@pytest.mark.parametrize("command", [named_items, maybe_items])
+def test_an_iterator_is_read_through_the_name_given_to_it(command: Callable[..., object]) -> None:
+    assert _raised(Runner(Main(command), strict = True), "3") == "\n".join([
+        "1 problem found in call:",
+        f"    -> For return value of <Function {command.__name__}>: expected type: 'int', got type 'str' (Value: 'two')",
+        ])
+    assert Runner(Main(command), strict = True).invoke("2").stdout == "0\n1\n"
 
 
 def test_a_generator_where_the_annotation_names_no_iterator_is_checked_whole() -> None:

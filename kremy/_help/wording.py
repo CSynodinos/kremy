@@ -4,24 +4,28 @@ types, the values of a choice (a long one cut: `region-00 | region-01 | ... | re
 by its name.
 """
 from .._spec import (
+    COLLECTIONS,
     UNANNOTATED,
     Node,
     bracketed,
     dict_types,
+    is_abstract_collection,
     is_transform,
     is_type_model,
     transform_input,
     typemodel_base,
+    union_members,
+    unwrapped,
+    without_alias,
     )
 from .._values.text_transform import Words, words_of
 from .._values.bind import is_secret
 from .._printing.wording import value_wording_maker
-from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, cast, get_args, get_origin
 from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime, timedelta
 from enum import EnumType
 from pathlib import Path
-from types import UnionType
 from enforced.data_types import Port, SecretStr
 import enforced.data_types
 import inspect
@@ -99,11 +103,11 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
 
     if annotation is UNANNOTATED or annotation is Any:
         return "text"
-    if isinstance(annotation, TypeAliasType):
-        value = annotation.__value__
-        if get_origin(value) is Annotated:
-            return f"{annotation.__name__}[{inner_wording(get_args(value)[0])}]"
-        return inner_wording(value)
+    if (named := without_alias(annotation)) is not annotation:
+        if get_origin(named) is Annotated and not any(isinstance(item, Words) for item in get_args(named)[1:]):
+            alias = get_origin(annotation) or annotation            # a type with a check: by the name given to it
+            return f"{getattr(alias, '__name__')}[{inner_wording(get_args(named)[0])}]"
+        return inner_wording(named)
     origin = get_origin(annotation)
     if origin is Annotated:
         if (words := next((item for item in get_args(annotation)[1:] if isinstance(item, Words)), None)) is not None:
@@ -113,11 +117,11 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
         name = name or next((name for name, value in aliases if value == annotation), None)
         inner = inner_wording(get_args(annotation)[0])
         return f"{name}[{inner}]" if name else inner
-    if origin in (Union, UnionType):
+    if members := union_members(annotation):
         #* One list across the union: a choice's values are its words (`Literal[...] | None`, two literals).
         words = [
             word
-            for member in get_args(annotation) if member is not type(None)
+            for member in members
             for word in (choice_values(member) or (inner_wording(member),))
             ]
         return joined(list(dict.fromkeys(words)))               # once each, in order
@@ -127,11 +131,9 @@ def type_wording(annotation: object, *, short: bool = False, aliases: Aliases = 
         #* A dict flag is typed as pairs: KEY=VALUE for text, else the value's own wording (KEY=int).
         value = inner_wording(dict_types(annotation)[1])
         return f"KEY={'VALUE' if value == 'text' else value}"
-    if origin in _COLLECTIONS:
+    if (origin or annotation) in COLLECTIONS or is_abstract_collection(origin or annotation):
         items = get_args(annotation)
-        return inner_wording(items[0] if items else str)
-    if isinstance(annotation, type) and annotation in _COLLECTIONS:
-        return "text"                                           # a bare one: its items are text
+        return inner_wording(items[0] if items else str)        # a bare one's items are text
     if annotation in _TYPE_WORDS:
         return _TYPE_WORDS[annotation][0 if short else 1]
     if isinstance(annotation, type):
@@ -191,21 +193,16 @@ def choice_values(annotation: object) -> tuple[str, ...]:
     a member), through a type alias and `Annotated`, across a union, once each (`Literal[...] | None`, two literals), and a
     collection's items' (`list[Region]`, worded by its items). Empty for anything else.
     """
-    if isinstance(annotation, TypeAliasType):
-        return choice_values(annotation.__value__)
+    annotation = unwrapped(annotation)
     origin = get_origin(annotation)
-    if origin is Annotated:
-        return choice_values(get_args(annotation)[0])
-    if origin in _COLLECTIONS:
+    if origin in COLLECTIONS or is_abstract_collection(origin):
         items = get_args(annotation)
         return choice_values(items[0]) if items else ()
     if origin is Literal:
         return tuple(dict.fromkeys(str(value) for value in get_args(annotation)))
     if isinstance(annotation, EnumType):
         return tuple(dict.fromkeys(value_wording_maker(member) for member in annotation))
-    if origin in (Union, UnionType):
-        return tuple(dict.fromkeys(value for member in get_args(annotation) for value in choice_values(member)))
-    return ()
+    return tuple(dict.fromkeys(value for member in union_members(annotation) for value in choice_values(member)))
 
 
 #* A choice of up to this many values is shown whole, everywhere; a longer one is cut (`cut_choices`).
@@ -311,8 +308,6 @@ def fit_words(line: str, width: int) -> str:
     return " ".join(fitted)
 
 
-#* The collections a flag gathers into: worded by their items.
-_COLLECTIONS: Final[tuple[type, ...]] = (list, set, frozenset, tuple)
 #* kremy's table of types as the user meets them: (the usage line's, the rows').
 _TYPE_WORDS: Final[dict[object, tuple[str, str]]] = {
     str: ("text", "text"),

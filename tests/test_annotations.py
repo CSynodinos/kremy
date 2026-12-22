@@ -10,7 +10,16 @@ from typing import Annotated, Any, Literal, NamedTuple, NewType, Optional, Typed
 import pytest
 
 from kremy import JsonIn, TextTransform
-from kremy._spec.annotations import classes_in, is_mapping, is_secret, recursive_alias, unwrapped, without_alias
+from kremy._spec.annotations import (
+    classes_in,
+    is_mapping,
+    is_secret,
+    literal_values,
+    metadata_in,
+    recursive_alias,
+    unwrapped,
+    without_alias,
+    )
 from kremy.models import Port, SecretStr
 
 
@@ -149,3 +158,8 @@ def test_a_secret_is_found_wherever_it_is(annotation: object) -> None:
     ], ids = str)
 def test_what_holds_no_secret(annotation: object) -> None:
     assert not is_secret(annotation)
+
+
+def test_what_literals_and_annotated_hold_is_found_through_the_wrappers() -> None:
+    assert literal_values(Many[Literal["a", 1]] | Literal[None]) == ("a", 1, None)
+    assert metadata_in(Annotated[Noted[list[Annotated[int, "in"]]], "out"]) == ("out", "a note", "in")

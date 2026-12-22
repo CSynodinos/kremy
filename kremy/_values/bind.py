@@ -17,10 +17,10 @@ from .._spec import (
     Flag,
     Positional,
     bracketed,
-    bracketed_annotation,
     bracketed_parts,
     function_label,
     is_secret,
+    readable_annotation,
     without_trailing_underscore,
     )
 from typing import Any, Final, NotRequired, TypedDict, cast
@@ -298,7 +298,7 @@ def _validation_layer(layer: LayerSpec, scanned: ScannedCommand) -> dict[str, An
         }
     _, kwargs = _DeepLaxValidator.validate_record({
         "object_name": layer.check,
-        "record": {flag.name: Any if flag.annotation is UNANNOTATED else flag.annotation for flag in layer.flags},
+        "record": {flag.name: _checked_against(flag) for flag in layer.flags},
         "kwargs": typed,
         })
     return dict(kwargs)
@@ -358,18 +358,17 @@ def _target_has_self(spec: CommandSpec) -> bool:
 
 def _record(spec: CommandSpec) -> dict[str, object]:
     """
-    Each positional's and own flag's annotation by name, `Any` for an unannotated one (the text, unchecked); a
-    positional typed in brackets as its items are read (`bracketed_annotation`: `Iterable[int]` as `list[int]`).
+    Each positional's and own flag's annotation by name, as its value is read (`_checked_against`).
     """
     record: dict[str, object] = {}
     for parameter in (*spec.positionals, *_own_flags(spec)):
-        annotation = parameter.annotation
-        if annotation is UNANNOTATED:
-            annotation = Any
-        elif isinstance(parameter, Positional) and not parameter.variadic and bracketed(annotation) is not None:
-            annotation = bracketed_annotation(annotation)
-        record[parameter.name] = annotation
+        record[parameter.name] = _checked_against(parameter)
     return record
+
+
+def _checked_against(entry: Positional | Flag) -> object:
+    """The annotation enforced reads a value by: as its items are read (`Iterable[int]`), `Any` where there is none."""
+    return Any if entry.annotation is UNANNOTATED else readable_annotation(entry.annotation)
 
 
 def _record_spec(

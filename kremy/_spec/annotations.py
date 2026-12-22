@@ -17,6 +17,8 @@ __all__ = [
     "is_secret",
     "is_transform",
     "is_type_model",
+    "literal_values",
+    "metadata_in",
     "recursive_alias",
     "union_members",
     "unwrapped",
@@ -154,6 +156,19 @@ def classes_in(annotation: object) -> Iterator[type]:
             yield part
         else:
             left.extend(reversed(_parts(part)))
+
+
+def literal_values(annotation: object) -> tuple[object, ...]:
+    """Every value of the `Literal`s an annotation holds, in the order written, through every wrapper."""
+    if get_origin(annotation) is Literal:
+        return get_args(annotation)
+    return tuple(value for part in _parts(annotation) for value in literal_values(part))
+
+
+def metadata_in(annotation: object) -> tuple[object, ...]:
+    """What every `Annotated` in an annotation holds beside its type, the outermost first, through every wrapper."""
+    own = get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
+    return (*own, *(item for part in _parts(annotation) for item in metadata_in(part)))
 
 
 def recursive_alias(annotation: object, _within: tuple[object, ...] = ()) -> str | None:

@@ -406,6 +406,45 @@ $ ship deploy canary start --percent 20 --region us
 canary of 20% in us
 ```
 
+`self.kremy.parent` is the group directly above (`None` under the app itself), and its generic types it. An app's groups
+can share one template, the app named once and the parent left to each with `AppParent`:
+
+<!-- file: depot -->
+```python
+from kremy import AppParent, BaseApp, CommandGroup, flag, run
+
+
+DepotGroup = CommandGroup["Depot", AppParent]           # DepotGroup: under the app. DepotGroup["Stock"]: under Stock
+
+
+class Shelf(DepotGroup["Stock"]):
+    """The shelves of a room."""
+
+    def count(self) -> str:
+        """Count a room's shelves."""
+        return f"12 shelves in {self.kremy.parent.room}, {self.kremy.root.city}"
+
+
+class Stock(DepotGroup, groups = [Shelf]):
+    """What is in the rooms."""
+
+    room: str = flag(default = "A", doc = "Which room.")
+
+
+class Depot(BaseApp, groups = [Stock]):
+    """Run the depot."""
+
+    city: str = flag(default = "Athens", doc = "Which depot.")
+
+
+run(Depot)
+```
+
+```console
+$ depot stock shelf count --room B
+12 shelves in B, Athens
+```
+
 A larger app keeps each group in a module of its own, and the app in one that imports them; a group names the app as
 text, or as a `Protocol` of what it needs, so no module imports the app's. `examples/project_layout/` in the repository
 is that layout.

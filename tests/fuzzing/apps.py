@@ -14,6 +14,9 @@ CALLS: list[tuple[str, dict[str, object]]] = []
 #* Every secret a fuzz test types holds this: it must never be found in what a run writes.
 SECRET_MARK = "S3CR3T"
 
+#* A secret by a name of the app's own: hidden as one annotated `SecretStr` is.
+type Password = SecretStr
+
 
 def tool(
     target: str,
@@ -24,8 +27,8 @@ def tool(
     tags: list[str] = [],
     ratio: float = 0.5,
     verbose: bool = False,
-    key: Annotated[SecretStr, flag(short = "k")] = SecretStr("none"),
-    vault: dict[str, SecretStr] = {},
+    key: Annotated[Password, flag(short = "k")] = SecretStr("none"),
+    vault: dict[str, Password] = {},
     n: int = 0,
     q: bool = False,
     ) -> None:
@@ -54,6 +57,30 @@ def tool(
     return
 
 
+def lists(
+    counts: list[int],
+    point: tuple[int, str],
+    /,
+    names: set[str] = set(),
+    modes: tuple[Literal["low", "high"], ...] = (),
+    *,
+    q: bool = False,
+    ) -> None:
+    """
+    A function app whose positionals are typed in brackets (`[1,2]`): a list, a fixed-length tuple, a set and a tuple
+    of choices, the last two by place or by name.
+
+    Args:
+        counts: Numbers, in brackets.
+        point: A number and a text, in brackets.
+        names: Texts, in brackets.
+        modes: Choices, in brackets.
+        q: Quiet.
+    """
+    CALLS.append(("lists", {"counts": counts, "point": point, "names": names, "modes": modes, "q": q}))
+    return
+
+
 class Canary(CommandGroup):
     """A canary release."""
     percent: int = flag(default = 10, doc = "How much of the traffic.")
@@ -72,7 +99,7 @@ class Canary(CommandGroup):
 class Deploy(CommandGroup, groups = [Canary]):
     """Deployments."""
     dry_run: bool = flag(default = False, doc = "Only say what would be done.")
-    signing_key: SecretStr = flag(default = SecretStr("none"), doc = "The key to sign with.")
+    signing_key: SecretStr = flag(default = SecretStr("none"), doc = "The key to sign with.", short = "k")
 
     def run(self, target: str, replicas: int = 1) -> None:
         """
@@ -95,7 +122,18 @@ class Deploy(CommandGroup, groups = [Canary]):
         CALLS.append(("deploy rollback", {"version": version}))
         return
 
-    def unlock(self, password: SecretStr, *, tries: int = 1) -> None:
+    def scale(self, sizes: list[int], pair: tuple[int, str] = (0, "none")) -> None:
+        """
+        Scale to sizes.
+
+        Args:
+            sizes: The sizes, in brackets.
+            pair: A size and a name, in brackets.
+        """
+        CALLS.append(("deploy scale", {"sizes": sizes, "pair": pair}))
+        return
+
+    def unlock(self, password: Password, *, tries: int = 1) -> None:
         """
         Unlock with a password.
 

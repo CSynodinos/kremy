@@ -3,7 +3,7 @@ Types for what a command line types, each worded by the help and refused with it
 
 Paths, checked when the word is read and held as a `pathlib.Path` (what is made from one, `path.parent`, is a plain
 `Path`): `File`, `ExistingFile`, `NewFile`, `FileOrStdin`, `FileOrStdout`, `Executable`, `Dir` (existing or not; the command
-makes it), `ExistingDir`, `Pipe` and `Sock` (not on Windows: an app taking one is refused there). Values read from
+makes it), `ExistingDir`, `Pipe` and `Socket` (not on Windows: an app taking one is refused there). Values read from
 text, the command reading `.value`: `DataSize` (`10MB`, held as bytes), `Regex` (held compiled). Text kept as typed:
 `Glob`.
 
@@ -14,12 +14,14 @@ and the checked numbers and text (`PositiveInt`, `Probability`, `NonEmptyStr`, .
     >>> def backup(source: ExistingFile, *, to: Dir, limit: DataSize | None = None) -> str: ...
 """
 from ._values.text_transform import TextTransform, Worded, Words
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from enforced import TypeModel, data_types as _enforced
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PureWindowsPath
+from enum import StrEnum
 from types import TracebackType
-from typing import IO, Annotated, Any, BinaryIO, ClassVar, Final, Literal, Self, TextIO, overload
+from typing import IO, Annotated, Any, BinaryIO, ClassVar, Final, Literal, Self, TextIO, cast, overload
 import fnmatch
+import io
 import os
 import re
 import stat
@@ -28,7 +30,7 @@ import sys
 
 __all__ = [
     # paths
-    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "FileOrStdout", "NewFile", "Pipe", "Sock",
+    "Dir", "Executable", "ExistingDir", "ExistingFile", "File", "FileOrStdin", "FileOrStdout", "NewFile", "Pipe", "Socket",
     # values read from text
     "DataSize", "Glob", "Regex",
     # enforced's, worded by kremy
@@ -47,11 +49,16 @@ class _CheckedPath(Path):
     """
     A `Path` checked when it is made: `problem` gives the reason it is refused, raised as a `ValueError` (which kremy
     words as `<path>: "x" is not a file: it is a folder`). What is made from one (`path.parent`, `path / "x"`) is a
-    plain `Path`, never checked again.
+    plain `Path`, never checked again; a copy, or one sent to another process, is taken as it was checked.
+
+    An empty path is refused: to pathlib it is the current folder, and on a command line a variable that isn't set
+    (`--to "$OUT"`).
     """
     words: ClassVar[tuple[str, str]] = ("path", "a path")
 
     def __init__(self, *segments: str | os.PathLike[str]) -> None:   # pyright: ignore[reportInconsistentConstructor]
+        if len(segments) == 1 and os.fspath(segments[0]) == "":
+            raise ValueError(self._empty_path_problem())
         super().__init__(*segments)
         if (problem := self.problem()) is not None:
             raise ValueError(problem)
@@ -60,6 +67,13 @@ class _CheckedPath(Path):
     def problem(self) -> str | None:
         """Why the path is refused, or `None` when it is taken."""
         return None
+
+    def _empty_path_problem(self) -> str:
+        """Why an empty path is refused, with what to write."""
+        return "it is empty. Write a path"
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _path_checked_before, (type(self), str(self))
 
     def with_segments(self, *segments: str | os.PathLike[str]) -> Self:
         return Path(*segments)                          # type: ignore[return-value]  # pyright: ignore[reportReturnType]
@@ -82,21 +96,43 @@ class _CheckedPath(Path):
         return None
 
 
-def _kind(path: Path) -> str | None:
-    """What is at a path, in words (`a folder`), or `None` when nothing is."""
+def _path_checked_before[PathT: _CheckedPath](cls: type[PathT], text: str) -> PathT:
+    """A path copied or unpickled: what is there may have changed since it was checked (a `NewFile` written)."""
+    path = cls.__new__(cls)
+    Path.__init__(path, text)
+    return path
+
+
+class _At(StrEnum):
+    """What is at a path, in words."""
+    FOLDER = "a folder"
+    FILE = "a file"
+    PIPE = "a named pipe"
+    SOCKET = "a socket"
+    DEVICE = "a device"
+
+
+def _what_is_at(path: Path) -> _At | None:
+    """What is at a path, or `None` when nothing is."""
     try:
         mode = path.stat().st_mode
     except OSError:
         return None
     if stat.S_ISDIR(mode):
-        return "a folder"
+        return _At.FOLDER
     if stat.S_ISREG(mode):
-        return "a file"
+        return _At.FILE
     if stat.S_ISFIFO(mode):
-        return "a named pipe"
-    if stat.S_ISSOCK(mode):
-        return "a socket"
-    return "a device"
+        return _At.PIPE
+    return _At.SOCKET if stat.S_ISSOCK(mode) else _At.DEVICE
+
+
+def _why_not_a_file_to_read(path: Path) -> str | None:
+    """Why a path can't be read as a file, or `None` when it can (a named pipe or a device can)."""
+    found = _what_is_at(path)
+    if found is None:
+        return "there is no such file"
+    return "it is a folder" if found is _At.FOLDER else None
 
 
 class File(_CheckedPath):
@@ -107,7 +143,7 @@ class File(_CheckedPath):
     words = ("file", "a file")
 
     def problem(self) -> str | None:
-        return "it is a folder" if _kind(self) == "a folder" else None
+        return "it is a folder" if _what_is_at(self) is _At.FOLDER else None
 
 
 class ExistingFile(_CheckedPath):
@@ -118,10 +154,7 @@ class ExistingFile(_CheckedPath):
     words = ("file", "an existing file")
 
     def problem(self) -> str | None:
-        found = _kind(self)
-        if found is None:
-            return "there is no such file"
-        return "it is a folder" if found == "a folder" else None
+        return _why_not_a_file_to_read(self)
 
 
 class NewFile(_CheckedPath):
@@ -129,12 +162,12 @@ class NewFile(_CheckedPath):
     words = ("file", "a new file")
 
     def problem(self) -> str | None:
-        if (found := _kind(self)) is not None:
+        if (found := _what_is_at(self)) is not None:
             return f"it exists already ({found})"
         if self.is_symlink():
             return "it exists already (a link to nothing, which writing would follow)"
         parent = Path(self).absolute().parent
-        if _kind(parent) != "a folder":
+        if _what_is_at(parent) is not _At.FOLDER:
             return f"its folder, {parent}, doesn't exist"
         return None
 
@@ -164,6 +197,9 @@ class _StreamProxy:
     def __iter__(self) -> Any:
         return iter(self._stream)
 
+    def __next__(self) -> Any:                          # looked up on the class by Python, never through __getattr__
+        return next(self._stream)
+
     def close(self) -> None:
         return
 
@@ -177,17 +213,13 @@ class _StreamProxy:
 class FileOrStdin(_CheckedPath):
     """
     A file that exists, or `-` for the standard input, as many tools take it. `read_text`, `read_bytes` and `open`
-    (to read) read the standard input for `-`, and `with path.open()` leaves it open.
+    (to read) read the standard input for `-`, and `with path.open()` leaves it open. An `encoding`, `errors` or
+    `newline` given reads its bytes so, as it reads a file's.
     """
     words = ("file|-", "an existing file, or - for the standard input")
 
     def problem(self) -> str | None:
-        if self.is_stdin:
-            return None
-        found = _kind(self)
-        if found is None:
-            return "there is no such file"
-        return "it is a folder" if found == "a folder" else None
+        return None if self.is_stdin else _why_not_a_file_to_read(self)
 
     @property
     def is_stdin(self) -> bool:
@@ -196,7 +228,7 @@ class FileOrStdin(_CheckedPath):
 
     def read_text(self, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> str:
         if self.is_stdin:
-            return sys.stdin.read()
+            return _stdin_as_text(encoding, errors, newline).read()
         extra: dict[str, Any] = {} if newline is None else {"newline": newline}      # Path's from 3.13
         return super().read_text(encoding = encoding, errors = errors, **extra)
 
@@ -218,8 +250,27 @@ class FileOrStdin(_CheckedPath):
             return super().open(mode, *args, **kwargs)
         if any(letter in mode for letter in "wax+"):
             raise ValueError(f"- is the standard input, which is only read: open it with mode 'r' or 'rb', not {mode!r}")
-        stream = getattr(sys.stdin, "buffer", sys.stdin) if "b" in mode else sys.stdin
-        return _StreamProxy(stream)
+        if "b" in mode:
+            return _StreamProxy(getattr(sys.stdin, "buffer", sys.stdin))
+        given = dict(zip(("buffering", "encoding", "errors", "newline"), args)) | kwargs     # as `open` takes them
+        return _StreamProxy(_stdin_as_text(given.get("encoding"), given.get("errors"), given.get("newline")))
+
+
+def _stdin_as_text(encoding: str | None, errors: str | None, newline: str | None) -> TextIO:
+    """
+    The standard input as text: Python's own stream, or its bytes read as asked. A stream of text only (a test's) has
+    no bytes to read otherwise.
+    """
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is None or (encoding is None and errors is None and newline is None):
+        return sys.stdin
+    #* Over the proxy: closing this reader, as Python does when nothing holds it, leaves the standard input open.
+    return io.TextIOWrapper(
+        cast(BinaryIO, _StreamProxy(buffer)),
+        encoding = encoding if encoding is not None else sys.stdin.encoding,
+        errors = errors if errors is not None else sys.stdin.errors,
+        newline = newline,
+        )
 
 
 class FileOrStdout(_CheckedPath):
@@ -234,10 +285,10 @@ class FileOrStdout(_CheckedPath):
     def problem(self) -> str | None:
         if self.is_stdout:
             return None
-        if _kind(self) == "a folder":
+        if _what_is_at(self) is _At.FOLDER:
             return "it is a folder"
         parent = Path(self).absolute().parent
-        if _kind(parent) != "a folder":
+        if _what_is_at(parent) is not _At.FOLDER:
             return f"its folder, {parent}, doesn't exist"
         return None
 
@@ -300,7 +351,9 @@ def _refuse_options_stdout_has_already(**options: str | None) -> None:
 
 class Executable(_CheckedPath):
     """
-    A program to run: a path to a file the user may run, or a name found on `PATH` (`git`), held as the path found.
+    A program to run: a path to a file the user may run, or a name found on `PATH` (`git`), held as the path found. A
+    file of the current folder (`./tool`, or `tool`) is held as its whole path: without a folder, what runs a program
+    would look for its name on `PATH`, and run another.
     On Windows, a file may be run when its extension is one `PATHEXT` lists (`.exe`, `.bat`, `.cmd`), as Windows
     decides; elsewhere, when its execute permission is set.
     """
@@ -309,19 +362,20 @@ class Executable(_CheckedPath):
     def __init__(self, *segments: str | os.PathLike[str]) -> None:   # pyright: ignore[reportInconsistentConstructor]
         import shutil
 
-        #* A bare name (no folder in it) that is no file here is looked for on PATH, as a shell would.
-        name = segments[0] if len(segments) == 1 else None
-        if isinstance(name, str) and name and "/" not in name and os.sep not in name and not Path(name).exists():
-            found = shutil.which(name)
-            segments = (found,) if found is not None else segments
+        given = os.fspath(segments[0]) if len(segments) == 1 else ""
+        if given and len(Path(given).parts) == 1:
+            #* A name with no folder (`git`) that is no file here is looked for on PATH; `./git` names the one here.
+            bare = "/" not in given and os.sep not in given
+            found = shutil.which(given) if bare and not Path(given).is_file() else None
+            segments = (Path(found if found is not None else given).absolute(),)
         super().__init__(*segments)
         return
 
     def problem(self) -> str | None:
-        found = _kind(self)
+        found = _what_is_at(self)
         if found is None:
             return "there is no such file, nor a program of that name on PATH"
-        if found != "a file":
+        if found is not _At.FILE:
             return f"it is {found}"
         if sys.platform == "win32":
             #* Windows runs a file by its extension: every file passes os.access(X_OK) there.
@@ -331,7 +385,9 @@ class Executable(_CheckedPath):
                 return f"Windows runs a file ending in {', '.join(runnable)}, and this one ends in {ending}"
             return None
         if not os.access(self, os.X_OK):
-            return f"it may not be run. Make it runnable: chmod +x {self}"
+            from shlex import quote
+            here = self.parent == Path.cwd()
+            return f"it may not be run. Make it runnable: chmod +x {quote(self.name if here else str(self))}"
         return None
 
 
@@ -352,20 +408,26 @@ class Dir(_CheckedPath):
     """
     words = ("dir", "a folder")
 
+    def _empty_path_problem(self) -> str:
+        return "it is empty. Write a path (. is this folder)"
+
     def problem(self) -> str | None:
-        found = _kind(self)
-        return None if found in (None, "a folder") else f"it is {found}"
+        found = _what_is_at(self)
+        return None if found in (None, _At.FOLDER) else f"it is {found}"
 
 
 class ExistingDir(_CheckedPath):
     """A folder that exists."""
     words = ("dir", "an existing folder")
 
+    def _empty_path_problem(self) -> str:
+        return "it is empty. Write a path (. is this folder)"
+
     def problem(self) -> str | None:
-        found = _kind(self)
+        found = _what_is_at(self)
         if found is None:
             return "there is no such folder"
-        return None if found == "a folder" else f"it is {found}"
+        return None if found is _At.FOLDER else f"it is {found}"
 
 
 class Pipe(_CheckedPath):
@@ -380,20 +442,20 @@ class Pipe(_CheckedPath):
         """Why an app can't take one where it runs: kremy refuses the app when it is built."""
         if sys.platform == "win32":
             return (
-                "and Windows has no named pipes in its file system. Take a File, which reads and writes what is there"
+                "Windows has no named pipes in its file system. Take a File, which reads and writes what is there"
                 )
         return None
 
     def problem(self) -> str | None:
         if (unsupported := self.__kremy_unsupported__()) is not None:
-            return unsupported.removeprefix("and ")
-        found = _kind(self)
+            return unsupported
+        found = _what_is_at(self)
         if found is None:
             return f"there is no such pipe. Make one: mkfifo {self}"
-        return None if found == "a named pipe" else f"it is {found}"
+        return None if found is _At.PIPE else f"it is {found}"
 
 
-class Sock(_CheckedPath):
+class Socket(_CheckedPath):
     """
     A socket file (a Unix domain socket) that exists. Not on Windows, where a socket file can't be told from another:
     an app taking one is refused there.
@@ -404,16 +466,16 @@ class Sock(_CheckedPath):
     def __kremy_unsupported__(cls) -> str | None:
         """Why an app can't take one where it runs: kremy refuses the app when it is built."""
         if sys.platform == "win32":
-            return "and Windows can't tell a socket file from another. Take a File, and connect to it in the command"
+            return "Windows can't tell a socket file from another. Take a File, and connect to it in the command"
         return None
 
     def problem(self) -> str | None:
         if (unsupported := self.__kremy_unsupported__()) is not None:
-            return unsupported.removeprefix("and ")
-        found = _kind(self)
+            return unsupported
+        found = _what_is_at(self)
         if found is None:
             return "there is no such socket"
-        return None if found == "a socket" else f"it is {found}"
+        return None if found is _At.SOCKET else f"it is {found}"
 
 
 # ── values read from text ────────────────────────────────────────────────────
@@ -444,7 +506,8 @@ class DataSize(TextTransform[int]):
             raise ValueError(
                 f"{found['unit']} is no unit: B, kB, MB, GB, TB, PB (1000s) or KiB, MiB, GiB, TiB, PiB (1024s)"
                 )
-        size = Decimal(found["number"]) * _UNITS[unit]      # digits, as the pattern read them: always a number
+        with localcontext(prec = len(found["number"]) + 16):    # every digit kept: the largest unit adds 16
+            size = Decimal(found["number"]) * _UNITS[unit]  # digits, as the pattern read them: always a number
         if size != size.to_integral_value():
             raise ValueError(f"it is {size} bytes, and a size is a whole number of bytes")
         return int(size)
@@ -482,19 +545,38 @@ def _glob_matches(path: PurePath, pattern: str) -> bool:
     """`PurePath.full_match` (3.13): the whole path against a pattern, `**` for any number of folders."""
     if sys.version_info >= (3, 13):
         return path.full_match(pattern)
-    return _match_parts(path.parts, PurePath(pattern).parts)
+    return _full_match(path, PurePath(pattern))
 
 
-def _match_parts(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
-    """`_glob_matches` before 3.13, a part at a time: `**` takes any number of parts, none included."""
+def _full_match(path: PurePath, pattern: PurePath) -> bool:
+    """
+    `PurePath.full_match` before 3.13. Both are read as text split at the separator, as it does: the root of an
+    absolute path is an empty first name, which only a pattern's own root or `**` takes.
+    """
+    windows = isinstance(path, PureWindowsPath)
+
+    def names_of(of: PurePath) -> tuple[str, ...]:
+        text = str(of) if of.parts else ""              # `.` is no name
+        return tuple((text.lower() if windows else text).split("\\" if windows else "/"))
+
+    return _names_match(names_of(path), names_of(pattern))
+
+
+def _names_match(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
+    """The names of a path against a pattern's, one at a time: `**` takes any number of them."""
     if not pattern:
         return not path
     head, rest = pattern[0], pattern[1:]
     if head == "**":
         if not rest:
-            return bool(path)                           # a last ** takes at least one part (`src` is no `src/**`)
-        return any(_match_parts(path[taken:], rest) for taken in range(len(path) + 1))
-    return bool(path) and fnmatch.fnmatchcase(path[0], head) and _match_parts(path[1:], rest)
+            return bool(path)                           # a last ** needs a separator before it (`src` is no `src/**`)
+        #* The root alone is no folder: `**/b` isn't `/b`, though `**/b` is `/a/b`.
+        return any(
+            _names_match(path[taken:], rest) for taken in range(len(path) + 1) if path[:taken] != ("",)
+            )
+    if not path or (head == "*" and not path[0]):
+        return False
+    return fnmatch.fnmatchcase(path[0], head) and _names_match(path[1:], rest)
 
 
 # ── enforced's, worded by kremy ──────────────────────────────────────────────

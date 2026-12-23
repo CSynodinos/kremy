@@ -1,0 +1,20 @@
+function _mycli_kremy_complete
+    set -l current (commandline -ct | string unescape)
+    set -l joined ''
+    for word in (commandline -opc)[2..-1]
+        set joined "$joined$word"\n
+    end
+    for line in (_KREMY_COMPLETE_WORDS="$joined$current" KREMY_COMPLETE=fish_complete 'mycli' 2> /dev/null)
+        set -l parts (string split \t -- $line)
+        switch $parts[1]
+            case plain
+                printf '%s\t%s\n' $parts[2] $parts[3]
+            case file
+                __fish_complete_path "$current"
+            case dir
+                __fish_complete_directories "$current"
+        end
+    end
+end
+
+complete -c 'mycli' -f -a '(_mycli_kremy_complete)'

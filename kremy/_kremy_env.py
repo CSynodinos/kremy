@@ -11,7 +11,7 @@ import sys
 
 __all__ = [
     "KremyEnv",
-    "env_flag",
+    "is_env_on",
     ]
 
 
@@ -22,12 +22,16 @@ class KremyEnv(StrEnum):
     Members:
         DEBUG: `KREMY_DEBUG`. Set, every display that hides something shows it whole: kremy's own frames in the
             traceback of the app's exception (`TracebackDisplay`), the Python traceback of a refusal
-            (`LibTracebackDisplay`). For whoever works on an app, or on kremy.
+            (`RefusalDisplay`). For whoever works on an app, or on kremy.
+        COMPLETE: `KREMY_COMPLETE`. Set to a shell (`bash`, `zsh`, `fish`), the app prints that shell's
+            completion script; set to `<shell>_complete` by that script, it answers what to offer at the word being
+            typed. Either way no command runs.
     """
     DEBUG = "KREMY_DEBUG"
+    COMPLETE = "KREMY_COMPLETE"
 
 
-def env_flag(variable: KremyEnv) -> bool:
+def is_env_on(variable: KremyEnv) -> bool:
     """
     Whether a variable that is a switch is on: its value in enforced's eight bool spellings (`1`, `true`, `yes`,
     ...), unset or empty off.
@@ -62,5 +66,5 @@ def env_flag(variable: KremyEnv) -> bool:
     return bool(value)
 
 
-#* An unreadable variable is said once per run, not at every display.
+#* An unreadable variable is said once in a process, not at every display.
 _WARNED: set[KremyEnv] = set()

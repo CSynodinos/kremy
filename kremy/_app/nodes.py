@@ -3,24 +3,20 @@ A group's or a plugin command's spec, from what a `groups = [...]` or an entry p
 called once), its name as typed, its commands (each with the flags of the classes along its path).
 """
 from .members import collect_cls_members, refuse_command_attributes
-from .flag_fields import class_layer
+from .flag_fields import build_layer_spec
 from .._classes import BaseApp, CommandGroup, PluginCommand, PluginGroup, class_name_keyword, own_doc
 from .._spec import (
     CommandSpec,
-    GroupSpec,
+    Flag,
     KremyDefinitionError,
     LayerSpec,
-    arg_docs_from_docstring,
+    build_method_spec,
     command_key,
     describe_object,
     function_label,
-    get_method_spec,
-    hidden_flag_names,
-    hide_and_hide_flags_conflict_check,
-    is_hidden,
-    with_hidden_flags,
     )
-from collections.abc import Callable
+from .._spec.docstrings import arg_docs_from_docstring
+from .._spec.hiding import hidden_flag_names, is_hidden, refuse_hide_with_hide_flags, with_hidden_flags
 from dataclasses import replace
 from types import FunctionType
 from typing import Any, cast
@@ -29,10 +25,9 @@ import re
 
 
 __all__ = [
-    "add_command_once",
-    "NestedBuilder",
-    "build_group_spec",
+    "take_command_name",
     "class_command_name",
+    "flags_along",
     "GroupClass",
     "method_command",
     "plugin_command",
@@ -46,8 +41,6 @@ __all__ = [
 type GroupClass = type[CommandGroup[Any, Any]]
 #* What an entry point gives, once resolved: a group or a single command from another package.
 type PluginClass = type[PluginGroup[Any]] | type[PluginCommand[Any]]
-#* What builds the groups a group lists, given the group's layers and the names its methods took.
-type NestedBuilder = Callable[[tuple[LayerSpec, ...], dict[str, str]], dict[str, CommandSpec | GroupSpec]]
 
 
 def resolve_item_type(item: object, place: str) -> GroupClass:
@@ -63,7 +56,7 @@ def resolve_item_type(item: object, place: str) -> GroupClass:
         KremyDefinitionError: Not a group (a plugin among them: it comes from an entry point), a factory that raised,
             or one that returned anything else.
     """
-    made, label = _made(item, place, "a CommandGroup")
+    made, label = _call_factory(item, place, "a CommandGroup", raised = Exception)
     if _is_class_of(made, PluginGroup, PluginCommand):
         kind = "PluginGroup" if _is_class_of(made, PluginGroup) else "PluginCommand"
         raise KremyDefinitionError(
@@ -72,7 +65,7 @@ def resolve_item_type(item: object, place: str) -> GroupClass:
             )
     if _is_class_of(made, CommandGroup):
         return cast("GroupClass", made)
-    raise _not_wanted(made, label, place, wanted = "CommandGroup")
+    raise _wrong_class_refusal(made, label, place, wanted = "CommandGroup")
 
 
 def resolve_plugin_type(item: object, place: str) -> PluginClass:
@@ -88,7 +81,7 @@ def resolve_plugin_type(item: object, place: str) -> PluginClass:
         KremyDefinitionError: Not a plugin class (a plain `CommandGroup` among them), a factory that raised, or one
             that returned anything else.
     """
-    made, label = _made(item, place, "a PluginGroup or PluginCommand class")
+    made, label = _call_factory(item, place, "a PluginGroup or PluginCommand class", raised = (Exception, SystemExit))
     if _is_class_of(made, PluginGroup, PluginCommand):
         return cast("PluginClass", made)
     if _is_class_of(made, CommandGroup):
@@ -97,7 +90,7 @@ def resolve_plugin_type(item: object, place: str) -> PluginClass:
             f"{place}: {name} is a CommandGroup, and a plugin is a PluginGroup or a PluginCommand: derive it from "
             f"PluginGroup (class {name}(PluginGroup))"
             )
-    raise _not_wanted(made, label, place, wanted = "PluginGroup or PluginCommand")
+    raise _wrong_class_refusal(made, label, place, wanted = "PluginGroup or PluginCommand")
 
 
 def _is_class_of(made: object, *kinds: type) -> bool:
@@ -105,9 +98,21 @@ def _is_class_of(made: object, *kinds: type) -> bool:
     return isinstance(made, type) and issubclass(made, kinds)
 
 
-def _made(item: object, place: str, wanted: str) -> tuple[object, str | None]:
+def _call_factory(
+    item: object,
+    place: str,
+    wanted: str,
+    raised: type[BaseException] | tuple[type[BaseException], ...],
+    ) -> tuple[object, str | None]:
     """
     What an item stands for: a class as it is, with no factory; anything else callable called once, with its label.
+
+    Args:
+        item (object): What was given.
+        place (str): How a message names where it was given.
+        wanted (str): What it should be, as a message says it.
+        raised (type[BaseException] | tuple[type[BaseException], ...]): What a factory may raise and be refused for: a
+            plugin's `sys.exit` too, which must not end the app.
 
     Raises:
         KremyDefinitionError: Nothing callable, or a factory that raised.
@@ -119,11 +124,11 @@ def _made(item: object, place: str, wanted: str) -> tuple[object, str | None]:
     label = function_label(item)
     try:
         return item(), label
-    except Exception as error:
+    except raised as error:
         raise KremyDefinitionError(f"{place}: {label}() raised {type(error).__name__}: {error}") from error
 
 
-def _not_wanted(made: object, label: str | None, place: str, *, wanted: str) -> KremyDefinitionError:
+def _wrong_class_refusal(made: object, label: str | None, place: str, *, wanted: str) -> KremyDefinitionError:
     """The refusal of what is no `wanted` class: an app, another class, or what a factory returned."""
     if label is not None:
         return KremyDefinitionError(
@@ -150,71 +155,17 @@ def method_command(
     static: bool = False,
     ) -> CommandSpec:
     """A method's command (a staticmethod's, called without the object): its own spec, then the flags along its path."""
-    return _along_path(get_method_spec(method, command_sequence = path, static = static), layers)
+    return _along_path(build_method_spec(method, path = path, static = static), layers)
 
 
 def _along_path(spec: CommandSpec, layers: tuple[LayerSpec, ...]) -> CommandSpec:
     """A command's spec with its path's classes: their flags after its own, the innermost first."""
-    path_flags = tuple(flag for layer in reversed(layers) for flag in layer.flags)
-    return replace(spec, flags = (*spec.flags, *path_flags), layers = layers)
+    return replace(spec, flags = (*spec.flags, *flags_along(layers)), layers = layers)
 
 
-def build_group_spec(
-    cls: GroupClass,
-    path: tuple[str, ...],
-    above: tuple[LayerSpec, ...],
-    distribution: str,
-    nested: NestedBuilder,
-    ) -> GroupSpec:
-    """
-    A group: its flags, its methods as commands (each with the flags of every class along its path), the groups it
-    lists (`groups = [...]`, built by `nested`), its private names.
-
-    Args:
-        cls (GroupClass): The group.
-        path (tuple[str, ...]): The words that reach it (`("deploy", "canary")`).
-        above (tuple[LayerSpec, ...]): The layers above it: the app's, then each group's.
-        distribution (str): For a plugin, its distribution; empty otherwise.
-        nested (NestedBuilder): Builds what the group lists, given its layers and the names its methods took.
-
-    Raises:
-        KremyDefinitionError: As its members and flags are refused; a group with no commands; two of its commands
-            one name; every command hidden.
-    """
-    layer = class_layer(cls)
-    methods, private = collect_cls_members(cls, "group")
-    layers = (*above, layer)
-    commands: dict[str, CommandSpec | GroupSpec] = {}
-    owners: dict[str, str] = {}
-    for method_name, method, static in methods:
-        key = command_key(method_name)
-        add_command_once(cls, owners, key, f"{cls.__name__}.{method_name}")
-        commands[key] = method_command(method, (*path, key), layers, static = static)
-    commands.update(nested(layers, owners))
-    if not commands:
-        raise KremyDefinitionError(
-            f"{cls.__name__} has no commands: a group holds at least one (a public method, or a group in "
-            "groups = [...])"
-            )
-    if all(command.hidden for command in commands.values()):
-        #* Even a hidden group lists its commands in the help the user asks of it.
-        hide_group = "" if is_hidden(cls) else f", or hide the group (@hide on class {cls.__name__})"
-        raise KremyDefinitionError(
-            f"Every command of {cls.__name__} is hidden, so the group would list none: remove @hide from one of "
-            f"them{hide_group}"
-            )
-    return GroupSpec(
-        command_sequence = path,
-        target = cls,
-        # The flags of this group: its own, then those of the layers above it.
-        flags = (*layer.flags, *(flag for above_layer in reversed(above) for flag in above_layer.flags)),
-        commands = commands,
-        private = private,
-        doc = own_doc(cls),
-        layers = layers,
-        plugin = distribution,
-        hidden = is_hidden(cls),
-        )
+def flags_along(layers: tuple[LayerSpec, ...]) -> tuple[Flag, ...]:
+    """The flags of the classes along a path, the innermost class's first."""
+    return tuple(flag for layer in reversed(layers) for flag in layer.flags)
 
 
 def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: tuple[LayerSpec, ...]) -> CommandSpec:
@@ -223,12 +174,45 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
     docstring, whose `Args:` describe `__call__`'s parameters. It holds no flags: its attributes are private state.
 
     Raises:
-        KremyDefinitionError: As its members are refused; a public attribute (its own or a mixin's); a docstring on
-            `__call__`; a `__post_init__` (its own or a mixin's); an `Args:` entry naming no parameter of `__call__`.
+        KremyDefinitionError: As its members and its `__call__` are refused; a public attribute (its own or a mixin's);
+            an `Args:` entry naming no parameter of `__call__`.
     """
     refuse_command_attributes(cls)
-    layer = class_layer(cls)
+    layer = build_layer_spec(cls)
     collect_cls_members(cls, "command")
+    name = cls.__name__
+    call = _run_method(cls)
+    refuse_hide_with_hide_flags(cls, name, flags_of = call)
+    spec = build_method_spec(call, path = path)
+    doc = own_doc(cls)
+    docs = arg_docs_from_docstring(doc)
+    parameters = list(inspect.signature(call).parameters)[1:]
+    unknown = [arg_name for arg_name in docs if arg_name not in parameters]
+    if unknown:
+        raise KremyDefinitionError(
+            f"{name}: its docstring's Args: names {unknown[0]}, and __call__ has no such parameter. Fix the name, or "
+            "remove the entry"
+            )
+    positionals = tuple(replace(positional, doc = docs.get(positional.name, "")) for positional in spec.positionals)
+    flags = tuple(replace(flag, doc = docs.get(flag.name, "")) for flag in spec.flags)
+    spec = replace(
+        spec,
+        positionals = positionals,
+        flags = with_hidden_flags(flags, positionals, hidden_flag_names(cls), label = name),
+        doc = doc,
+        hidden = is_hidden(cls),
+        )
+    return _along_path(spec, (*above, layer))
+
+
+def _run_method(cls: type[PluginCommand[Any]]) -> FunctionType:
+    """
+    The `__call__` a plugin command is run by.
+
+    Raises:
+        KremyDefinitionError: No plain method; a docstring on it; marked `@hide`; a `__post_init__` beside it (its own
+            or a mixin's).
+    """
     name = cls.__name__
     call = next(vars(klass)["__call__"] for klass in cls.__mro__ if "__call__" in vars(klass))
     if not isinstance(call, FunctionType):
@@ -251,33 +235,10 @@ def plugin_command(cls: type[PluginCommand[Any]], path: tuple[str, ...], above: 
         raise KremyDefinitionError(
             f"{name}.__call__ is marked @hide, and a PluginCommand is hidden as a whole: put @hide on class {name}"
             )
-    hide_and_hide_flags_conflict_check(cls, name, flags_of = call)
-    spec = get_method_spec(call, command_sequence = path)
-    doc = own_doc(cls)
-    docs = arg_docs_from_docstring(doc)
-    parameters = list(inspect.signature(call).parameters)[1:]
-    unknown = [entry for entry in docs if entry not in parameters]
-    if unknown:
-        raise KremyDefinitionError(
-            f"{name}: its docstring's Args: names {unknown[0]}, and __call__ has no such parameter. Fix the name, or "
-            "remove the entry"
-            )
-    spec = replace(
-        spec,
-        positionals = tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.positionals),
-        flags = with_hidden_flags(
-            tuple(replace(entry, doc = docs.get(entry.name, "")) for entry in spec.flags),
-            spec.positionals,
-            hidden_flag_names(cls),
-            label = name,
-            ),
-        doc = doc,
-        hidden = is_hidden(cls),
-        )
-    return _along_path(spec, (*above, layer))
+    return call
 
 
-def _checked_name(cls: type, given: object) -> str | None:
+def _name_keyword_as_text(cls: type, given: object) -> str | None:
     """
     A class's `name = ...` as given: text, or `None` for none.
 
@@ -300,7 +261,7 @@ def class_command_name(cls: GroupClass | PluginClass) -> str:
         KremyDefinitionError: A name that isn't text, or isn't one word of letters, digits, `-` and `_`, starting with
             a letter or a digit; a name with `__`.
     """
-    given = _checked_name(cls, class_name_keyword(cls))
+    given = _name_keyword_as_text(cls, class_name_keyword(cls))
     name = given if given is not None else cls.__name__.lower()
     shown = f'name = "{given}"' if given is not None else f"its name {cls.__name__}"
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
@@ -313,7 +274,7 @@ def class_command_name(cls: GroupClass | PluginClass) -> str:
     return command_key(name)
 
 
-def add_command_once(holder: type, owners: dict[str, str], name: str, what: str) -> None:
+def take_command_name(holder: type, owners: dict[str, str], name: str, what: str) -> None:
     """
     Take a command name in a set (the app's, or a group's), refusing one already taken.
 

@@ -60,7 +60,7 @@ written: the annotation is the validation.
 | an `Enum`, `IntEnum` | a member's value: `9` | `1 \| 9` |
 | `list[str]` | `--tag a --tag b` | `repeatable text` |
 | `X \| None` | `X`, or nothing | as `X` |
-| enforced's `Port`, `SecretStr` ... | `8080`, `s3cret` | `a port (1-65535)`, `secret text` |
+| `Port`, `SecretStr` ... ([data types](#data-types)) | `8080`, `s3cret` | `a port (1-65535)`, `secret text` |
 
 A choice of more than six values (a long `Literal` or `Enum`) is cut where it is shown: the usage line and the help
 show as many of the first values as the terminal's width leaves, then `...` and the last
@@ -73,9 +73,8 @@ from datetime import date, timedelta
 from enum import IntEnum
 from pathlib import Path
 
-from enforced.data_types import Port, SecretStr
-
 from kremy import run
+from kremy.models import Port, SecretStr
 
 
 class Level(IntEnum):
@@ -133,7 +132,9 @@ $ backup /data --password s3cret --every 90m --level 9 --exclude tmp --exclude c
 backing up /data every 1:30:00, level BEST, without tmp, cache
 ```
 
-A secret's value is never shown, not even its default. A default of a refined type is written as that type,
+A secret's value is never shown, not even its default. In a command that takes a secret, a value typed by place that
+is refused isn't shown either, as it may be the secret in the wrong place: `<n>: the value typed is not an int`; nor is a word too many. One
+limit: a secret typed where any text is accepted (`<name>`) is a valid value, and a `write:` line may repeat it. A default of a refined type is written as that type,
 `Port(5432)`, so type checkers agree with the annotation.
 
 ### Pairs: a `dict` flag
@@ -171,7 +172,7 @@ write: pairs --env REGION=VALUE
 usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
 see: pairs --help
 $ pairs --env A=1 --env A=2
-error: --env gives A twice: type it once
+error: "A" is typed twice for --env: type it once
 usage: pairs [--env <KEY=VALUE>]... [--limit <KEY=int>]...
 see: pairs --help
 $ pairs --limit cpu=many
@@ -183,6 +184,67 @@ see: pairs --help
 A key typed twice is refused, since which value was meant is yours to say. Only `dict` is read (not `Mapping`, not
 `defaultdict`), only as a flag (a positional is one word), and a value is one thing, never a list. A command that
 wants to print a `dict` returns `JsonOut(value)`.
+
+### A list as one argument: `[a,b,c]`
+
+A positional annotated as a collection (`list`, `tuple`, `set`, `frozenset`, or an abstract one such as `Sequence` or
+`Iterable`) takes one word in brackets, its items split at the commas, each read as the annotation says; `[]` is
+empty, and the spaces around an item are dropped. Quote the word: a shell reads brackets as a pattern, and splits at
+spaces. A fixed-length tuple (`tuple[int, str]`) takes exactly as many items. There is no escape: an item can't hold
+a comma. A word typed without its brackets, or with an empty item, gets a fix line that writes them, or leaves it out,
+when the items it writes are then read without a problem; a word without brackets is read as if it had them, so its
+items' own problems are said with it.
+
+<!-- file: sizes -->
+```python
+from kremy import run
+
+
+def total(sizes: list[int], unit: str = "MB") -> str:
+    """
+    Add sizes up.
+
+    Args:
+        sizes: The sizes, in brackets.
+    """
+    return f"{sum(sizes)} {unit}"
+
+
+run(total)
+```
+
+```console
+$ sizes '[1,2,3]' GB
+6 GB
+$ sizes --help
+usage: sizes <sizes: [int,...]> [<unit: text>]
+
+Add sizes up.
+
+Arguments
+  <sizes>, --sizes  [int,...]  The sizes, in brackets. (required)
+  <unit>, --unit    text       (default: MB)
+$ sizes 1,2
+error: <sizes>: "1,2" is not a list: write it in brackets, items split by commas
+write: sizes '[1,2]'
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+$ sizes '[1,x]'
+error: <sizes> (the second): "x" is not an int
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+$ sizes '[1,,2]'
+error: <sizes> (the second) is empty: write a value there, or remove its comma
+write: sizes '[1,2]'
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+$ sizes [1, 2]
+error: the shell split "[1, 2]" at its spaces: write it without them, or in
+quotes
+write: sizes '[1,2]'
+usage: sizes <sizes: [int,...]> [<unit: text>]
+see: sizes --help
+```
 
 ### JSON in: `JsonIn[T]`
 
@@ -227,10 +289,15 @@ see: apply --help
 JSON that doesn't parse says where it breaks (`line 1, column 2`) and how to write it; JSON of another shape than `T`
 names the place (`$["memory"]`, `$` is the top) and what was found there, and when the mistake is only the quotes, how
 to write it (`found a whole number (7): write it in quotes: "7"`). Every wrong value is listed, up to five, then
-`and N more`; on a terminal each place is bold, each value found red, and so is the number left out. Nothing is converted: a `7` where text is expected is an error, since `7` and `"7"` are different JSON (write
+`and N more`; on a terminal each place is bold, each value found red, and so is the number left out. A whole
+number is a `float` too (JSON has one kind of number: `JsonIn[list[float]]` reads `[1, 2.5]`). Nothing else is
+converted: a `7` where text is expected is an error, since `7` and `"7"` are different JSON (write
 `JsonIn[dict[str, str | int]]` to take both). A key written twice is refused (JSON allows it
 and Python keeps the last, silently), and so are `NaN` and `Infinity`, which JSON doesn't have. `JsonIn[T]` can be any
-type JSON can hold: `list[int]`, `dict[str, list[str]]`, `object` for anything. Outside a command line, `JsonIn[T](text)`
+type JSON can hold: `list[int]`, `dict[str, list[str]]`, a `TypedDict`, `object` for anything. What JSON never gives is refused
+as the app is written, with what to write instead: a tuple, a set, an object whose keys aren't text, and a class made
+from text or numbers (a `Path`, a `datetime`, an `Email`, an `Enum`, a dataclass), since nothing is converted: write
+`str` and make it in the command. For a secret write `str | SecretStr`: it is read as text and never shown. Outside a command line, `JsonIn[T](text)`
 reads text the same way and raises `ValueError` with the reason. Quote the JSON in the shell; for a long document, read it
 from a file or the standard input with `FileOrStdin` and give the text to `JsonIn[T](...)`.
 
@@ -278,6 +345,38 @@ usage: release [--env <key=value>]...
 see: release --help
 ```
 
+**A type that exists already** is worded where it is annotated, with `Words` from `kremy.models`: how the usage line
+names it, then how the help and a refusal do. A class of your own may carry the same pair as `words`, as
+`KeyValueFlag` does (`Worded` is the `Protocol` of such a class).
+
+<!-- file: pair -->
+```python
+from typing import Annotated
+
+from enforced import Check
+
+from kremy import run
+from kremy.models import Words
+
+
+Seats = Annotated[int, Check(lambda n: n >= 2), Words("seats", "a number of seats (2 or more)")]
+
+
+def pair(seats: Seats) -> str:
+    """Book a table."""
+    return f"a table for {seats}"
+
+
+run(pair)
+```
+
+```console
+$ pair 1
+error: <seats>: "1" is not a number of seats (2 or more)
+usage: pair <seats: seats>
+see: pair --help
+```
+
 ## Data types
 
 `kremy.models` has the types a command line needs. Each one is worded in the help and refused with its reason,
@@ -286,10 +385,20 @@ and is imported only by an app that uses it.
 - **Paths**, checked when the word is read: `File` (a file, existing or not), `ExistingFile`, `NewFile` (must not
   exist, its folder must), `FileOrStdin` (`-` is the standard input), `FileOrStdout` (a file to write, its folder must
   exist, or `-` for the standard output), `Executable` (a path, or a name on `PATH`),
-  `Dir` (a folder, existing or not, made by the command), `ExistingDir`, `Pipe` and `Sock`. Each is a `Path`.
+  `Dir` (a folder, existing or not, made by the command), `ExistingDir`, `Pipe` and `Socket`. Each is a `Path`. An empty
+  word is refused (`--to "$OUT"` with `OUT` not set), never read as the current folder: that is `.`.
 - **Values**: `DataSize` (`10MB`, `2GiB`, held as bytes), `Regex` (held compiled), `Glob` (kept as typed, with
-  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`, and the checked numbers and text
-  (`PositiveInt`, `Probability`, `NonEmptyStr`, ...), as enforced has them, worded by kremy.
+  `matches`), `Port`, `Email`, `Url`, `Slug`, `PhoneNumber`, `SecretStr`, `IpAddress`, `HostPort`, and `AwareDatetime` (a
+  date and time with its offset), as enforced has them, worded by kremy.
+- **Checked numbers and text**, as enforced has them, worded by kremy:
+
+| Type | What it takes |
+|---|---|
+| `PositiveInt`, `NonNegativeInt`, `NegativeInt` | an `int` above 0, from 0, below 0 |
+| `PositiveFloat`, `NonNegativeFloat`, `NegativeFloat` | the same, for a number |
+| `Number`, `PositiveNumber`, `NonNegativeNumber`, `NegativeNumber` | a finite number: any, above 0, from 0, below 0 |
+| `Probability`, `Percentage` | a number from 0 to 1, from 0 to 100 |
+| `NonEmptyStr`, `AlphabeticStr`, `AlphanumericStr`, `NumericalStr` | text that isn't empty, of letters, of letters and digits, of digits |
 
 `Dir` makes nothing when the value is read, so a typo makes no folder. The command makes it, with `pathlib`:
 

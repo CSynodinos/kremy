@@ -12,13 +12,13 @@ rich draws all three and is imported when one is used, never by importing this m
     >>> def servers() -> TableOut:
     ...     return TableOut([["web", 3], ["db", 1]], columns = ["name", "count"])
 """
-from ._main_flags.log import any_run_has_a_log, log_kremy_note
+from ._main_flags.run_log import any_run_has_a_log, log_kremy_note
+from ._printing.terminal import is_terminal
 from ._spec import KremyDefinitionError, describe_object
 from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from enforced import validate
-from types import GeneratorType
-from typing import Any, cast
+from typing import Any
 import sys
 import threading
 
@@ -27,12 +27,6 @@ __all__ = ["TableOut", "progress", "status"]
 
 
 type _Row = Mapping[str, object] | list[object] | tuple[object, ...]
-
-
-def _stream_is_a_terminal(stream: object) -> bool:
-    """Whether the stream is a terminal: one that can't say (a replacement of `sys.stderr`) is not."""
-    isatty = getattr(stream, "isatty", None)
-    return bool(callable(isatty) and isatty())
 
 
 #* One console on the standard error for everything drawn there, so a `status` inside a `progress` loop nest as rich
@@ -109,11 +103,13 @@ class _ProgressIterator[T]:
         return item
 
     def _start_drawing_the_bar(self) -> None:
+        from rich.markup import escape
         from rich.progress import Progress
         console = _take_shared_stderr_console()
         try:
             bar = Progress(console = console, redirect_stdout = False, redirect_stderr = False)
-            self._task = bar.add_task(self._label, total = self._total)
+            #* The bar reads its label as rich's markup: escaped, `[web]` is shown as it is, and `[/x]` is no closing tag.
+            self._task = bar.add_task(escape(self._label), total = self._total)
         except BaseException:
             _give_back_shared_stderr_console()                        # no bar was made to give it back at `close`
             raise
@@ -159,7 +155,7 @@ def progress[T](items: Iterable[T], label: str = "") -> Iterator[T]:
         InvalidDataError: Items that can't be looped over, or a label that isn't text, checked by enforced where this is
             called.
     """
-    draw = _stream_is_a_terminal(sys.stderr)
+    draw = is_terminal(sys.stderr)
     if draw or any_run_has_a_log():
         return _ProgressIterator(items, label, draw)
     else:
@@ -185,16 +181,17 @@ def status(message: str) -> Generator[None]:
     """
     log_kremy_note(f"{message}: started")
     try:
-        if not _stream_is_a_terminal(sys.stderr):
+        if not is_terminal(sys.stderr):
             yield
         else:
             from rich.live import Live
             from rich.spinner import Spinner
+            from rich.text import Text
 
             console = _take_shared_stderr_console()
             try:
                 with Live(
-                    Spinner("dots", text = message),
+                    Spinner("dots", text = Text(message)),
                     console = console,
                     transient = True,
                     redirect_stdout = False,
@@ -281,13 +278,13 @@ class TableOut:
         """
         if not self._columns:
             return
-        if _stream_is_a_terminal(sys.stdout):
-            self._printer()
+        if is_terminal(sys.stdout):
+            self._print_as_table()
         else:
             print(str(self), flush = True)
         return
 
-    def _printer(self) -> None:
+    def _print_as_table(self) -> None:
         from rich.console import Console
         from rich.table import Table
         from rich.text import Text
@@ -302,7 +299,6 @@ class TableOut:
         return
 
 
-_COLLECTIONS = (list, tuple, set, frozenset, dict, GeneratorType)
 def _cell_text(value: object, row: int, column: str) -> str:
     """
     A cell as the text of a result: `None` is empty, what kremy words (a duration, a date) as it words it. A collection,
@@ -310,21 +306,13 @@ def _cell_text(value: object, row: int, column: str) -> str:
     """
     if value is None:
         return ""
-    if isinstance(value, str):
-        return value
-
-    from ._printing.returns import is_worded
-    from ._printing.wording import value_wording_maker
-    if is_worded(type(value)):
-        return value_wording_maker(value)
-    is_collection = isinstance(value, _COLLECTIONS)
-    if is_collection or type(value).__str__ is object.__str__:
+    from ._printing.result_lines import is_collection, own_text
+    if is_collection(value) or (text := own_text(value)) is None:
         raise KremyDefinitionError(
-            f'TableOut row {row}, column "{column}" holds {describe_object(cast(object, value))}, '
+            f'TableOut row {row}, column "{column}" holds {describe_object(value)}, '
             "which has no one text: write it as text first (a str, or a join of its items)"
             )
-
-    return str(value)
+    return text
 
 
 def _text_on_one_line(text: str) -> str:

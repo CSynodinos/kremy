@@ -1,7 +1,8 @@
 """
-Valid command lines for the function app (`apps.tool`), with what the function must get from each: values of every
-kind, each flag in a spelling it can be typed in, the flags in any order among the positionals. Shared by the round
-trip (the line as it is) and the fix lines (the line one mistake away).
+Valid command lines for the fuzz apps (`apps.tool`, `apps.lists`, `apps.Shop`), with what the function must get from
+each: values of every kind, a positional's items in brackets, each flag in a spelling it can be typed in, the flags in
+any order among the positionals. Shared by the round trip (the line as it is) and the fix lines (the line one mistake
+away).
 """
 from .strategies import TEXT
 from hypothesis import strategies as st
@@ -11,6 +12,18 @@ from kremy._scan import looks_like_flag
 #* A word typed by place: anything that doesn't read as a flag (a negative number does not).
 PLACED = TEXT.filter(lambda text: not looks_like_flag(text))
 RATIOS = st.integers(min_value = -400, max_value = 400).map(lambda quarters: quarters / 4)
+
+
+#* An item of a bracketed word: text with no comma or bracket in it, and no space around it (an item is read without).
+ITEM = TEXT.filter(lambda text: text != "" and text == text.strip() and not any(char in text for char in ",[]"))
+
+
+def bracketed_word(draw: st.DrawFn, items: list[str]) -> str:
+    """Items written as one word in brackets, split by commas, a space after each now and then (`[1, 2]`)."""
+    return "[" + "".join(
+        f"{item}{draw(st.sampled_from([',', ', ']))}" if index < len(items) - 1 else item
+        for index, item in enumerate(items)
+        ) + "]"
 
 
 def _valued(form: str, value: str) -> st.SearchStrategy[list[str]]:
@@ -101,7 +114,9 @@ def shop_lines(draw: st.DrawFn) -> tuple[list[str], tuple[str, dict[str, object]
     if loud:
         app_flags.append([draw(st.sampled_from(["--loud", "-l"]))])
     app_flags.append(draw(_valued("--token", token)))
-    path = draw(st.sampled_from(["status", "deploy run", "deploy rollback", "deploy unlock", "deploy canary promote"]))
+    path = draw(st.sampled_from([
+        "status", "deploy run", "deploy rollback", "deploy unlock", "deploy scale", "deploy canary promote",
+        ]))
     placed: list[str] = []
     flags: list[list[str]] = []
     printed, dry_run = "", False
@@ -119,8 +134,7 @@ def shop_lines(draw: st.DrawFn) -> tuple[list[str], tuple[str, dict[str, object]
         expected = {"target": target, "replicas": replicas, "dry_run": dry_run}
     elif path == "deploy rollback":
         version = draw(st.integers(min_value = -9, max_value = 99))
-        #* By place, or by name (a plain positional may be): a negative number by place reads as a flag.
-        by_name = version < 0 or draw(st.booleans())
+        by_name = draw(st.booleans())                   # by place, or by name: a plain positional may be
         flags += [draw(_valued("--version", str(version)))] if by_name else []
         placed = [] if by_name else [str(version)]
         expected = {"version": version}
@@ -129,6 +143,19 @@ def shop_lines(draw: st.DrawFn) -> tuple[list[str], tuple[str, dict[str, object]
         placed = [password]
         flags.append(draw(_valued("--tries", str(tries))))
         expected = {"password": password, "tries": tries}
+    elif path == "deploy scale":
+        sizes = draw(st.lists(st.integers(min_value = -9, max_value = 99), max_size = 3))
+        placed = [bracketed_word(draw, [str(size) for size in sizes])]
+        expected = {"sizes": sizes, "pair": (0, "none")}
+        if draw(st.booleans()):
+            number, name = draw(st.integers(min_value = -9, max_value = 99)), draw(ITEM)
+            expected["pair"] = (number, name)
+            word = bracketed_word(draw, [str(number), name])
+            #* By place or by name.
+            if draw(st.booleans()):
+                placed.append(word)
+            else:
+                flags.append(draw(_valued("--pair", word)))
     elif path == "deploy canary promote":
         percent, step = draw(st.integers(min_value = 0, max_value = 100)), draw(st.integers(min_value = 0, max_value = 9))
         placed = [str(step)]
@@ -141,3 +168,42 @@ def shop_lines(draw: st.DrawFn) -> tuple[list[str], tuple[str, dict[str, object]
     argv = [*[word for chunk in before for word in chunk], *path.split(), *placed]
     argv += [word for chunk in after for word in chunk]
     return argv, (path, expected), printed
+
+
+
+@st.composite
+def lists_lines(draw: st.DrawFn) -> tuple[list[list[str]], dict[str, object]]:
+    """
+    A valid line for `lists`, as its units (a positional's word, or a flag and its value) and what `lists` must be
+    given: each positional's items in brackets, `names` and `modes` by place or by name (after `=` or apart).
+    """
+    counts = draw(st.lists(st.integers(min_value = -99, max_value = 99), max_size = 4))
+    number, text = draw(st.integers(min_value = -99, max_value = 99)), draw(ITEM)
+    expected: dict[str, object] = {
+        "counts": counts, "point": (number, text), "names": set[str](), "modes": (), "q": False,
+        }
+    units: list[list[str]] = [
+        [bracketed_word(draw, [str(count) for count in counts])],
+        [bracketed_word(draw, [str(number), text])],
+        ]
+    named: list[list[str]] = []
+    names_by_place = False
+    if draw(st.booleans()):
+        names = draw(st.lists(ITEM, max_size = 3))
+        expected["names"] = set(names)
+        word = bracketed_word(draw, names)
+        names_by_place = draw(st.booleans())
+        (units if names_by_place else named).append([word] if names_by_place else draw(_valued("--names", word)))
+    if draw(st.booleans()):
+        modes = draw(st.lists(st.sampled_from(["low", "high"]), max_size = 3))
+        expected["modes"] = tuple(modes)
+        word = bracketed_word(draw, modes)
+        #* By place only after names by place: Python fills the positionals in order.
+        by_place = names_by_place and draw(st.booleans())
+        (units if by_place else named).append([word] if by_place else draw(_valued("--modes", word)))
+    if draw(st.booleans()):
+        expected["q"] = True
+        named.append(["-q"])
+    for chunk in draw(st.permutations(named)):
+        units.insert(draw(st.integers(min_value = 0, max_value = len(units))), chunk)
+    return units, expected

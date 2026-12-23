@@ -2,14 +2,14 @@
 
 What the user sees when the line is wrong, the command fails, or the app is refused.
 
-## When it goes wrong
+## A wrong command line
 
 **The user's mistakes** are found before your code runs, every one of them, each said in terms of what was typed:
 
 <!-- render: mistakes -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-dark.svg">
-  <img alt="backup /data --every soon --port 99999 --level 3 reports four errors at once: --password is required, soon is not a duration, 99999 is not a port, 3 is not one of 1 | 9" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-light.svg">
+  <img alt="backup /data --every soon --port 99999 --level 3 reports four errors at once: backup needs --password &lt;secret&gt;, soon is not a duration, 99999 is not a port, 3 is not one of 1 | 9" src="https://raw.githubusercontent.com/CSynodinos/kremy/main/assets/readme/mistakes-light.svg">
 </picture>
 
 <details>
@@ -17,7 +17,7 @@ What the user sees when the line is wrong, the command fails, or the app is refu
 
 ```console
 $ backup /data --every soon --port 99999 --level 3
-error: --password is required
+error: backup needs --password <secret>
 error: --every: "soon" is not a duration (30s, 5m, 1h30m): write it as "30s",
 "1h30m", "PT30S" or "0:00:30"
 error: --port: "99999" is not a port (1-65535): must be between 1 and 65535
@@ -43,6 +43,8 @@ usage: shop deploy <command> [--region <eu|us>] [--verbose]
 see: shop deploy --help
 ```
 
+## Your app's mistakes
+
 **Your app's own mistakes** are refused when it is built, before any command line is read: a default that doesn't
 fit its annotation, a switch defaulting to `True`, two commands of one name, a flag used twice along a path. The
 message points at the line:
@@ -64,6 +66,8 @@ $ python3 wait.py
 KremyDefinitionError: wait: the default of seconds doesn't fit its annotation: expected type: 'int', got type 'str'. Fix the default
   at wait.py:4, in wait
 ```
+
+## When a command fails
 
 **An exception your code raises** is shown with its traceback from your code down, without kremy's frames, and
 exits 1. Set `KREMY_DEBUG=1` to see everything, kremy's frames included.
@@ -126,3 +130,8 @@ see: python3 report.py --help
 $ python3 report.py --since 2019-01-01 --until 2019-02-01
 error: no records before 2020
 ```
+
+## Colours and boxes
+
+They are for a terminal only; a pipe or a log gets plain text. The user's environment has the last word: `NO_COLOR=1`
+turns the colours off on a terminal, `FORCE_COLOR=1` keeps them in a pipe, and `COLUMNS` sets the width.

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from ._spec import KremyDefinitionError
 
 
-__version__ = "0.7.0"
+__version__ = "0.8.1"
 __all__ = [
     "AppParent",
     "BaseApp",
@@ -45,7 +45,7 @@ __all__ = [
     ]
 
 #* Which module each public name comes from, for `__getattr__`.
-_WHERE = {
+_MODULE_OF = {
     "AppParent": "._classes",
     "BaseApp": "._classes",
     "CommandGroup": "._classes",
@@ -69,7 +69,7 @@ _WHERE = {
 
 def __getattr__(name: str) -> object:
     """A public name, imported from its module the first time it is asked for, then kept as the package's own."""
-    module = _WHERE.get(name)
+    module = _MODULE_OF.get(name)
     if module is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from importlib import import_module

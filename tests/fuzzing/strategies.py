@@ -13,12 +13,23 @@ TEXT: st.SearchStrategy[str] = st.text(
     alphabet = st.characters(blacklist_categories = ("Cs", "Cc")),
     max_size = 8,
     )
-#* A value of every shape a command line meets: numbers (negative, float-like), words, dashes alone, empty.
+#* A positional's word in brackets as it is typed, and mistyped: its items (some empty, some not of its type), without
+#* the brackets or one of them, and split by the shell at a space (`[1,` then `2]`).
+BRACKETED: st.SearchStrategy[str] = st.one_of(
+    st.lists(st.sampled_from(["1", "-2", "", " ", "x", "low", "high", "a b", "S3CR3T"]), max_size = 4).flatmap(
+        lambda items: st.sampled_from([
+            f"[{','.join(items)}]", f"[{', '.join(items)}]", ",".join(items), f"[{','.join(items)}", f"{','.join(items)}]",
+            ])
+        ),
+    st.sampled_from(["[", "]", "[]", "[,]", "[1,", "2]", "[1", "x]", ",", "[low,", "high]", "[[1]]"]),
+    )
+#* A value of every shape a command line meets: numbers (negative, float-like), words, dashes alone, empty, brackets.
 VALUES: st.SearchStrategy[str] = st.one_of(
     st.integers(min_value = -1000, max_value = 1000).map(str),
     st.floats(allow_nan = False, allow_infinity = False, width = 32).map(lambda number: f"{number:g}"),
     st.sampled_from(["", "-", "--", "=", "x", "low", "high", "eu", "us", "a b", "-x", "--x", "1e3", "0x10", "nan"]),
     TEXT,
+    BRACKETED,
     )
 SECRETS: st.SearchStrategy[str] = st.sampled_from(["", "-", "1", "x="]).map(lambda tail: f"{SECRET_MARK}{tail}")
 

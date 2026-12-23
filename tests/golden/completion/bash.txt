@@ -1,0 +1,81 @@
+_mycli_kremy_complete() {
+    local IFS=$'\n' line=${COMP_LINE:0:COMP_POINT} word kind value raw current listing= open= head= cut= quote=1 i
+    local -a words=()
+    COMPREPLY=()
+    #* COMP_WORDS splits a word at `=` and `:`: a piece with no blank before it in the line belongs to the word before
+    line=${line#*"${COMP_WORDS[0]}"}
+    for (( i = 1; i <= COMP_CWORD; i++ )); do
+        word=${COMP_WORDS[i]}
+        #* The word being completed ends at the cursor, which may be inside it
+        (( i < COMP_CWORD )) || word=${line#"${line%%[![:blank:]]*}"}
+        if [[ $line == [[:blank:]]* || ${#words[@]} -eq 0 ]]; then
+            words+=("$word")
+        else
+            words[${#words[@]}-1]+=$word
+        fi
+        line=${line#"${line%%[![:blank:]]*}"}
+        line=${line#"$word"}
+    done
+    raw=${words[${#words[@]}-1]}
+    #* What readline replaces starts after the last `=` or `:`, or after a quote left open: a candidate loses what
+    #* comes before it (`head`)
+    [[ $word == *[!"$COMP_WORDBREAKS"]* ]] || word=
+    #* At an `@` it starts with the `@` itself
+    [[ ${raw%"$word"} != *@ ]] || word=@$word
+    for (( i = 0; i < ${#word}; i++ )); do
+        case $open${word:i:1} in
+            \\ | \"\\) i=$(( i + 1 )) ;;
+            \' | \") open=${word:i:1} head=${word:0:i} ;;
+            \'\' | \"\") open= head=$cut ;;
+            #* bash 3.2, macOS's, leaves the word whole in COMP_WORDS; readline replaces the same part of it
+            [=:@])
+                if (( BASH_VERSINFO < 4 )) && [[ $COMP_WORDBREAKS == *"${word:i:1}"* ]]; then
+                    cut=${word:0:i+1}
+                    [[ $cut != *@ ]] || cut=${word:0:i}
+                    head=$cut
+                fi ;;
+        esac
+    done
+    words+=("${raw%"$word"}$head")
+    #* A quoted or escaped word is read as the shell reads it, unless reading it could run something
+    for i in "${!words[@]}"; do
+        word=${words[i]}
+        if [[ $word == *[\'\"\\]* && $word != *[\$\`\(\)\;\&\|\<\>]* ]]; then
+            eval "words[i]=$word" 2> /dev/null ||
+                eval "words[i]=$word\"" 2> /dev/null ||
+                eval "words[i]=$word'" 2> /dev/null
+        fi
+    done
+    head=${words[${#words[@]}-1]}
+    unset "words[${#words[@]}-1]"
+    current=${words[${#words[@]}-1]}
+    while read -r line; do
+        kind=${line%%$'\t'*} line=${line#*$'\t'} value=${line%%$'\t'*}
+        case $kind in
+            plain) COMPREPLY+=("${value#"$head"}") ;;
+            file) listing=-f ;;
+            dir) listing=-d ;;
+        esac
+    done < <(_KREMY_COMPLETE_WORDS="${words[*]}" KREMY_COMPLETE=bash_complete 'mycli' 2> /dev/null)
+    if [[ $listing ]]; then
+        compopt -o filenames 2> /dev/null && quote=0
+        while read -r value; do
+            #* What `filenames` does, where there is no compopt (bash 3.2): a folder ends in `/`
+            (( ! quote )) || [[ ! -d $value ]] || value+=/
+            COMPREPLY+=("${value#"$head"}")
+        done < <(compgen $listing -- "$current")
+    fi
+    if (( quote )); then
+        for i in "${!COMPREPLY[@]}"; do
+            value=${COMPREPLY[i]}
+            case $open in
+                \') value=${value//\'/\'\\\'\'} ;;
+                \") value=${value//\\/\\\\} value=${value//\"/\\\"} value=${value//\$/\\\$} value=${value//\`/\\\`} ;;
+                *) printf -v value '%q' "$value" ;;
+            esac
+            COMPREPLY[i]=$value
+        done
+    fi
+}
+
+complete -o nosort -F _mycli_kremy_complete 'mycli' 2> /dev/null || complete -F _mycli_kremy_complete 'mycli'

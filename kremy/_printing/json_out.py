@@ -7,8 +7,11 @@ can't hold fails at the app's own line (`return JsonOut(data)`, a generator's `y
 """
 from .._spec import KremyDefinitionError
 from enforced import validate, to_json
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import fields, is_dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final, cast
+import os
 import re
 import sys
 
@@ -47,7 +50,7 @@ class JsonOut[T]:
         try:
             text = to_json(value)
         except (TypeError, ValueError) as error:
-            raise _refusal(error) from None
+            raise _refusal(error, value) from None
         self._value: T = value
         self._text: str = text
         return
@@ -74,30 +77,63 @@ class JsonOut[T]:
 
 
 #* enforced's refusal of a type (`to_json: a timedelta can't be written as JSON at [1].total: <its repr>`): what,
-#* and where, read so that the message never shows a repr. Where runs to the first ": " (a key may hold spaces; one
-#* holding ": " itself is cut there: enforced gives the place only as text).
-_NO_FORM: Final = re.compile(r"to_json: (?P<what>an? \S+) can't be written as JSON(?: at (?P<at>.+?))?: ")
+#* and where, read so that the message never shows a repr (`_place`).
+_NO_FORM: Final = re.compile(r"to_json: (?P<what>an? \S+) can't be written as JSON(?: at (?P<at>.+))?: ", re.DOTALL)
 #* Its refusal of a key: `to_json: a key must be text or a number, got a tuple at counts: (1, 2)`.
-_BAD_KEY: Final = re.compile(r"to_json: a key must be text or a number, got (?P<what>an? \S+)(?: at (?P<at>.+?))?: ")
+_BAD_KEY: Final = re.compile(r"to_json: a key must be text or a number, got (?P<what>an? \S+)(?: at (?P<at>.+))?: ", re.DOTALL)
 _CONVERT: Final = "Convert it first: text, a number, a bool, None, a list, a dict, or a dataclass of these"
 
 
-def _refusal(error: TypeError | ValueError) -> KremyDefinitionError:
+def _place(value: object, found: str | None) -> str:
+    """
+    Where enforced refused a value (`orders[2].total`), from its text up to the last `: `, which may run into the repr
+    after it: cut at the last `: ` that ends a place the value has (a key may hold one itself, `a: b`).
+    """
+    if not found:
+        return "the value"
+    if ": " not in found:
+        return found
+    places = set(_places(value, "", set()))
+    cuts = [len(found), *(match.start() for match in reversed(list(re.finditer(": ", found))))]
+    return next((found[:cut] for cut in cuts if found[:cut] in places), found[:cuts[-1]])
+
+
+def _places(value: object, path: str, open_now: set[int]) -> Iterator[str]:
+    """Every place in a value, as `to_json` names it: a key or a field after a dot, an item in brackets."""
+    if path:
+        yield path
+    if (itself := id(value)) in open_now:
+        return
+    inside: list[tuple[str, object]] = []
+    if isinstance(value, Mapping):
+        named = cast("Mapping[object, object]", value)
+        inside = [(f"{path}.{key}" if path else str(key), item) for key, item in named.items()]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        items = cast("Iterable[object]", value)
+        inside = [(f"{path}[{index}]", item) for index, item in enumerate(items)]
+    elif is_dataclass(value) and not isinstance(value, type):
+        inside = [
+            (f"{path}.{field.name}" if path else field.name, getattr(value, field.name))
+            for field in fields(cast(Any, value))
+            ]
+    for place, item in inside:
+        yield from _places(item, place, {*open_now, itself})
+
+
+def _refusal(error: TypeError | ValueError, value: object) -> KremyDefinitionError:
     """What `to_json` refused, worded as the app's bug, with the fix, at the app's line that made the `JsonOut`."""
     message = str(error)
     if (found := _NO_FORM.match(message)) is not None:
-        where = found["at"] or "the value"
+        where = _place(value, found["at"])
         text = f"JsonOut can't write {where}: {found['what']} has no JSON form. {_CONVERT}"
     elif (found := _BAD_KEY.match(message)) is not None:
-        where = found["at"] or "the value"
+        where = _place(value, found["at"])
         text = f"JsonOut can't write {where}: a key is text or a number, and this one is {found['what']}. Make it text"
     else:
         reason = message.removeprefix("to_json: ")
         fix = "Write a copy without the loop" if "contains itself" in reason else "Write None or text in its place"
         text = f"JsonOut can't write the value: {reason}. {fix}"
-    refusal = KremyDefinitionError(text)
-    refusal.at = _caller()
-    return refusal
+    return KremyDefinitionError(text, at = _caller())
 
 
 def _caller() -> tuple[str, int, str] | None:
@@ -107,7 +143,7 @@ def _caller() -> tuple[str, int, str] | None:
     """
     import enforced
 
-    enforced_files = (str(Path(enforced.__file__).parent), "<enforced")
+    enforced_files = (f"{Path(enforced.__file__).parent}{os.sep}", "<enforced")
     frame = sys._getframe(1)                            # pyright: ignore[reportPrivateUsage]
     while frame is not None:
         file = frame.f_code.co_filename

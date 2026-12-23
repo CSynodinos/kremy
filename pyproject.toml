@@ -12,7 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Christos Synodinos" }]
 dependencies = [
-    "enforced>=0.5.2",
+    "enforced>=0.5.3",
     "rich>=15.0.0",
     "typing_extensions>=4.12; python_version < '3.13'", # 3.12 needs typing_extensions because of TypeVar(default=) needed
 ]
@@ -26,7 +26,6 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Free Threading :: 2 - Beta",
     "Typing :: Typed",
 ]
@@ -38,9 +37,12 @@ Issues = "https://github.com/CSynodinos/kremy/issues"
 Changelog = "https://github.com/CSynodinos/kremy/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-# pip install -e ".[dev]": what the tests need (pyright too: tests/test_classes.py runs it on tests/typing_check.py,
-# and is skipped without it), the build and twine check publish.sh and the CI run, and the coverage the CI reports.
-dev = ["pytest", "pytest-cov", "pyright", "build", "twine", "hypothesis"]
+# What the tests need, and no more.
+test = ["pytest", "hypothesis"]
+# pip install -e ".[dev]": the tests' too, pyright (tests/app/test_building_blocks.py runs it on tests/typing_check.py, and is
+# skipped without it), the build and its twine check, and the coverage the CI reports. pyright is pinned: in strict
+# mode a new release may refuse what the last one took. Raise it by hand.
+dev = ["kremy-cli[test]", "pytest-cov>=7", "coverage>=7.10", "pyright==1.1.414", "build", "twine"]
 # The site (mkdocs.yml): pip install -e ".[docs]", then mkdocs serve.
 docs = ["mkdocs-material>=9.5,<10"]
 
@@ -55,12 +57,15 @@ kremy = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Beside the test files, by name: cases/ and fuzzing/ (what several share).
+pythonpath = ["tests"]
 
 [tool.coverage.run]
-# python -m pytest --cov: what the suite runs of kremy, its branches too. The tests start fresh interpreters for what
-# a run imports (tests/test_imports.py); those are measured by their own assertions, not here.
+# python -m pytest --cov: what the suite runs of kremy, its branches too, in the fresh interpreters the tests start as
+# well (`patch`: a broken pipe, a refusal while an app is imported).
 source = ["kremy"]
 branch = true
+patch = ["subprocess"]
 
 [tool.coverage.report]
 show_missing = true
@@ -68,6 +73,7 @@ skip_covered = false
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
+    "raise AssertionError",
     "^\\s*\\.\\.\\.$",
 ]
 

@@ -3,19 +3,22 @@ A class's members, by the rules of its kind (app, group, plugin command): its pu
 command's is its `__call__`), its private ones' names are kept, and anything else public that is no flag is refused, with
 the fix.
 """
-from .flag_fields import field_default
+from .flag_fields import RESERVED_NAME, field_default
 from .._classes import BaseApp, CommandGroup, KremyBase, PluginCommand, PluginGroup
-from .._spec import REQUIRED, KremyDefinitionError, annotation_name, hidden_flag_names, is_hidden
-from collections.abc import Callable
+from .._spec import REQUIRED, KremyDefinitionError, annotation_name, joined_with_and
+from .._spec.hiding import hidden_flag_names, is_hidden
+from .._spec.names import value_as_code
+from collections.abc import Callable, Iterator
 from dataclasses import Field, fields
 from types import FunctionType
-from typing import Any, Final, Literal, cast, get_type_hints
+from typing import Any, ClassVar, Final, Literal, cast, get_origin, get_type_hints
 import inspect
 import re
 import sys
 
 
 __all__ = [
+    "check_class_can_be_made",
     "check_shadowed_builtins",
     "ClassKind",
     "collect_cls_members",
@@ -28,12 +31,60 @@ __all__ = [
 type ClassKind = Literal["app", "group", "command"]
 
 
+def check_class_can_be_made(cls: type) -> None:
+    """
+    Refuse a class kremy could never make an object of, which would fail only when one of its commands runs.
+
+    Raises:
+        KremyDefinitionError: A method left abstract; no `__dict__` to keep `self.kremy` in; a base that kept kremy from
+            reading it.
+    """
+    label = cls.__name__
+    abstract: list[str] = sorted(getattr(cls, "__abstractmethods__", ()))
+    if abstract:
+        if abstract[0] in getattr(cls, "__dataclass_fields__", {}):
+            raise KremyDefinitionError(
+                f"{label}.{abstract[0]} is abstract in one of its bases, and a flag stands for it only with a default: "
+                f"{abstract[0]}: ... = <default>"
+                )
+        raise KremyDefinitionError(
+            f"{label} leaves {joined_with_and(abstract)} abstract, so no {label} can be made. "
+            f"Write def {abstract[0]}(self, ...) in {label}"
+            )
+    if cls.__dictoffset__ == 0:
+        raise KremyDefinitionError(
+            f"{label} has __slots__, which leave no room for what kremy keeps on it (self.kremy). Remove __slots__"
+            )
+    if "__dataclass_fields__" not in vars(cls):
+        #* Every app's class is made a dataclass by kremy's own __init_subclass__, which a base before it may never call.
+        bases = [klass.__name__ for klass in _own_classes(cls) if klass is not cls and "__init_subclass__" in vars(klass)
+                 and klass.__module__ != "typing"]
+        raise KremyDefinitionError(
+            f"{label} was never set up by kremy: the __init_subclass__ of {' or '.join(bases)} doesn't call "
+            "super().__init_subclass__(**keywords). Call it there"
+            )
+    return
+
+
+def _own_classes(cls: type) -> Iterator[type]:
+    """The classes a class is made of that are the app's, itself first: neither kremy's bases nor `object`."""
+    return (klass for klass in cls.__mro__ if klass not in _KREMY_BASES and klass is not object)
+
+
+def _declares_a_protocol(cls: type) -> bool:
+    """
+    Whether a class is a `Protocol` itself: it says what is needed, and declares nothing. Read on the class alone, not as
+    `typing.is_protocol` does: a mixin under a `Protocol` inherits its mark when an `__init_subclass__` of its bases
+    doesn't call `super()`.
+    """
+    return bool(vars(cls).get("_is_protocol", False))
+
+
 def check_shadowed_builtins(cls: type) -> None:
     """
-    Refuse a class whose public member is named like a builtin its annotations use: in the class's body the name is
-    the member (`def list(self) -> list[str]`: `list[str]` subscripts the method), and Python's `TypeError` says
-    nothing of why. Read only for a class that has such a member; another `TypeError` is left as it is. (Before 3.14
-    Python raises it itself, when the class is made.)
+    Refuse a class whose public member, or a mixin's, is named like a builtin its annotations use: in the class's body
+    the name is the member (`def list(self) -> list[str]`: `list[str]` subscripts the method), and Python's
+    `TypeError` says nothing of why. (Before 3.14 Python raises it itself, when the class is made.)
 
     Refusal Examples:
     ```python
@@ -45,7 +96,18 @@ def check_shadowed_builtins(cls: type) -> None:
     ```
 
     Raises:
-        KremyDefinitionError: Naming the member, with the fix: a trailing `_`, which kremy leaves out of the name typed.
+        KremyDefinitionError: About the class that has the member, with the fix: a trailing `_`, which kremy leaves out
+            of the name typed.
+    """
+    for klass in _own_classes(cls):
+        _check_shadowed_in(klass)
+    return
+
+
+def _check_shadowed_in(cls: type) -> None:
+    """
+    `check_shadowed_builtins` for one class: its annotations are read only when it has such a member, and one that fails
+    for another reason is left to what reads it (`resolved_hints`).
     """
     import builtins
 
@@ -60,18 +122,18 @@ def check_shadowed_builtins(cls: type) -> None:
     for owner in owners:
         try:
             inspect.get_annotations(owner)
-        except NameError:
-            continue                                    # a name not found: refused by its command's spec
         except TypeError:
             name = _shadowing_in(owner, shadowing)
             if name is None:
-                raise
+                continue
             raise KremyDefinitionError(
                 f"{cls.__name__}.{name} is named like Python's {name}, so in {cls.__name__}'s body {name} is this "
                 f"member, and an annotation such as {name}[str] can't use the builtin. Name it {name}_: it is still "
-                f"typed {name}"
+                f"typed {name}",
+                about = cls,
                 ) from None
-
+        except Exception:
+            continue                                    # refused by its command's spec, if it is a command's
     return
 
 
@@ -104,20 +166,22 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[Method], froze
     Raises:
         KremyDefinitionError: `kremy` used as a name; `__call__` on an app or a group, or none on a plugin command; a
             public method on a plugin command; a public classmethod or property; an app or a group inside
-            a class; a public class attribute without an annotation; a name with `__`.
+            a class; a public class attribute without an annotation; a flag that is a method elsewhere in the class's
+            bases; a public annotated attribute of a mixin that isn't a dataclass; a name with `__`.
     """
     members: dict[str, object] = {}
-    for klass in reversed(cls.__mro__):
-        if klass not in _KREMY_BASES and klass is not object:
-            members.update(vars(klass))
+    for klass in reversed(tuple(_own_classes(cls))):
+        members.update(vars(klass))
 
-    annotated = set(getattr(cls, "__dataclass_fields__", {}))      # flags, and ClassVar names
+    if "kremy" in members:
+        raise KremyDefinitionError(RESERVED_NAME.format(cls.__name__))
+    _refuse_flags_as_methods(cls)
+    class_vars = _collect_mixin_class_vars(cls, members, kind)
+    annotated = {*getattr(cls, "__dataclass_fields__", {}), *class_vars}    # flags, and ClassVar names
     label = cls.__name__
     methods: list[Method] = []
     private: set[str] = set()
     for name, value in members.items():
-        if name == "kremy":
-            raise KremyDefinitionError(f"{label}.kremy: kremy is the library's (self.kremy.root is the app); rename it")
         if name == "__call__":
             if kind == "command":
                 continue
@@ -152,6 +216,76 @@ def collect_cls_members(cls: type, kind: ClassKind) -> tuple[list[Method], froze
     _check_context_pairs(label, members)
 
     return methods, frozenset(private)
+
+
+def _refuse_flags_as_methods(cls: type) -> None:
+    """
+    Refuse a name that is a flag in one of the classes `cls` is made of and a method (or a property) in another: one of
+    the two would be dropped in silence. A `Protocol`'s is what it needs, not a member; and a property (an abstract one
+    most of all) that a flag's default overrides is read as the flag, as the class says.
+    """
+    flags = {field.name for field in fields(cls)}
+    overridden: set[str] = set()                        # what a class before this one has: Python finds that one
+    for klass in _own_classes(cls):
+        for name, value in vars(klass).items():
+            if name in flags and isinstance(value, (FunctionType, staticmethod, classmethod, property)) and (
+                not _declares_a_protocol(klass)
+                ):
+                if isinstance(value, property) and name in overridden:
+                    continue
+                what = "property" if isinstance(value, property) else "method"
+                raise KremyDefinitionError(f"{cls.__name__}.{name} is both a flag and a {what}. Rename one of them")
+        overridden.update(vars(klass))
+    return
+
+
+def _collect_mixin_class_vars(cls: type, members: dict[str, object], kind: ClassKind) -> set[str]:
+    """
+    Refuse a public annotated attribute of a mixin that isn't a dataclass: dataclasses take fields only from dataclass
+    bases, so it would be no flag, and nothing would say so. One the class has as its own flag, or as a method, is what
+    the mixin needs, and so is a `Protocol`'s.
+
+    Returns:
+        set[str]: The names those mixins annotate as `ClassVar`: no flag, and no mistake.
+
+    Raises:
+        KremyDefinitionError: The first one, about the mixin.
+    """
+    class_vars: set[str] = set()
+    known = getattr(cls, "__dataclass_fields__", {})
+    for klass in _own_classes(cls):
+        if "__dataclass_fields__" in vars(klass) or _declares_a_protocol(klass):
+            continue
+        hints = _hints_or_none(klass)
+        for name in inspect.get_annotations(klass):
+            annotation = hints.get(name)
+            if annotation is ClassVar or get_origin(annotation) is ClassVar:
+                class_vars.add(name)
+                continue
+            if name.startswith("_") or name in known:
+                continue
+            value = members.get(name, REQUIRED)
+            if _function_of(value) is not None or isinstance(value, property):
+                continue
+            if kind == "command":
+                default = field_default(cast("Field[object]", value), klass) if isinstance(value, Field) else value
+                raise _attribute_on_command(
+                    cls = cls,
+                    name = name,
+                    owner = klass,
+                    annotation = annotation,
+                    default = default,
+                    )
+            #* The mixin may be another package's: what is written in the app's own class is the way out then.
+            unless = "" if isinstance(value, Field) else (
+                f". If it is no flag, name it _{name}, or write {name}: ClassVar[...] in {cls.__name__}"
+                )
+            raise KremyDefinitionError(
+                f"{cls.__name__}.{name} is a flag of {klass.__name__}, a mixin that isn't a dataclass, so "
+                f"{cls.__name__} can't take its flags. Write @flags above class {klass.__name__}{unless}",
+                about = klass,                          # its line: where the fix goes
+                )
+    return class_vars
 
 
 def _function_of(value: object) -> FunctionType | None:
@@ -229,25 +363,32 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
                     "groups = [...]"
                     )
         case Field():
-            #* A flag() declared in a mixin that is no dataclass: dataclasses take fields only from dataclass
-            #* bases, so it never became one of this class's flags.
+            #* A flag() with no annotation, in a mixin that is no dataclass (a dataclass refuses it itself).
             owner = next(klass for klass in cls.__mro__ if name in vars(klass))
             if kind == "command":
-                refusal = _attribute_on_command(
+                raise _attribute_on_command(
                     cls = cls,
                     name = name,
                     owner = owner,
-                    annotation = inspect.get_annotations(owner).get(name),
-                    default = field_default(cast("Field[object]", value)),
+                    annotation = None,
+                    default = field_default(cast("Field[object]", value), owner),
                     )
-                refusal.about = owner
-                raise refusal
-            refusal = KremyDefinitionError(
-                f"{label}.{name} is a flag of {owner.__name__}, a mixin that isn't a dataclass, so {label} can't "
-                f"take its flags. Write @flags above class {owner.__name__}"
+            raise KremyDefinitionError(
+                f"{owner.__name__}.{name} has no annotation, and a flag must say its type: {name}: ... = flag(...), "
+                f"with @flags above class {owner.__name__}",
+                about = owner,
                 )
-            refusal.about = owner                   # its line: where the fix goes
-            raise refusal
+        case _ if callable(value) or hasattr(cast(object, type(value)), "__get__"):
+            #* What a decorator made of a method (`functools.cache`, `cached_property`), or an object that is called.
+            made = f"{label}.{name} is no plain method, but an object of type {type(cast(object, value)).__name__}"
+            if kind == "command":
+                raise KremyDefinitionError(
+                    f"{made}, and a PluginCommand is one command, its __call__. Make it private (_{name})"
+                    )
+            raise KremyDefinitionError(
+                f"{made}, and a command is one: def {name}(self, ...). Make this one private (_{name}), and call it from "
+                "there"
+                )
         case _:
             if kind == "command":
                 raise _attribute_on_command(
@@ -259,7 +400,7 @@ def _refuse_member(cls: type, name: str, value: object, *, kind: ClassKind) -> N
                     )
             raise KremyDefinitionError(
                 f"{label}.{name} has no annotation, and a flag must say its type: "
-                f"{name}: {type(value).__name__} = {value!r} (or _{name}, if it is no flag)"
+                f"{name}: {type(value).__name__} = {value_as_code(value)} (or _{name}, if it is no flag)"
                 )
 
 
@@ -272,19 +413,21 @@ def _attribute_on_command(
     ) -> KremyDefinitionError:
     """
     The refusal of a public attribute on a plugin command, its own or a mixin's: its inputs are `__call__`'s
-    parameters, so the fix is the parameter it becomes there.
+    parameters, so the fix is the parameter it becomes there. It is about the class whose attribute it is.
     """
     typed = f": {annotation_name(annotation)}" if annotation is not None else ""
-    given = "" if default is REQUIRED else f" = {default!r}"
+    given = "" if default is REQUIRED else f" = {value_as_code(default, annotation)}"
     parameter = f"def __call__(self, ..., *, {name}{typed}{given})"
     if owner is cls:
         return KremyDefinitionError(
             f"{cls.__name__}.{name} is an attribute, and a PluginCommand takes its inputs in __call__: {parameter}. Or "
-            f"make it private (_{name})"
+            f"make it private (_{name})",
+            about = cls,
             )
     return KremyDefinitionError(
         f"{cls.__name__}.{name} is a flag of {owner.__name__}, and a PluginCommand takes no flags as attributes: its "
-        f"inputs are __call__'s parameters ({parameter}). Or make {cls.__name__} a PluginGroup, which takes them"
+        f"inputs are __call__'s parameters ({parameter}). Or make {cls.__name__} a PluginGroup, which takes them",
+        about = owner,
         )
 
 
@@ -297,22 +440,16 @@ def refuse_command_attributes(cls: type) -> None:
         KremyDefinitionError: The first one, about its class (a mixin's line, for a mixin's).
     """
     hints = _hints_or_none(cls)
-    for found in fields(cls):
-        if found.name.startswith("_"):
+    for field in fields(cls):
+        if field.name.startswith("_"):
             continue
-        owner = next(
-            (klass for klass in cls.__mro__ if found.name in inspect.get_annotations(klass)),
-            cls,
-            )
-        refusal = _attribute_on_command(
+        raise _attribute_on_command(
             cls = cls,
-            name = found.name,
-            owner = owner,
-            annotation = hints.get(found.name),
-            default = field_default(found),
+            name = field.name,
+            owner = next((klass for klass in cls.__mro__ if field.name in inspect.get_annotations(klass)), cls),
+            annotation = hints.get(field.name),
+            default = field_default(field, cls),
             )
-        refusal.about = owner
-        raise refusal
     return
 
 
@@ -320,5 +457,5 @@ def _hints_or_none(cls: type) -> dict[str, Any]:
     """A class's annotations, resolved; none when one can't be (the class's own checks say so after)."""
     try:
         return get_type_hints(cls, include_extras = True)
-    except NameError:
+    except Exception:
         return {}

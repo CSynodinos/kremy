@@ -96,12 +96,13 @@ inputs are `__call__`'s, so whatever checks them, or sets the command up, goes a
 A plugin is checked as your own commands are, each on its own, and added to the app's top level only, never into one
 of the app's groups. **A broken plugin never breaks the app:** one that can't be imported, or breaks any rule (a name
 or a flag that clashes with the app's, a default that doesn't fit), is disabled whole. The help lists it under
-Plugins with `broken:` and why (in red on a terminal), and typing its name is refused with the reason, the plugin
+Plugins with `disabled:` and why (in red on a terminal), and typing its name is refused with the reason, the plugin
 author's fix, and what the app's user can do:
 
 ```text
-error: plugin "cache" (shop-cache 0.3.1) is disabled: --verbose is declared by Shop and by plugin "cache"
-(shop-cache 0.3.1). Rename one of them. If it is not yours, update or uninstall shop-cache
+error: plugin "cache" (shop-cache 0.3.1) is disabled: --verbose is declared by
+Shop and by plugin "cache" (shop-cache 0.3.1). Rename one of them. If it is not
+yours, update or uninstall shop-cache
 ```
 
 `app cache --version` prints the plugin's own version (`shop-cache 0.3.1`, its package's) when the package has one, and

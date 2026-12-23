@@ -4,7 +4,7 @@ manager left once the result is printed), an `async def` run to its end, a mutab
 """
 from .._values.bind import BoundCall
 from .._printing.returns import print_result
-from .strict import checked_result
+from .strict import check_result_if_strict
 from .._spec import CommandSpec
 from collections.abc import Callable, Coroutine, Iterator
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
@@ -12,10 +12,10 @@ from typing import Final, cast
 import inspect
 
 
-__all__ = ["call"]
+__all__ = ["run_command"]
 
 
-def call(spec: CommandSpec, bound: BoundCall) -> None:
+def run_command(spec: CommandSpec, bound: BoundCall) -> None:
     """
     Run the command and print what it returns. For a class app, the objects along the path are made first, the app
     first, each with its flags; one that is a context manager is entered as it is made, and left, in reverse, once
@@ -25,7 +25,7 @@ def call(spec: CommandSpec, bound: BoundCall) -> None:
     """
     if not spec.layers:
         args, kwargs = _with_fresh_defaults(spec, bound.args, bound.kwargs)
-        print_result(checked_result(_awaited(spec.target(*args, **kwargs)), spec.target), spec.target)
+        print_result(check_result_if_strict(_await_if_coroutine(spec.target(*args, **kwargs)), spec.target), spec.target)
         return
     if any(_is_async_context(layer.cls) for layer in spec.layers):
         _run_to_end(_call_async(spec, bound))
@@ -37,22 +37,22 @@ def call(spec: CommandSpec, bound: BoundCall) -> None:
     from contextlib import ExitStack
     with ExitStack() as stack:
         last: object = None
-        for made in _layers_made(spec, bound):
+        for made in _make_layers(spec, bound):
             if _is_context(type(made)):
                 stack.enter_context(cast(AbstractContextManager[object], made))
             last = made
         args, kwargs = _with_fresh_defaults(spec, _call_args(spec, last, bound.args), bound.kwargs)
-        print_result(checked_result(_awaited(spec.target(*args, **kwargs)), spec.target), spec.target)
+        print_result(check_result_if_strict(_await_if_coroutine(spec.target(*args, **kwargs)), spec.target), spec.target)
 
     return
 
 
 async def _call_async(spec: CommandSpec, bound: BoundCall) -> None:
-    """`call` for a path with an async context manager on it: one event loop enters, runs, prints and leaves."""
+    """`run_command` for a path with an async context manager on it: one event loop enters, runs, prints and leaves."""
     from contextlib import AsyncExitStack
     async with AsyncExitStack() as stack:
         last: object = None
-        for made in _layers_made(spec, bound):
+        for made in _make_layers(spec, bound):
             if _is_async_context(type(made)):
                 await stack.enter_async_context(cast(AbstractAsyncContextManager[object], made))
             elif _is_context(type(made)):
@@ -62,7 +62,7 @@ async def _call_async(spec: CommandSpec, bound: BoundCall) -> None:
         result = spec.target(*args, **kwargs)
         if inspect.iscoroutine(result):
             result = await result
-        print_result(checked_result(result, spec.target), spec.target)
+        print_result(check_result_if_strict(result, spec.target), spec.target)
     return
 
 
@@ -71,7 +71,7 @@ def _call_args(spec: CommandSpec, last: object, given: tuple[object, ...]) -> tu
     return given if spec.static else (last, *given)
 
 
-def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
+def _make_layers(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
     """
     The objects along a class app's path, made one at a time, the app first, each with its flags (those typed,
     checked; the class's defaults for the rest) and its `self.kremy` (its root the app, its parent the group made
@@ -84,7 +84,7 @@ def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
     from .._classes import attach                       # only for a class app: a function app never loads the classes
 
     made_so_far: list[object] = []
-    for layer, values in zip(spec.layers, bound.layers):
+    for layer, values in zip(spec.layers, bound.layer_values):
         made = cast("Callable[[type], object]", layer.cls.__new__)(layer.cls)
         app = made_so_far[0] if made_so_far else made
         parent = made_so_far[-1] if len(made_so_far) > 1 else None
@@ -94,7 +94,7 @@ def _layers_made(spec: CommandSpec, bound: BoundCall) -> Iterator[object]:
         yield made
 
 
-def _awaited(result: object) -> object:
+def _await_if_coroutine(result: object) -> object:
     """What a command gave, run to its end when it is a coroutine (an `async def`, a wrapped one too)."""
     if inspect.iscoroutine(result):
         return _run_to_end(cast("Coroutine[object, object, object]", result))

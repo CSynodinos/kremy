@@ -4,13 +4,16 @@
 
 A `TextTransform`, so the command is given the instance and reads `.value`. Text that isn't JSON says where it breaks, a
 key written twice is refused (JSON allows it and Python keeps the last, silently), and so are `NaN` and `Infinity`
-(no JSON). JSON of another shape than `T` is refused with the place and what was found there.
+(no JSON). JSON of another shape than `T` is refused with the place and what was found there. JSON has one kind of
+number, so a whole number is read as a `float` where `T` takes one; nothing else is converted.
 """
+from .json_shape import reason_and_marks, refuse_never_json, shape_problems, too_large, type_label, with_floats
 from .text_transform import TextTransform
 from typing import TYPE_CHECKING, Any, Final, TypeVar as AnyTypeVar, cast
 from types import new_class
 from threading import Lock
 import json
+import math
 import sys
 
 if sys.version_info >= (3, 13):
@@ -18,38 +21,14 @@ if sys.version_info >= (3, 13):
 else:
     from typing_extensions import TypeVar               # a TypeVar's default: in typing from 3.13
 
+if TYPE_CHECKING:
+    from .bind import EnforcedProblem
+
 
 __all__ = ["JsonIn"]
 
 
 T = TypeVar("T", default = dict[str, str])
-
-#* What kremy says of a JSON value it found, as the person typing it would: the kinds `json.loads` makes (by the name of
-#* the type: a `bool` is no number here). `None` is `null`.
-_SHOWN: Final = 5                                       # how many problems a message lists before "and N more"
-#* Drawn on a terminal: where in the JSON, and what is there that is wrong.
-_STYLE_PLACE: Final = "bold"
-_STYLE_FOUND: Final = "red"
-_FOUND: Final[dict[str, str]] = {
-    "bool": "true or false",
-    "int": "a whole number",
-    "float": "a number with decimals",
-    "str": "text",
-    "list": "a list",
-    "dict": "an object",
-    }
-#* What a type expects, as the same person would say it (a type not here is shown as it is written).
-_EXPECTED: Final[dict[str, str]] = {
-    "str": "text",
-    "int": "a whole number",
-    "float": "a number",
-    "bool": "true or false",
-    "list": "a list",
-    "dict": "an object",
-    "tuple": "a list",
-    "set": "a list",
-    "NoneType": "null",
-    }
 
 
 class _JsonIn(TextTransform[T]):
@@ -66,23 +45,24 @@ class _JsonIn(TextTransform[T]):
 
     @classmethod
     def transform(cls, raw: str) -> T:
-        value = _read(raw)
-        _check_shape(value, cls.__output_type__)
+        value, problems = _read_as(raw, cls.__output_type__)
+        if problems:
+            raise ValueError(reason_and_marks(problems, cls.__output_type__)[0])
         return cast(T, value)
 
     @classmethod
     def __kremy_marks__(cls, text: str) -> tuple[tuple[int, int, str], ...]:
         """Which parts of the reason for this text are drawn in a style: the places and what was found there."""
         try:
-            value = _read(text)
+            _, problems = _read_as(text, cls.__output_type__)
         except ValueError:
             return ()
-        return _worded(_shape_problems(value, cls.__output_type__))[1]
+        return reason_and_marks(problems, cls.__output_type__)[1]
 
     def __class_getitem__(cls, item: object) -> Any:
         if isinstance(item, AnyTypeVar):
             return _generic_alias(item)                 # in a generic signature: typing's own alias, not a class
-        return _cached_jsonin_with_generic(item)
+        return _json_in_class(item)
 
 
 def _generic_alias(item: object) -> Any:
@@ -90,19 +70,13 @@ def _generic_alias(item: object) -> Any:
     return getattr(super(_JsonIn, _JsonIn), "__class_getitem__")(item)
 
 
-def _shown(out: object) -> str:
-    """A type as a class name shows it: `dict[str, int]`, `list[int]`."""
-    if isinstance(out, type) and not getattr(out, "__args__", ()):
-        return out.__name__
-    return repr(out).replace("typing.", "")
-
-
-def _make_jsonin_with_generic(out: object) -> type:
+def _make_json_in_class(out: object) -> type:
     """
     Make the class that reads JSON text as `out`: a subclass of `_JsonIn` whose `Out` is `out`, named as it is written
     (`JsonIn[list[int]]`) and given `JsonIn`'s docstring. For `dict[str, str]` the class is named `JsonIn` itself.
     """
-    name = "JsonIn" if out == dict[str, str] else f"JsonIn[{_shown(out)}]"
+    refuse_never_json(out)
+    name = "JsonIn" if out == dict[str, str] else f"JsonIn[{type_label(out)}]"
     base = _generic_alias(out)
 
     def body(namespace: dict[str, Any]) -> None:
@@ -111,9 +85,9 @@ def _make_jsonin_with_generic(out: object) -> type:
     return new_class(name, (base,), {}, body)
 
 
-_CACHED_JSONIN_CLASS_DEFINITIONS: Final[dict[object, type]] = {}
+_JSON_IN_CLASSES: Final[dict[object, type]] = {}
 _MAKING_JSONIN_LOCK: Final[Lock] = Lock()
-def _cached_jsonin_with_generic(out: object) -> type:
+def _json_in_class(out: object) -> type:
     """
     The class behind `JsonIn[out]`, the one that reads JSON text as `out`, taken from a cache: made the first time `out`
     is asked for, the same one every time after.
@@ -125,21 +99,39 @@ def _cached_jsonin_with_generic(out: object) -> type:
 
     Raises:
         TypeError: `out` is not a type (something unhashable, like `[]`).
+        KremyDefinitionError: No JSON is ever an `out` (`refuse_never_json`).
     """
     try:
-        cached = _CACHED_JSONIN_CLASS_DEFINITIONS.get(out)
+        cached = _JSON_IN_CLASSES.get(out)
     except TypeError:
         raise TypeError(f"JsonIn[...] takes a type, got {out!r}") from None
     if cached is None:
         with _MAKING_JSONIN_LOCK:                           # another thread may have made it while this one waited
-            cached = _CACHED_JSONIN_CLASS_DEFINITIONS.get(out) or _CACHED_JSONIN_CLASS_DEFINITIONS.setdefault(out, _make_jsonin_with_generic(out))
+            cached = _JSON_IN_CLASSES.get(out) or _JSON_IN_CLASSES.setdefault(out, _make_json_in_class(out))
     return cached
 
 
-if TYPE_CHECKING:
-    JsonIn = _JsonIn                                    # what an editor reads: a generic class, `T` defaulting to dict[str, str]
-else:
-    JsonIn = _cached_jsonin_with_generic(dict[str, str])   # what runs: the class for the default, `JsonIn[T]` made on demand
+_TOO_DEEP: Final = "it is nested too deeply: flatten it"
+
+
+def _read_as(raw: str, out: object) -> "tuple[object, list[EnforcedProblem]]":
+    """
+    The JSON in a text, read as an `out`, and what is wrong with it, if anything: a whole number is made a float where
+    `out` takes only a float.
+
+    Raises:
+        ValueError: The text isn't JSON, or is nested too deeply.
+    """
+    value = _read(raw)
+    try:
+        problems = shape_problems(value, out)
+        if problems:
+            #* Looked for only now: JSON that fits as it is pays nothing for it.
+            value = with_floats(value, out)
+            problems = shape_problems(value, out)
+    except RecursionError:                              # a type that holds itself (`type Tree = list[Tree] | str`)
+        raise ValueError(_TOO_DEEP) from None
+    return value, problems
 
 
 def _read(raw: str) -> object:
@@ -148,14 +140,20 @@ def _read(raw: str) -> object:
     allows the first and has none of the others, and Python would keep the last key or write a number JSON can't.
     """
     try:
-        return json.loads(raw, object_pairs_hook = _no_duplicates, parse_constant = _no_constant)
+        return json.loads(
+            raw,
+            object_pairs_hook = _no_duplicates,
+            parse_constant = _no_constant,
+            parse_float = _float,
+            parse_int = _int,
+            )
     except json.JSONDecodeError as error:
         raise ValueError(
             f"{error.msg} at line {error.lineno}, column {error.colno}: write JSON, with double quotes around every key "
             'and every text: {"name": "ana"}'
             ) from None
     except RecursionError:
-        raise ValueError("it is nested too deeply: flatten it") from None
+        raise ValueError(_TOO_DEEP) from None
 
 
 def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -173,94 +171,23 @@ def _no_constant(name: str) -> object:
     raise ValueError(f"{name} is no JSON: write a number, or null")
 
 
-def _check_shape(value: object, out: object) -> None:
-    """
-    Check what was read against the `T` asked for, with its items (`dict[str, int]` is an object whose values are whole
-    numbers), by enforced.
-
-    Raises:
-        ValueError: Every wrong value, up to five (then `and N more`): the place (`$` is the top, `["a"][0]` inside it),
-            what is expected there, what was found, and how to write it when the mistake is only the quotes.
-    """
-    problems = _shape_problems(value, out)
-    if problems:
-        raise ValueError(_worded(problems)[0])
-    return
-
-
-def _shape_problems(value: object, out: object) -> list[dict[str, Any]]:
-    """What enforced finds wrong in a value against a type, each with its place, what was expected and what was found."""
-    from enforced import InvalidDataError, validate
-
-    def read() -> object:
-        return value
-
-    read.__annotations__ = {"return": out}
-    read.__name__ = read.__qualname__ = "JsonIn"
+def _int(text: str) -> int:
+    """A whole number; one of more digits than Python reads (4300) is refused in the same words as `_float`'s."""
     try:
-        validate(check_return = True, convert = False, deep = True)(read)()
-    except InvalidDataError as error:
-        return error.errors()
-    else:
-        return []
+        return int(text)
+    except ValueError:
+        raise ValueError(too_large(text)) from None
 
 
-def _worded(problems: list[dict[str, Any]]) -> tuple[str, tuple[tuple[int, int, str], ...]]:
-    """
-    The reason for a list of problems, and the parts of it worth a style: each place bold, each value found red, and the
-    number of the ones left out red. Both made from the same pieces, so the marks are where the parts are.
-    """
-    text = ""
-    marks: list[tuple[int, int, str]] = []
-    for index, found in enumerate(problems[:_SHOWN]):
-        place = _place(found["loc"][1:])
-        expected = _expected(found["ctx"]["expected"])
-        value = found["input"]
-        seen = _found(value)
-        text += "; " if index else ""
-        marks.append((len(text), len(text) + len(place), _STYLE_PLACE))
-        text += f"{place}: expected {expected}, found "
-        marks.append((len(text), len(text) + len(seen), _STYLE_FOUND))
-        text += seen
-        if fix := _fix(expected, value):
-            text += f": {fix}"
-    if len(problems) > _SHOWN:
-        count = str(len(problems) - _SHOWN)
-        text += "; and "
-        marks.append((len(text), len(text) + len(count), _STYLE_FOUND))
-        text += f"{count} more"
-    return text, tuple(marks)
+def _float(text: str) -> float:
+    """A number with decimals or an exponent; one too large (`1e999`) is refused, as the `Infinity` it would become."""
+    number = float(text)
+    if math.isinf(number):
+        raise ValueError(too_large(text))
+    return number
 
 
-def _fix(expected: str, value: object) -> str:
-    """
-    How to write it when the mistake is only the quotes: a number, `true` or `false` where text is expected needs them,
-    a number written as text (`"5"`) where a number is expected must lose them. Anything else has no one fix.
-    """
-    if expected == "text" and isinstance(value, (bool, int, float)):
-        return f"write it in quotes: {json.dumps(json.dumps(value))}"
-    if expected in ("a whole number", "a number") and isinstance(value, str):
-        try:
-            number = int(value) if expected == "a whole number" else float(value)
-        except ValueError:
-            return ""
-        return f"write it without quotes: {json.dumps(number)}"
-    return ""
-
-
-def _place(path: list[object]) -> str:
-    """Where in the JSON: `$` for the top, `$["limits"][0]` inside."""
-    return "$" + "".join(f"[{json.dumps(step)}]" if isinstance(step, str) else f"[{step}]" for step in path)
-
-
-def _expected(annotation: str) -> str:
-    """What a type expects, in a person's words: `str` is text, `dict[str, int]` an object."""
-    name = annotation.split("[", 1)[0]
-    return _EXPECTED.get(name, annotation)
-
-
-def _found(value: object) -> str:
-    """What was found, as JSON calls it: `text ("x")`, `a whole number (1)`, `null`, `a list`, `an object`."""
-    kind = type(value).__name__
-    word = "null" if value is None else _FOUND.get(kind, kind)
-    return f"{word} ({json.dumps(value)})" if kind in ("bool", "int", "float", "str") else word
+if TYPE_CHECKING:
+    JsonIn = _JsonIn                                    # what an editor reads: a generic class, `T` defaulting to dict[str, str]
+else:
+    JsonIn = _json_in_class(dict[str, str])   # what runs: the class for the default, `JsonIn[T]` made on demand

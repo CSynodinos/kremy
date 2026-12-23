@@ -4,7 +4,10 @@ app, or a `Protocol` the app fits; its parent the group above), and every name t
 along its path.
 """
 from .._classes import declared_generic, is_plugin_command
-from .._spec import CommandSpec, Flag, KremyDefinitionError, forms_of, function_label
+from .._spec import CommandSpec, Entry, KremyDefinitionError, forms_of, function_label, joined_with_and
+from .._spec.names import clash_wording
+from collections.abc import Iterable, Iterator
+from itertools import chain
 from typing import Any, ForwardRef, Protocol
 import inspect
 import sys
@@ -38,58 +41,18 @@ def check_command_placement(cls: type, app: type, parent: type | None, *, plugin
     generic = declared_generic(cls)
     if generic is None:
         return
-    root, named_parent = (_resolved(cls, written) for written in generic)
+    root, named_parent = (_resolve_name(cls, written) for written in generic)
     where = f", {parent.__name__}" if parent is not None else ""
     base = "PluginCommand" if is_plugin_command(cls) else "PluginGroup" if plugin else "CommandGroup"
     fix = f"class {cls.__name__}({base}[{app.__name__}{where}])"
     if root is not None:
         _check_root(cls, root, app, fix)
-    if named_parent is Any:
-        return                                          # some group, or the app: not said, so nothing to check
-    if named_parent is None and parent is not None:
-        raise KremyDefinitionError(
-            f"{cls.__name__} is in {parent.__name__}'s groups, and its generic puts it directly under the app: {fix}"
-            )
-    if named_parent is None or (parent is not None and _fits(parent, named_parent)):
-        return
-    name = cls.__name__
-    if not isinstance(named_parent, type):
-        raise KremyDefinitionError(f"{name}'s generic names {named_parent!r} as its parent, which is no class: {fix}")
-    named = named_parent.__name__
-    if not _is_protocol(named_parent) and issubclass(app, named_parent):
-        raise KremyDefinitionError(
-            f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
-            f"none: {fix}"
-            )
-    if plugin:
-        raise KremyDefinitionError(
-            f"{name}'s generic puts it under {named}, and a plugin goes directly under the app: {fix}"
-            )
-    if parent is not None and _is_protocol(named_parent):
-        missing = _missing_members(named_parent, parent)
-        needs = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
-        them = "it" if len(missing) == 1 else "them"
-        raise KremyDefinitionError(
-            f"{name}'s generic names {named} as its parent, which needs {needs}: {parent.__name__}, the group it is "
-            f"in, doesn't have {them}"
-            )
-    if parent is None and _is_protocol(named_parent):
-        raise KremyDefinitionError(
-            f"{name}'s generic puts it under a group that fits {named}, and it is in {app.__name__}'s groups, directly "
-            f"under the app: list it in that group's groups = [...], or write {fix}"
-            )
-    if parent is None:
-        raise KremyDefinitionError(
-            f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {app.__name__}'s groups, "
-            f"directly under the app: list it in {named_parent.__name__}'s groups = [...], or write {fix}"
-            )
-    raise KremyDefinitionError(
-        f"{cls.__name__}'s generic puts it under {named_parent.__name__}, and it is in {parent.__name__}'s groups: "
-        f"{fix}"
-        )
+    if named_parent is not Any:                         # Any: some group, or the app: not said, so nothing to check
+        _check_parent(cls, named_parent, app, parent, plugin = plugin, fix = fix)
+    return
 
 
-def _resolved(cls: type, written: object) -> object:
+def _resolve_name(cls: type, written: object) -> object:
     """
     A name of a generic as a class: written as text, read where the class is defined.
 
@@ -124,6 +87,11 @@ def _missing_members(protocol: type, cls: type) -> list[str]:
     return sorted(member for member in _protocol_members(protocol) if member not in have)
 
 
+def _wording_of_missing(members: list[str]) -> tuple[str, str]:
+    """The members a class lacks as a message lists them, and the pronoun for them."""
+    return joined_with_and(members), "it" if len(members) == 1 else "them"
+
+
 def _check_root(cls: type, root: object, app: type, fix: str) -> None:
     """
     The root a generic names, against the app.
@@ -132,10 +100,8 @@ def _check_root(cls: type, root: object, app: type, fix: str) -> None:
         KremyDefinitionError: Not a class; a class the app isn't; a `Protocol` whose members the app lacks.
     """
     if isinstance(root, type) and _is_protocol(root):
-        missing = _missing_members(root, app)
-        if missing:
-            needs = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
-            them = "it" if len(missing) == 1 else "them"
+        if missing := _missing_members(root, app):
+            needs, them = _wording_of_missing(missing)
             raise KremyDefinitionError(
                 f"{cls.__name__}'s generic names {root.__name__} as its app, which needs {needs}: {app.__name__} "
                 f"doesn't have {them}"
@@ -148,6 +114,51 @@ def _check_root(cls: type, root: object, app: type, fix: str) -> None:
             f"{cls.__name__}'s generic names {root.__name__} as its app, and the app is {app.__name__}: {fix}"
             )
     return
+
+
+def _check_parent(cls: type, named_parent: object, app: type, parent: type | None, *, plugin: bool, fix: str) -> None:
+    """
+    The parent a generic names (`None`: directly under the app), against where the class is placed.
+
+    Raises:
+        KremyDefinitionError: Not a class; the app; a class or a `Protocol` that `parent` isn't.
+    """
+    name = cls.__name__
+    if named_parent is None:
+        if parent is not None:
+            raise KremyDefinitionError(
+                f"{name} is in {parent.__name__}'s groups, and its generic puts it directly under the app: {fix}"
+                )
+        return
+    if parent is not None and _fits(parent, named_parent):
+        return
+    if not isinstance(named_parent, type):
+        raise KremyDefinitionError(f"{name}'s generic names {named_parent!r} as its parent, which is no class: {fix}")
+    named, by_protocol = named_parent.__name__, _is_protocol(named_parent)
+    if not by_protocol and issubclass(app, named_parent):
+        raise KremyDefinitionError(
+            f"{name}'s generic names the app, {named}, as its parent, and a class directly under the app names "
+            f"none: {fix}"
+            )
+    if plugin:
+        raise KremyDefinitionError(
+            f"{name}'s generic puts it under {named}, and a plugin goes directly under the app: {fix}"
+            )
+    if parent is None:
+        group, whose = (f"a group that fits {named}", "that group's") if by_protocol else (named, f"{named}'s")
+        raise KremyDefinitionError(
+            f"{name}'s generic puts it under {group}, and it is in {app.__name__}'s groups, directly under the app: "
+            f"list it in {whose} groups = [...], or write {fix}"
+            )
+    if by_protocol:
+        needs, them = _wording_of_missing(_missing_members(named_parent, parent))
+        raise KremyDefinitionError(
+            f"{name}'s generic names {named} as its parent, which needs {needs}: {parent.__name__}, the group it is "
+            f"in, doesn't have {them}"
+            )
+    raise KremyDefinitionError(
+        f"{name}'s generic puts it under {named}, and it is in {parent.__name__}'s groups: {fix}"
+        )
 
 
 def _is_protocol(cls: type) -> bool:
@@ -171,7 +182,7 @@ def _protocol_members(protocol: type) -> frozenset[str]:
     return frozenset(getattr(protocol, "__protocol_attrs__", ()))
 
 
-def _by(owners: list[str]) -> str:
+def _joined_owners(owners: list[str]) -> str:
     """Owners as a message lists them: `A and by B`, `A, by B and by C`."""
     if len(owners) == 2:
         return f"{owners[0]} and by {owners[1]}"
@@ -185,34 +196,27 @@ def check_unique_along_path(spec: CommandSpec, *, plugin_labels: dict[type, str]
 
     Args:
         spec (CommandSpec): The command, its path's flags in it.
-        plugin_labels (dict[type, str]): How a plugin's class is named (`plugin "cache" (mycli_cache)`).
+        plugin_labels (dict[type, str]): How a plugin's class is named (`plugin "cache" (mycli_cache)`), when it isn't
+            by its name.
 
     Raises:
         KremyDefinitionError: The first clash, naming both owners, the outer first (`--verbose is declared by App and
             by Deploy`).
     """
-    def owner_of(flag: Flag) -> str:
-        if flag.of_class is not None and flag.of_class in plugin_labels:
-            return plugin_labels[flag.of_class]
-        return flag.owner
+    def forms(entries: Iterable[Entry], owner: str) -> Iterator[tuple[str, str]]:
+        return ((form, owner) for entry in entries for form in forms_of(entry))
 
-    own_label = function_label(inspect.unwrap(spec.target))
-    entries: list[tuple[str, str]] = [
-        *((typed, owner_of(flag)) for layer in spec.layers for flag in layer.flags for typed in forms_of(flag)),
-        *((typed, flag.owner) for flag in spec.flags if flag.of_class is None for typed in forms_of(flag)),
-        *((typed, own_label) for positional in spec.positionals for typed in forms_of(positional)),
-        ]
-
+    label = function_label(inspect.unwrap(spec.target))
     #* Each entry is one flag or positional, and a class's own two of one form are refused before: any form seen twice
     #* is a clash, whatever the owners are called (two classes may share a name).
-    declared: dict[str, list[str]] = {}
-    for form, owner in entries:
-        declared.setdefault(form, []).append(owner)
-    clashes = [(form, owners) for form, owners in declared.items() if len(owners) > 1]
-    if clashes:
-        said = [f"{form} is declared by {_by(owners)}" for form, owners in clashes]
-        pair = len(clashes) == 1 and len(clashes[0][1]) == 2
-        fix = "Rename one of them" if pair else "Rename them, so each form is typed once"
-        raise KremyDefinitionError(f"{'; '.join(said)}. {fix}")
-
+    clash = clash_wording(
+        chain(
+            *(forms(layer.flags, plugin_labels.get(layer.cls, layer.cls.__name__)) for layer in spec.layers),
+            forms(spec.own_flags, label),
+            forms(spec.positionals, label),
+            ),
+        lambda form, owners: f"{form} is declared by {_joined_owners(owners)}",
+        )
+    if clash:
+        raise KremyDefinitionError(clash)
     return

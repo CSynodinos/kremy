@@ -1,13 +1,14 @@
 """
-A command's spec, built from a function (`get_function_spec`) or a method (`get_method_spec`): its positionals and
+A command's spec, built from a function (`build_function_spec`) or a method (`build_method_spec`): its positionals and
 flags in signature order, each parameter checked, `flag()`'s short name read from `Annotated`.
 """
-from .layers import FLAG_DOC, FLAG_SHORT, REQUIRED, UNANNOTATED, CommandSpec, Flag, KremyDefinitionError, Positional
-from .names import check_typed_once, describe_object, flag_form, function_label
-from .kinds import flag_kind, is_plain_switch
+from .model import FLAG_DOC, FLAG_SHORT, REQUIRED, UNANNOTATED, CommandSpec, Flag, KremyDefinitionError, Positional
+from .annotations import metadata_in, without_alias
+from .names import annotation_name, check_typed_once, describe_object, flag_form, function_label, value_as_code
+from .annotation_kinds import flag_kind, is_plain_switch
 from .validate import check_parameter
 from .docstrings import arg_docs_from_docstring
-from .hiding import hide_and_hide_flags_conflict_check, hidden_flag_names, is_hidden, with_hidden_flags
+from .hiding import refuse_hide_with_hide_flags, hidden_flag_names, is_hidden, with_hidden_flags
 from typing import Annotated, Any, NamedTuple, cast, get_args, get_origin, get_type_hints
 from types import BuiltinFunctionType, FunctionType, MethodType
 from functools import partial
@@ -18,12 +19,14 @@ import sys
 
 
 __all__ = [
-    "get_function_spec",
-    "get_method_spec",
+    "build_function_spec",
+    "build_method_spec",
+    "markers_in",
+    "resolved_hints",
     ]
 
 
-def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
+def build_function_spec(fn: Callable[..., object]) -> CommandSpec:
     """
     The `CommandSpec` of a function given to `Main(fn)`, read through `__wrapped__`.
 
@@ -48,13 +51,13 @@ def get_function_spec(fn: Callable[..., object]) -> CommandSpec:
             "@hide (@hide_flags hides flags)"
             )
     all_parameters = _parameters(fn)
-    return _build_command_spec(fn, all_parameters, command_sequence = ())
+    return _build_command_spec(fn, all_parameters, path = ())
 
 
-def get_method_spec(
+def build_method_spec(
     method: Callable[..., object],
     *,
-    command_sequence: tuple[str, ...],
+    path: tuple[str, ...],
     static: bool = False,
     ) -> CommandSpec:
     """
@@ -66,37 +69,37 @@ def get_method_spec(
     Args:
         method (Callable[..., object]): The function in the class (`Deploy.run`, not `Deploy().run`), a
             `staticmethod`'s own function for a static one.
-        command_sequence (tuple[str, ...]): The words that reach it (`("deploy", "run")`).
+        path (tuple[str, ...]): The words that reach it (`("deploy", "run")`).
         static (bool): It is a `staticmethod`'s function: no `self`.
 
     Raises:
         KremyDefinitionError: A bound method or anything else than a function, one with no `self`, or a parameter
-            refused as for `get_function_spec`.
+            refused as for `build_function_spec`.
     """
     if isinstance(method, MethodType):
         if isinstance(method.__self__, type):               # a classmethod: bound to the class itself
             raise KremyDefinitionError(
-                f"get_method_spec takes the function in the class, got {_bound_name(method)}: a command method "
+                f"build_method_spec takes the function in the class, got {_bound_name(method)}: a command method "
                 f"takes self first: def {method.__func__.__name__}(self, ...)"
                 )
         owner_class = type(method.__self__).__name__
         raise KremyDefinitionError(
-            f"get_method_spec takes the function in the class ({owner_class}.{method.__func__.__name__}), "
+            f"build_method_spec takes the function in the class ({owner_class}.{method.__func__.__name__}), "
             f"got {_bound_name(method)}"
             )
     if not isinstance(method, FunctionType):
         raise KremyDefinitionError(
-            f"get_method_spec takes a function stored in a class, got {_describe_refused_callable(method).kind}"
+            f"build_method_spec takes a function stored in a class, got {_describe_refused_callable(method).kind}"
             )
     parameters = _parameters(method)
     if static:
-        return replace(_build_command_spec(method, parameters, command_sequence = command_sequence), static = True)
+        return replace(_build_command_spec(method, parameters, path = path), static = True)
     #* self comes first and by position; anything else there would be a real parameter lost.
     if not parameters or parameters[0].kind not in (parameters[0].POSITIONAL_ONLY, parameters[0].POSITIONAL_OR_KEYWORD):
         raise KremyDefinitionError(
             f"{function_label(method)} has no self: a command method takes self first: def {method.__name__}(self, ...)"
             )
-    return _build_command_spec(method, parameters[1:], command_sequence = command_sequence)
+    return _build_command_spec(method, parameters[1:], path = path)
 
 
 def _parameters(fn: Callable[..., object]) -> list[inspect.Parameter]:
@@ -107,15 +110,47 @@ def _parameters(fn: Callable[..., object]) -> list[inspect.Parameter]:
     if sys.version_info >= (3, 14):
         from annotationlib import Format
 
-        return list(inspect.signature(fn, annotation_format = Format.FORWARDREF).parameters.values())
+        try:
+            return list(inspect.signature(fn, annotation_format = Format.FORWARDREF).parameters.values())
+        except Exception:                               # one that is no type at all: refused in kremy's words
+            original = inspect.unwrap(fn)
+            resolved_hints(original, function_label(original))
+            raise
     return list(inspect.signature(fn).parameters.values())
+
+
+def resolved_hints(owner: Any, label: str) -> dict[str, Any]:
+    """
+    The annotations of a function or a class, resolved.
+
+    Args:
+        owner (Any): The function (unwrapped) or the class.
+        label (str): How a message names it.
+
+    Raises:
+        KremyDefinitionError: One that can't be: a name not found, or text that isn't a type (`"list[str"`). Python
+            doesn't say which one it is, so the message names what it is on, and the reason.
+    """
+    try:
+        return get_type_hints(owner, include_extras = True)
+    except NameError as error:
+        raise KremyDefinitionError(
+            f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
+            ) from None
+    except KremyDefinitionError:
+        raise                                           # a flag() in one, evaluated only now: it says it better
+    except Exception as error:                          # evaluating one runs whatever it says: anything may be raised
+        reason = error.msg if isinstance(error, SyntaxError) else error
+        raise KremyDefinitionError(
+            f"{label}: an annotation can't be read: {type(error).__name__}: {reason}. Write a type there"
+            ) from error
 
 
 def _build_command_spec(
     fn: Callable[..., object],
     parameters: list[inspect.Parameter],
     *,
-    command_sequence: tuple[str, ...],
+    path: tuple[str, ...],
     ) -> CommandSpec:
     """
     The `CommandSpec` of `fn`, from the parameters the command line gives (in signature order).
@@ -127,13 +162,7 @@ def _build_command_spec(
     #* Iterating the hints instead would miss every unannotated parameter and include "return".
     original: Any = inspect.unwrap(fn)
     label = function_label(original)
-    try:
-        type_hints: dict[str, Any] = get_type_hints(original, include_extras = True)
-    except NameError as error:
-        #* get_type_hints doesn't say which parameter: the message names the command and the missing name.
-        raise KremyDefinitionError(
-            f"{label}: an annotation can't be resolved: {error}. Import it where {label} is defined"
-            ) from None
+    type_hints = resolved_hints(original, label)
     doc = inspect.cleandoc(original.__doc__ or "")
     docs = arg_docs_from_docstring(doc)
 
@@ -144,16 +173,19 @@ def _build_command_spec(
     for parameter in parameters:
         name: str = parameter.name
         annotation, short = _without_marker(label, name, type_hints.get(name, UNANNOTATED))
+        if _is_marker(parameter.default):
+            raise KremyDefinitionError(_marker_as_default_refusal(label, name, annotation, parameter.default))
         check_parameter(label, parameter, annotation)
         if name.startswith("_"):
             continue                                        # private: never on the command line
-        if is_plain_switch(parameter, annotation) and promoted is None:
+        plain_switch = is_plain_switch(parameter, annotation)
+        if plain_switch and promoted is None:
             promoted = name
         if parameter.kind is parameter.VAR_POSITIONAL and promoted is not None:
             #* Python fills *args only once every plain parameter before it is given by place, the switch's too.
             raise KremyDefinitionError(
                 f"{label}: {promoted} would be a switch, but it comes before *{name}, which Python fills only once "
-                f"every parameter before it is given by place. Move it after *{name}, where it is keyword-only: "
+                f"every parameter before it is typed by place. Move it after *{name}, where it is keyword-only: "
                 f"def {original.__name__}(..., *{name}, {promoted}: bool = False)"
                 )
         #* Typed by name: a flag, or a plain positional; before / and *args by place only.
@@ -166,7 +198,7 @@ def _build_command_spec(
         form = flag_form(name) if named else ""
         #* Dropping a trailing _ can make two names one (type and type_), positionals share the flags' names, and a
         #* short name may be another's one-letter name: checked once all are read, so every clash is reported.
-        if parameter.kind is parameter.KEYWORD_ONLY or is_plain_switch(parameter, annotation):
+        if parameter.kind is parameter.KEYWORD_ONLY or plain_switch:
             flags.append(
                 Flag(
                     name = name,
@@ -174,7 +206,7 @@ def _build_command_spec(
                     annotation = annotation,
                     kind = flag_kind(annotation),
                     default = _default(parameter),
-                    owner = label,
+                    declared_by = label,
                     doc = docs.get(name, ""),
                     short = short,
                     )
@@ -187,16 +219,16 @@ def _build_command_spec(
                     default = _default(parameter),
                     variadic = parameter.kind is parameter.VAR_POSITIONAL,
                     doc = docs.get(name, ""),
-                    by_name = promoted is not None,
+                    passed_by_keyword = promoted is not None,
                     form = form,
                     short = short,
                     )
                 )
 
     check_typed_once(label, (*positionals, *flags))
-    hide_and_hide_flags_conflict_check(fn, label)
+    refuse_hide_with_hide_flags(fn, label)
     return CommandSpec(
-        command_sequence = command_sequence,
+        path = path,
         target = fn,
         positionals = tuple(positionals),
         flags = with_hidden_flags(tuple(flags), tuple(positionals), hidden_flag_names(fn), label = label),
@@ -211,14 +243,19 @@ def _without_marker(label: str, name: str, annotation: object) -> tuple[object, 
     `bool`, so a switch is still exactly `bool`), and the marker's short name, or empty.
 
     Raises:
-        KremyDefinitionError: Two markers; a marker with a default or a doc, which are the parameter's own there.
+        KremyDefinitionError: Two markers; one inside the type; one with a default or a doc, which are the parameter's
+            own there.
     """
-    if get_origin(annotation) is not Annotated:
-        return annotation, ""
-    inner, *extras = get_args(annotation)
-    markers = [cast("Field[object]", extra) for extra in extras if _is_marker(extra)]
+    markers = markers_in(annotation)
     if not markers:
         return annotation, ""
+    named = without_alias(annotation)
+    inner, *extras = get_args(named) if get_origin(named) is Annotated else (named,)
+    if not all(any(marker is extra for extra in extras) for marker in markers):
+        raise KremyDefinitionError(
+            f"{label}: {name}'s flag() is inside its type, where it marks a part of it. Put it around the whole: "
+            f"{name}: Annotated[..., {_marker_text(markers[0])}]"
+            )
     if len(markers) > 1:
         raise KremyDefinitionError(f"{label}: {name} has two flag() markers. Keep one")
     marker = markers[0]
@@ -241,27 +278,55 @@ def _is_marker(extra: object) -> bool:
     return isinstance(extra, Field) and FLAG_SHORT in cast("Field[object]", extra).metadata
 
 
-class _Refused(NamedTuple):
+def markers_in(annotation: object) -> list["Field[object]"]:
+    """Every `flag()` in an annotation's `Annotated`s, however it is named and wrapped."""
+    return [cast("Field[object]", extra) for extra in metadata_in(annotation) if _is_marker(extra)]
+
+
+def _marker_text(marker: "Field[object]") -> str:
+    """A `flag()` as a signature writes it: its short name alone."""
+    short = marker.metadata[FLAG_SHORT]
+    return f'flag(short = "{short}")' if short else "flag()"
+
+
+def _marker_as_default_refusal(label: str, name: str, annotation: object, marker: "Field[object]") -> str:
+    """The refusal of `n: int = flag(default = 3)` in a signature: a class's way to write a flag, and what to write."""
+    has_default = marker.default is not MISSING
+    typed = annotation_name(annotation) if annotation is not UNANNOTATED else (
+        type(marker.default).__name__ if has_default and marker.default is not None else "str"
+        )
+    written = f"Annotated[{typed}, {_marker_text(marker)}]" if marker.metadata[FLAG_SHORT] else typed
+    default = f" = {value_as_code(marker.default, annotation)}" if has_default else (
+        " = ..." if marker.default_factory is not MISSING else ""
+        )
+    doc = "; its doc goes in the docstring's Args:" if marker.metadata[FLAG_DOC] else ""
+    return (
+        f"{label}: {name} = flag(...) is how a class writes a flag, and in a signature the default is the parameter's "
+        f"own. Write {name}: {written}{default}{doc}"
+        )
+
+
+class _RefusedCallable(NamedTuple):
     """What was given instead of a `def`, as a message names it, and the fix."""
     kind: str
     fix: str
 
 
-def _describe_refused_callable(obj: object) -> _Refused:
+def _describe_refused_callable(obj: object) -> _RefusedCallable:
     """A callable `Main` refuses, by its kind (`a lambda`, `the builtin print`), with the fix."""
     match obj:
         case FunctionType():
-            return _Refused("a lambda", "write it as a def, with a name and annotations")
+            return _RefusedCallable("a lambda", "write it as a def, with a name and annotations")
         case partial():
-            return _Refused("a functools.partial", "write a def that calls it")
+            return _RefusedCallable("a functools.partial", "write a def that calls it")
         case MethodType():
-            return _Refused(_bound_name(obj), "write a def that calls it")
+            return _RefusedCallable(_bound_name(obj), "write a def that calls it")
         case BuiltinFunctionType():
-            return _Refused(f"the builtin {obj.__name__}", "write a def that calls it")
+            return _RefusedCallable(f"the builtin {obj.__name__}", "write a def that calls it")
         case type():
-            return _Refused(describe_object(obj), "write a def")
+            return _RefusedCallable(describe_object(obj), "write a def")
         case _:
-            return _Refused(describe_object(obj), "write a def that calls it")
+            return _RefusedCallable(describe_object(obj), "write a def that calls it")
 
 
 def _bound_name(method: MethodType) -> str:

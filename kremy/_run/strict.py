@@ -3,20 +3,20 @@ The test runner's strict mode: what a command returns, checked against its retur
 command has run (a generator's items as they are printed). Only a run inside `kremy.testing.Runner(..., strict = True)`
 checks: an app run from a terminal never pays for it, nor fails by it.
 """
+from .._spec import union_members, unwrapped
 from collections.abc import Callable, Generator, Iterable, Iterator
 from contextvars import ContextVar
-from types import UnionType
-from typing import Annotated, Final, Union, cast, get_args, get_origin
+from typing import Final, Union, cast, get_args, get_origin
 import collections.abc
 
 
-__all__ = ["STRICT_FAILURES", "checked_result"]
+__all__ = ["strict_failures", "check_result_if_strict"]
 
 
 #* `None` outside a strict run (every run from a terminal). In one, a list that takes the first value that didn't fit:
 #* the run itself shows it as the app's error, and the runner raises it once the run is over, so the test fails. A
 #* context variable, as the verbosity level, so runners in threads at once don't see each other's.
-STRICT_FAILURES: Final[ContextVar[list[BaseException] | None]] = ContextVar("kremy_strict_failures", default = None)
+strict_failures: Final[ContextVar[list[BaseException] | None]] = ContextVar("kremy_strict_failures", default = None)
 
 #* What a return annotation names when the command yields its items one at a time.
 _ITERATORS: Final = frozenset({
@@ -29,7 +29,7 @@ _ITERATORS: Final = frozenset({
     })
 
 
-def checked_result(result: object, target: Callable[..., object]) -> object:
+def check_result_if_strict(result: object, target: Callable[..., object]) -> object:
     """
     What a command returned, as it is outside a strict run; in one, checked against its return annotation first, and
     a generator wrapped so each item is checked as it is printed (it is never read ahead).
@@ -37,7 +37,7 @@ def checked_result(result: object, target: Callable[..., object]) -> object:
     Raises:
         InvalidDataError: In a strict run, a value its annotation doesn't allow (also kept for the runner to raise).
     """
-    failures = STRICT_FAILURES.get()
+    failures = strict_failures.get()
     if failures is None:
         return result
     from typing import get_type_hints
@@ -63,9 +63,8 @@ def _item_types(annotation: object) -> object | None:
     The type of each item an annotation allows a command to yield (`Iterator[JsonOut[T]]` gives `JsonOut[T]`; a union
     with two, both), or `None` when it names no iterator.
     """
-    if get_origin(annotation) is Annotated:
-        return _item_types(get_args(annotation)[0])
-    members = get_args(annotation) if get_origin(annotation) in (Union, UnionType) else (annotation,)
+    inner = unwrapped(annotation)
+    members = [unwrapped(member) for member in union_members(inner) or (inner,)]
     items = [get_args(member)[0] for member in members if get_origin(member) in _ITERATORS and get_args(member)]
     if not items:
         return None

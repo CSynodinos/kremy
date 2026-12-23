@@ -1,7 +1,7 @@
 """
 How long kremy takes to start: `python -X importtime` on `import enforced` alone, on `import kremy` (the package
 alone: each name is imported when first asked for), on `from kremy import Main` (what an app imports), and the wall
-time of a small app that runs and of its `--help`. Not a test: a measure, run by hand (`test_startup_budget.py` holds
+time of a small app that runs and of its `--help`. Not a test: a measure, run by hand (`startup/test_startup_budget.py` holds
 the budget).
 
 kremy and enforced are copied to a folder on the Linux disk first: read from `/mnt/d` (WSL's view of Windows), every
